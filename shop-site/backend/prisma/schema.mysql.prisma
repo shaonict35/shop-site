@@ -1,0 +1,481 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String    @id @default(uuid())
+  name             String
+  email            String    @unique
+  passwordHash     String
+  phone            String?
+  role             String    @default("Customer") // SuperAdmin, Manager, Salesman, Rider, Customer
+  points           Int       @default(0) // Loyalty Points / GlowGoodly Balance
+  status           String    @default("Active") // Active, Suspicious, Fraud
+  isVerified       Boolean   @default(false)
+  verificationCode String?
+  codeExpiresAt    DateTime?
+  addresses        Address[]
+  orders           Order[]
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+model Address {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  addressLine String   @db.Text
+  city        String
+  zone        String   // Inside Dhaka, Outside Dhaka
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Brand {
+  id         String    @id @default(uuid())
+  name       String    @unique
+  logoUrl    String?   @db.Text
+  isTopBrand Boolean   @default(false)
+  products   Product[]
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+model Category {
+  id            String     @id @default(uuid())
+  name          String     @unique
+  imageUrl      String?    @db.Text
+  parentId      String?    // For Sub-categories
+  parent        Category?  @relation("SubCategories", fields: [parentId], references: [id], onDelete: Cascade)
+  subCategories Category[] @relation("SubCategories")
+  products      Product[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+model Product {
+  id              String         @id @default(uuid())
+  name            String
+  description     String         @db.Text
+  ingredients     String?        @db.Text
+  howToUse        String?        @db.Text
+  brandId         String
+  brand           Brand          @relation(fields: [brandId], references: [id])
+  categoryId      String
+  category        Category       @relation(fields: [categoryId], references: [id])
+  status          String         @default("Active") // Active, Inactive
+  metaTitle       String?
+  metaDescription String?        @db.Text
+  metaKeywords    String?        @db.Text
+  campaignName    String?        // e.g. BOGO, COMBO, CLEARANCE, EXCLUSIVE
+  note            String?        @db.Text
+  images          ProductImage[]
+  variants        Variant[]
+  reviews         Review[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([brandId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([campaignName])
+}
+
+model ProductImage {
+  id        String   @id @default(uuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String   @db.Text
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+}
+
+model Variant {
+  id            String         @id @default(uuid())
+  productId     String
+  product       Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name          String         // e.g. "Shade 01", "100ml", "Red"
+  shadeColor    String?        // Hex color code (e.g. #FF5733) for cosmetics
+  sizeValue     String?        // e.g. "50ml", "100g"
+  price         Float
+  discountPrice Float?         // Promotional price
+  costPrice     Float?         // Purchase price
+  stock         Int            @default(0)
+  sku           String         @unique
+  imageUrl      String?        @db.Text
+  orderItems    OrderItem[]
+  inventoryLogs InventoryLog[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([productId])
+}
+
+model Order {
+  id                   String               @id @default(uuid())
+  orderNumber          String               @unique
+  customerId           String?
+  customer             User?                @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName         String
+  customerEmail        String
+  customerPhone        String
+  address              String               @db.Text
+  zone                 String               // Inside Dhaka, Outside Dhaka
+  deliveryCharge       Float
+  subTotal             Float
+  discount             Float                @default(0)
+  total                Float
+  paymentStatus        String               @default("Pending") // Pending, Paid, Failed
+  paymentMethod        String               @default("COD") // COD, bKash, SSLCommerz, aamarpay
+  orderStatus          String               @default("Pending") // Pending, Processing, Shipped, Delivered, Cancelled
+  notes                String?              @db.Text
+  trackingLink         String?              @db.Text
+  salesmanId           String?              // Track which salesperson handled it
+  courierTrackingId    String?
+  courierConsignmentId String?
+  consignmentId        String?
+  courierName          String?
+  courierResponse      String?              @db.Text
+  transactionId        String?
+  trxId                String?
+  paymentId            String?
+  senderPhone          String?
+  idempotencyKey       String?
+  verifiedByAdminId    String?
+  verifiedAt           DateTime?
+  verifiedTrxRef       String?
+  verificationNotes    String?              @db.Text
+  statusHistory        OrderStatusHistory[]
+  paymentLogs          PaymentLog[]
+  orderItems           OrderItem[]
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+}
+
+model OrderStatusHistory {
+  id        String   @id @default(uuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    String
+  changedBy String?
+  note      String?  @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+}
+
+model PaymentLog {
+  id            String   @id @default(uuid())
+  orderId       String
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  paymentMethod String
+  action        String   // INITIATED, VERIFIED, REJECTED, REFUNDED
+  amount        Float
+  reference     String?  // TrxID / bank ref
+  adminId       String?
+  details       String?  @db.Text // JSON stringified details
+  createdAt     DateTime @default(now())
+
+  @@index([orderId])
+  @@index([reference])
+}
+
+model OrderItem {
+  id          String   @id @default(uuid())
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId   String?
+  variant     Variant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  productName String
+  variantName String
+  quantity    Int
+  price       Float
+  total       Float
+  note        String?  @db.Text
+}
+
+model Coupon {
+  id            String    @id @default(uuid())
+  code          String    @unique
+  discountType  String    // Fixed, Percentage
+  discountValue Float
+  minOrderValue Float     @default(0)
+  maxDiscount   Float?
+  expiryDate    DateTime
+  usageLimit    Int       @default(1)
+  timesUsed     Int       @default(0)
+  categoryLimit String?   @db.Text
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Setting {
+  id        String   @id @default(uuid())
+  key       String   @unique // e.g. "SMS_API_KEY", "PAYMENT_MERCHANT_ID", etc.
+  value     String   @db.Text
+  updatedAt DateTime @updatedAt
+}
+
+model Review {
+  id           String   @id @default(uuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerName String
+  rating       Int      // 1 to 5
+  comment      String   @db.Text
+  isApproved   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+}
+
+model PromoBanner {
+  id             String   @id @default(uuid())
+  title          String
+  imageUrl       String   @db.Text
+  mobileImageUrl String?  @db.Text
+  tabletImageUrl String?  @db.Text
+  linkUrl        String?  @db.Text
+  bgColor        String   @default("#1a1a2e")
+  page           String   @default("Homepage")
+  isActive       Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model HeroBanner {
+  id        String   @id @default(uuid())
+  title     String
+  subtitle  String?  @db.Text
+  mediaUrl  String   @db.Text
+  mediaType String   @default("image")
+  ctaLink   String?  @db.Text
+  isActive  Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+  @@index([order])
+}
+
+model HomepageSectionBanner {
+  id         String   @id @default(uuid())
+  sectionKey String
+  title      String?
+  subtitle   String?  @db.Text
+  imageUrl   String   @db.Text
+  linkUrl    String?  @db.Text
+  order      Int      @default(0)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([sectionKey])
+  @@index([isActive])
+  @@index([order])
+}
+
+model Vendor {
+  id          String   @id @default(uuid())
+  name        String
+  contactName String?
+  email       String?  @unique
+  phone       String?
+  address     String?  @db.Text
+  status      String   @default("Active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Campaign {
+  id          String   @id @default(uuid())
+  name        String
+  description String?  @db.Text
+  bannerUrl   String?  @db.Text
+  startDate   DateTime
+  endDate     DateTime
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model InventoryLog {
+  id        String   @id @default(uuid())
+  variantId String
+  variant   Variant  @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  quantity  Int
+  reason    String
+  note      String?  @db.Text
+  userId    String?
+  createdAt DateTime @default(now())
+}
+
+model Visitor {
+  id        String   @id @default(uuid())
+  ipAddress String?
+  device    String?  @db.Text
+  browser   String?  @db.Text
+  lastVisit DateTime @default(now())
+  createdAt DateTime @default(now())
+}
+
+model ChatSession {
+  id            String        @id @default(uuid())
+  customerName  String?
+  customerPhone String?
+  customerEmail String?
+  unreadCount   Int           @default(0)
+  lastMessage   String?       @db.Text
+  lastSender    String?
+  messages      ChatMessage[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([customerPhone])
+  @@index([updatedAt])
+}
+
+model ChatMessage {
+  id        String       @id @default(uuid())
+  chatId    String?
+  sessionId String?
+  session   ChatSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sender    String
+  message   String       @db.Text
+  createdAt DateTime     @default(now())
+
+  @@index([chatId])
+  @@index([sessionId])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  title     String
+  message   String   @db.Text
+  imageUrl  String?  @db.Text
+  linkUrl   String?  @db.Text
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model FcmToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  device    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model MenuItem {
+  id        String     @id @default(uuid())
+  title     String
+  url       String     @db.Text
+  location  String     @default("Header")
+  parentId  String?
+  parent    MenuItem?  @relation("SubMenuItems", fields: [parentId], references: [id], onDelete: Cascade)
+  subItems  MenuItem[] @relation("SubMenuItems")
+  sortOrder Int        @default(0)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model CmsPage {
+  id              String   @id @default(uuid())
+  slug            String   @unique
+  title           String
+  contentHtml     String   @db.Text
+  metaTitle       String?
+  metaDescription String?  @db.Text
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model SiteSettings {
+  id                   String    @id @default("default")
+  pathaoMode           String    @default("sandbox")
+  pathaoBaseUrl        String    @default("https://courier-api-sandbox.pathao.com")
+  pathaoClientId       String?   @default("7N1aMJQbWm")
+  pathaoClientSecret   String?   @default("wRcaibZkUdSNz2EI9ZyuXLlNrnAv0TdPUPXMnD39")
+  pathaoUsername       String?   @default("test@pathao.com")
+  pathaoPassword       String?   @default("lovePathao")
+  pathaoStoreId        Int?
+  pathaoAccessToken    String?   @db.Text
+  pathaoRefreshToken   String?   @db.Text
+  pathaoTokenExpiresAt DateTime?
+
+  bkashMode            String    @default("sandbox")
+  bkashBaseUrl         String    @default("https://tokenized.sandbox.bka.sh")
+  bkashAppKey          String?   @default("sandbox_bkash_app_key")
+  bkashAppSecret       String?   @default("sandbox_bkash_app_secret")
+  bkashUsername        String?   @default("sandbox_bkash_username")
+  bkashPassword        String?   @default("sandbox_bkash_password")
+  bkashMerchantNumber  String?   @default("01700000000")
+  bkashIdToken         String?   @db.Text
+  bkashRefreshToken    String?   @db.Text
+  bkashTokenExpiresAt  DateTime?
+
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+}
+
+model Career {
+  id           String    @id @default(uuid())
+  title        String
+  department   String?   @default("General")
+  location     String?   @default("Dhaka, Bangladesh")
+  jobType      String?   @default("Full-time")
+  salaryRange  String?
+  description  String    @db.Text
+  requirements String?   @db.Text
+  deadline     DateTime?
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([isActive])
+}
+
+model Combo {
+  id            String      @id @default(uuid())
+  categoryId    String?
+  subcategoryId String?
+  title         String
+  slug          String      @unique
+  description   String?     @db.Text
+  bannerImage   String?     @db.Text
+  regularPrice  Float       @default(0)
+  comboPrice    Float       @default(0)
+  isActive      Boolean     @default(true)
+  items         ComboItem[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([categoryId])
+  @@index([subcategoryId])
+  @@index([isActive])
+}
+
+model ComboItem {
+  id         String   @id @default(uuid())
+  comboId    String
+  combo      Combo    @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  productId  String
+  variantId  String?
+  shadeName  String?
+  quantity   Int      @default(1)
+  isFreeGift Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([comboId])
+  @@index([productId])
+}

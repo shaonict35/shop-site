@@ -5,3 +5,12 @@ dist/
 build/
 .next/
 .DS_Store
+
+# Private configuration and database backups
+.env
+.env.*
+!.env.example
+!.env.production.example
+**/glowgoodly_database_dump.sql
+**/sitecadh_glowgoodly_db.sql
+**/chat_messages_backup.json

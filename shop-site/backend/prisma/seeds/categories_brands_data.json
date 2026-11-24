@@ -1,0 +1,5336 @@
+{
+  "exportedAt": "2026-11-24T14:24:46.341Z",
+  "stats": {
+    "brandsCount": 492,
+    "categoriesCount": 173,
+    "rootCategoriesCount": 34,
+    "subCategoriesCount": 139,
+    "productCount": 0
+  },
+  "brands": [
+    {
+      "id": "868d1bb6-dba3-4b55-a849-9fe4473dc77d",
+      "name": "3W CLINIC",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "270dc68c-aca9-432a-a13a-b478abe7acc8",
+      "name": "3W Clinic",
+      "logoUrl": "/images/brands/3w-clinic.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "b4d5cc06-b93d-4727-8376-364e6c6ab09b",
+      "name": "5LANC",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "476e08cd-c733-4f5b-9062-fe1b892b7f09",
+      "name": "AER",
+      "logoUrl": "https://logo.clearbit.com/aer.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:38.000Z",
+      "updatedAt": "2026-07-27T15:07:38.000Z"
+    },
+    {
+      "id": "d99b728f-f78a-4849-ae15-513d77117a32",
+      "name": "ANTONIO BANDERAS",
+      "logoUrl": "https://logo.clearbit.com/antoniobanderas.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:27.000Z",
+      "updatedAt": "2026-08-16T15:59:27.000Z"
+    },
+    {
+      "id": "8e61af36-5a6f-4172-924f-1826270e5ec6",
+      "name": "APLB",
+      "logoUrl": "https://logo.clearbit.com/aplb.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:16.000Z",
+      "updatedAt": "2026-08-16T16:01:23.000Z"
+    },
+    {
+      "id": "44cf453f-e085-478e-b0a9-2fbd1795887c",
+      "name": "AROMATICA",
+      "logoUrl": "https://logo.clearbit.com/aromatica.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:34.000Z",
+      "updatedAt": "2026-08-16T15:58:34.000Z"
+    },
+    {
+      "id": "2a757825-b8d6-4bd1-9208-a6bb8fb96e85",
+      "name": "ASDA",
+      "logoUrl": "https://logo.clearbit.com/asda.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:03.000Z",
+      "updatedAt": "2026-08-16T15:59:02.000Z"
+    },
+    {
+      "id": "38d0702a-c5da-435d-a1c5-124bb8fb267c",
+      "name": "AXIS-Y",
+      "logoUrl": "/images/brands/axis-y.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "59ecc3f2-d6c6-4dc4-9329-432108e42886",
+      "name": "Aarong Earth",
+      "logoUrl": "https://logo.clearbit.com/aarongearth.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:42.000Z",
+      "updatedAt": "2026-08-16T16:01:22.000Z"
+    },
+    {
+      "id": "f607bab8-87b3-421b-a96e-8f668cf23299",
+      "name": "Absolute New York",
+      "logoUrl": "https://logo.clearbit.com/absolutenewyork.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:06:50.000Z",
+      "updatedAt": "2026-08-16T15:58:35.000Z"
+    },
+    {
+      "id": "ddadd586-a2f9-4edb-9531-0910a3dafd81",
+      "name": "Aci Pure",
+      "logoUrl": "https://logo.clearbit.com/acipure.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:35.000Z",
+      "updatedAt": "2026-08-16T15:58:35.000Z"
+    },
+    {
+      "id": "116b565a-95fc-4cb3-b3e0-e98dacd35fa2",
+      "name": "Acnes",
+      "logoUrl": "https://logo.clearbit.com/acnes.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:52.000Z",
+      "updatedAt": "2026-08-16T15:58:52.000Z"
+    },
+    {
+      "id": "9bd8f934-472b-4a7a-8702-747c74e32134",
+      "name": "Actisef",
+      "logoUrl": "https://logo.clearbit.com/actisef.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:36.000Z",
+      "updatedAt": "2026-08-16T15:58:36.000Z"
+    },
+    {
+      "id": "87e8888e-ae99-4c46-8fd6-bc45f089a79f",
+      "name": "Adidas",
+      "logoUrl": "https://logo.clearbit.com/adidas.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:32.000Z",
+      "updatedAt": "2026-08-16T15:59:37.000Z"
+    },
+    {
+      "id": "2a67b2e7-be2b-4e6c-a20e-3aa6715a48cc",
+      "name": "Alix Avien",
+      "logoUrl": "https://logo.clearbit.com/alixavien.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:58.000Z",
+      "updatedAt": "2026-08-16T15:58:02.000Z"
+    },
+    {
+      "id": "414f8919-1282-46b4-83a6-105344c1082e",
+      "name": "Alpecin",
+      "logoUrl": "https://logo.clearbit.com/alpecin.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:02.000Z",
+      "updatedAt": "2026-08-16T16:01:02.000Z"
+    },
+    {
+      "id": "1353ef07-de8f-4674-bfdd-8ad643c6625f",
+      "name": "Ambassador",
+      "logoUrl": "https://logo.clearbit.com/ambassador.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:57:51.000Z",
+      "updatedAt": "2026-08-16T15:58:20.000Z"
+    },
+    {
+      "id": "d0538771-6665-4fcb-be11-52e04dcf06e6",
+      "name": "America",
+      "logoUrl": "https://logo.clearbit.com/america.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:18.000Z",
+      "updatedAt": "2026-08-16T15:59:20.000Z"
+    },
+    {
+      "id": "44885c5f-74cd-4500-8f2d-f97645c207e8",
+      "name": "Angelina",
+      "logoUrl": "https://logo.clearbit.com/angelina.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:57.000Z",
+      "updatedAt": "2026-08-16T16:00:39.000Z"
+    },
+    {
+      "id": "e87d1db5-a016-496d-a641-e14d563cca09",
+      "name": "Anua",
+      "logoUrl": "https://logo.clearbit.com/anua.kr",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:01.000Z",
+      "updatedAt": "2026-08-16T16:01:24.000Z"
+    },
+    {
+      "id": "c1ece17b-d198-455d-8341-985d7353a380",
+      "name": "Aquafresh",
+      "logoUrl": "https://logo.clearbit.com/aquafresh.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:48.000Z",
+      "updatedAt": "2026-08-16T15:58:58.000Z"
+    },
+    {
+      "id": "06a95a8a-f642-44fd-b581-f226f33789c3",
+      "name": "Arencia",
+      "logoUrl": "https://logo.clearbit.com/arencia.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:23.000Z",
+      "updatedAt": "2026-08-16T16:01:23.000Z"
+    },
+    {
+      "id": "350d09c7-c1e5-40f7-8cff-04f3f3a6725e",
+      "name": "Armela",
+      "logoUrl": "https://logo.clearbit.com/armela.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:25.000Z",
+      "updatedAt": "2026-08-16T16:00:19.000Z"
+    },
+    {
+      "id": "fdf87532-fcf2-435f-9857-acad8aab3fb6",
+      "name": "Astral",
+      "logoUrl": "https://logo.clearbit.com/astral.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:18.000Z",
+      "updatedAt": "2026-08-16T15:58:18.000Z"
+    },
+    {
+      "id": "b2fbfaca-fe5e-43c2-ad45-6d040b953ba0",
+      "name": "Aveeno",
+      "logoUrl": "https://logo.clearbit.com/aveeno.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:03.000Z",
+      "updatedAt": "2026-08-16T16:01:03.000Z"
+    },
+    {
+      "id": "e02ce30c-3d50-4360-ab82-77af0eb783b2",
+      "name": "Avene",
+      "logoUrl": "https://logo.clearbit.com/avene.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:13.000Z",
+      "updatedAt": "2026-08-16T15:59:02.000Z"
+    },
+    {
+      "id": "89ecae26-fb90-41e5-8d97-a1df6baaa7b2",
+      "name": "Axe",
+      "logoUrl": "https://logo.clearbit.com/axe.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:17.000Z",
+      "updatedAt": "2026-08-16T16:00:41.000Z"
+    },
+    {
+      "id": "5f189a3d-e970-4764-8472-a6b516fdbabd",
+      "name": "B.Tech",
+      "logoUrl": "https://logo.clearbit.com/btech.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:10.000Z",
+      "updatedAt": "2026-07-24T13:37:10.000Z"
+    },
+    {
+      "id": "69b1cc75-83a5-4bd8-8eb7-721c146c2a40",
+      "name": "BARE ANATOMY",
+      "logoUrl": "https://logo.clearbit.com/bareanatomy.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:15.000Z",
+      "updatedAt": "2026-08-16T16:01:15.000Z"
+    },
+    {
+      "id": "b83a5fb9-a66a-4e0f-b632-caea2e9a9ca5",
+      "name": "BENOSTAN",
+      "logoUrl": "https://logo.clearbit.com/benostan.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:35.000Z",
+      "updatedAt": "2026-07-27T15:07:35.000Z"
+    },
+    {
+      "id": "2f991624-4093-4986-a46e-40734505072a",
+      "name": "BIC",
+      "logoUrl": "https://logo.clearbit.com/bic.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:05.000Z",
+      "updatedAt": "2026-08-16T16:01:06.000Z"
+    },
+    {
+      "id": "a16d52d5-2d07-4e38-be3e-bd3c14a20004",
+      "name": "BOB",
+      "logoUrl": "https://logo.clearbit.com/bob.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:21.000Z",
+      "updatedAt": "2026-08-16T15:58:02.000Z"
+    },
+    {
+      "id": "d68156a6-9174-4f11-8b23-c33a94c6572f",
+      "name": "Babe Laboratotios",
+      "logoUrl": "https://logo.clearbit.com/babelaboratotios.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:10.000Z",
+      "updatedAt": "2026-08-16T15:59:03.000Z"
+    },
+    {
+      "id": "fc13080a-edea-4766-94c3-482256d07001",
+      "name": "Baby Dove",
+      "logoUrl": "https://logo.clearbit.com/babydove.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:03.000Z",
+      "updatedAt": "2026-08-16T15:59:06.000Z"
+    },
+    {
+      "id": "7f82caa6-a3fa-4f3a-ba30-3db19d6ebe79",
+      "name": "Baby Soft",
+      "logoUrl": "https://logo.clearbit.com/babysoft.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:05.000Z",
+      "updatedAt": "2026-08-16T15:58:55.000Z"
+    },
+    {
+      "id": "1ce617b6-4e00-48cf-880a-872d9eee3e7c",
+      "name": "Bajaj",
+      "logoUrl": "https://logo.clearbit.com/bajaj.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:52.000Z",
+      "updatedAt": "2026-08-16T16:01:12.000Z"
+    },
+    {
+      "id": "359f7b13-0e68-4bcb-aa64-712c0edf59db",
+      "name": "Bath & Beauty",
+      "logoUrl": "https://logo.clearbit.com/bathbeauty.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:52.000Z",
+      "updatedAt": "2026-08-16T16:01:24.000Z"
+    },
+    {
+      "id": "dfd5b0e0-1b1f-42a8-93c3-01812c1492da",
+      "name": "Beaute",
+      "logoUrl": "https://logo.clearbit.com/beaute.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:13.000Z",
+      "updatedAt": "2026-08-16T15:58:13.000Z"
+    },
+    {
+      "id": "62dfd9d9-13a3-4f57-af12-cc8891578282",
+      "name": "Beauty Care",
+      "logoUrl": "https://logo.clearbit.com/beautycare.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:57.000Z",
+      "updatedAt": "2026-08-16T15:58:57.000Z"
+    },
+    {
+      "id": "ed3cd3d8-65d3-48c8-bd7e-348bd3e50de8",
+      "name": "Beauty Formulas",
+      "logoUrl": "https://logo.clearbit.com/beautyformulas.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:40.000Z",
+      "updatedAt": "2026-08-16T15:58:36.000Z"
+    },
+    {
+      "id": "7e69e003-3f20-40da-8b52-5a09bdc49760",
+      "name": "Beauty Glazed",
+      "logoUrl": "/images/brands/beauty-glazed.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "6fa0b0dc-18dc-4e73-a3f1-42002edbb55a",
+      "name": "Beauty of Joseon",
+      "logoUrl": "/images/brands/beauty-of-joseon.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "6470e2a2-1eaa-46db-a96c-0e59ab705d75",
+      "name": "Beboy",
+      "logoUrl": "https://logo.clearbit.com/beboy.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:19.000Z",
+      "updatedAt": "2026-08-16T16:00:45.000Z"
+    },
+    {
+      "id": "94cf096f-96f7-454b-82cb-be2a4fcc87e2",
+      "name": "Bellavita",
+      "logoUrl": "https://logo.clearbit.com/bellavita.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:38.000Z",
+      "updatedAt": "2026-08-16T16:01:04.000Z"
+    },
+    {
+      "id": "4d66313d-fa57-4425-bfe0-e29fda8a63b6",
+      "name": "Bio-Oil",
+      "logoUrl": "https://logo.clearbit.com/biooil.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:34.000Z",
+      "updatedAt": "2026-07-27T15:07:34.000Z"
+    },
+    {
+      "id": "d878f35f-a602-48e2-92c1-a35d7469d6ca",
+      "name": "BioAqua",
+      "logoUrl": "https://logo.clearbit.com/bioaqua.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:53.000Z",
+      "updatedAt": "2026-08-16T16:01:26.000Z"
+    },
+    {
+      "id": "f23d7083-f4e9-4a23-83dd-edb5368ae05a",
+      "name": "BioWoman",
+      "logoUrl": "https://logo.clearbit.com/biowoman.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:33.000Z",
+      "updatedAt": "2026-08-16T15:58:33.000Z"
+    },
+    {
+      "id": "82d98fe9-f6d0-4d64-9d40-db7717d08e75",
+      "name": "Bioderma",
+      "logoUrl": "https://logo.clearbit.com/bioderma.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:08.000Z",
+      "updatedAt": "2026-08-16T15:59:08.000Z"
+    },
+    {
+      "id": "b3f9ce39-10b0-4ffd-80a5-e2080f17c43e",
+      "name": "Body N Beard",
+      "logoUrl": "https://logo.clearbit.com/bodynbeard.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:47.000Z",
+      "updatedAt": "2026-08-16T16:01:27.000Z"
+    },
+    {
+      "id": "fbcf2015-2508-4977-a9d1-8c8917115b15",
+      "name": "Bondage",
+      "logoUrl": "https://logo.clearbit.com/bondage.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:24.000Z",
+      "updatedAt": "2026-08-16T15:59:24.000Z"
+    },
+    {
+      "id": "6e672bdf-2d22-4559-a245-3ce521ab8142",
+      "name": "Boots",
+      "logoUrl": "https://logo.clearbit.com/boots.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:03.000Z",
+      "updatedAt": "2026-08-16T16:01:03.000Z"
+    },
+    {
+      "id": "f063a3fd-bfc5-468f-8b03-aace82d1ea92",
+      "name": "Boroline",
+      "logoUrl": "https://logo.clearbit.com/boroline.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:12.000Z",
+      "updatedAt": "2026-08-16T15:58:12.000Z"
+    },
+    {
+      "id": "9f9bd19d-8065-471d-aac6-fa78d3b75857",
+      "name": "Boroplus",
+      "logoUrl": "https://logo.clearbit.com/boroplus.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:42.000Z",
+      "updatedAt": "2026-08-16T15:58:43.000Z"
+    },
+    {
+      "id": "fd41ed5e-c85c-4aa9-ba0a-f89f51afc78e",
+      "name": "BrushEgg",
+      "logoUrl": "https://logo.clearbit.com/brushegg.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:57:51.000Z",
+      "updatedAt": "2026-08-16T15:58:06.000Z"
+    },
+    {
+      "id": "5938065b-0d07-4b11-889c-98efcc9b8082",
+      "name": "Brylcreem",
+      "logoUrl": "https://logo.clearbit.com/brylcreem.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:51.000Z",
+      "updatedAt": "2026-08-16T16:01:08.000Z"
+    },
+    {
+      "id": "86bae1f9-45ad-4eb4-8a51-04f39260c5d8",
+      "name": "Buno",
+      "logoUrl": "https://logo.clearbit.com/buno.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:07.000Z",
+      "updatedAt": "2026-08-16T15:58:31.000Z"
+    },
+    {
+      "id": "dd41e293-9471-47eb-9ece-b30334957ee6",
+      "name": "Burberry",
+      "logoUrl": "https://logo.clearbit.com/burberry.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:33.000Z",
+      "updatedAt": "2026-08-16T15:59:34.000Z"
+    },
+    {
+      "id": "8ec68908-daba-45e2-b28a-6fd0d580e9ac",
+      "name": "By My Beard",
+      "logoUrl": "https://logo.clearbit.com/bymybeard.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:47.000Z",
+      "updatedAt": "2026-07-27T15:07:47.000Z"
+    },
+    {
+      "id": "d374e4a1-0c81-43f7-9d5c-5416b1be1c5c",
+      "name": "CAPLINO",
+      "logoUrl": "https://logo.clearbit.com/caplino.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:57:57.000Z",
+      "updatedAt": "2026-08-16T15:58:31.000Z"
+    },
+    {
+      "id": "fd6c7b7b-b856-4768-acda-cd3589bab262",
+      "name": "CENTELLIAN 24+",
+      "logoUrl": "https://logo.clearbit.com/centellian24.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:25.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "85ba8f7a-2e24-45d0-a6c7-0c67f9b5b334",
+      "name": "CHRIS ADAMS",
+      "logoUrl": "https://logo.clearbit.com/chrisadams.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:25.000Z",
+      "updatedAt": "2026-08-16T15:59:32.000Z"
+    },
+    {
+      "id": "3a9eba95-9bb5-4eb2-a939-37175b42741b",
+      "name": "COLOURPOP",
+      "logoUrl": "https://logo.clearbit.com/colourpop.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-24T13:37:37.000Z"
+    },
+    {
+      "id": "c2c69b11-ac70-4674-b667-4d9c49eb950b",
+      "name": "COSRX",
+      "logoUrl": "/images/brands/cosrx.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "29edd339-8949-4e3b-aea5-63cddecf2663",
+      "name": "Calvin Klein",
+      "logoUrl": "/images/brands/calvin-klein.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "dff023e0-20f4-4920-877b-4b67f37e05b4",
+      "name": "Care Nel",
+      "logoUrl": "https://logo.clearbit.com/carenel.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:45.000Z",
+      "updatedAt": "2026-08-16T15:58:17.000Z"
+    },
+    {
+      "id": "d5d01442-cfa7-404b-adcb-69d9d8d4a2e6",
+      "name": "Carex",
+      "logoUrl": "https://logo.clearbit.com/carex.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:19.000Z",
+      "updatedAt": "2026-07-27T14:53:19.000Z"
+    },
+    {
+      "id": "ac1dacee-37ac-4f18-924d-9954d7e4b57d",
+      "name": "Caring Hair Expert",
+      "logoUrl": "https://logo.clearbit.com/caringhairexpert.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:33.000Z",
+      "updatedAt": "2026-08-16T15:58:33.000Z"
+    },
+    {
+      "id": "6b821863-fb04-42e3-a4b8-a7af28e312e1",
+      "name": "Carolina Herrera",
+      "logoUrl": "https://logo.clearbit.com/carolinaherrera.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:17.000Z",
+      "updatedAt": "2026-08-16T15:59:33.000Z"
+    },
+    {
+      "id": "72bd49c5-6baa-4199-8197-cbfb9ed0b782",
+      "name": "Cavotin",
+      "logoUrl": "https://logo.clearbit.com/cavotin.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:07.000Z",
+      "updatedAt": "2026-08-16T16:01:27.000Z"
+    },
+    {
+      "id": "f3369aff-2116-483a-ab77-827d98f56513",
+      "name": "Celimax",
+      "logoUrl": "https://logo.clearbit.com/celimax.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:16.000Z",
+      "updatedAt": "2026-08-16T16:01:18.000Z"
+    },
+    {
+      "id": "brand-cerave",
+      "name": "CeraVe",
+      "logoUrl": "/images/brands/cerave.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.021Z",
+      "updatedAt": "2026-11-21T09:45:04.034Z"
+    },
+    {
+      "id": "b70cbbca-bb15-4ec9-9312-f0c200344b39",
+      "name": "Cerave",
+      "logoUrl": "https://logo.clearbit.com/cerave.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:03.000Z",
+      "updatedAt": "2026-08-16T16:01:03.000Z"
+    },
+    {
+      "id": "1a49f916-0129-4649-921e-ba8bc2d9c1dd",
+      "name": "Cetaphil",
+      "logoUrl": "/images/brands/cetaphil.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "3b870b67-2941-46f0-9eed-bb3f94547642",
+      "name": "Chanel",
+      "logoUrl": "https://logo.clearbit.com/chanel.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:25.000Z",
+      "updatedAt": "2026-08-16T15:59:25.000Z"
+    },
+    {
+      "id": "8825cc96-d514-4909-bb8e-8cf8eb1118fa",
+      "name": "Chemist At Play",
+      "logoUrl": "https://logo.clearbit.com/chemistatplay.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:18.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "6a42cfec-a94d-49e8-aa1a-a47fef420059",
+      "name": "Christian Dean",
+      "logoUrl": "https://logo.clearbit.com/christiandean.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:31.000Z",
+      "updatedAt": "2026-08-16T15:58:07.000Z"
+    },
+    {
+      "id": "edca9dd9-2130-4e79-82fe-a0004e28a11d",
+      "name": "Christian Dior",
+      "logoUrl": "https://logo.clearbit.com/christiandior.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:29.000Z",
+      "updatedAt": "2026-08-16T15:59:30.000Z"
+    },
+    {
+      "id": "a06429e4-d961-4d61-92a8-6b6304171ff1",
+      "name": "Claraline",
+      "logoUrl": "https://logo.clearbit.com/claraline.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:06:54.000Z",
+      "updatedAt": "2026-08-16T15:58:01.000Z"
+    },
+    {
+      "id": "2e29f9f6-3674-49bc-98e7-fe80b7d408e6",
+      "name": "Clariss",
+      "logoUrl": "https://logo.clearbit.com/clariss.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:08.000Z",
+      "updatedAt": "2026-08-16T15:59:01.000Z"
+    },
+    {
+      "id": "e3481a2e-10e1-4024-a432-6844e362b67f",
+      "name": "Clear",
+      "logoUrl": "https://logo.clearbit.com/clear.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:26.000Z",
+      "updatedAt": "2026-08-16T16:01:20.000Z"
+    },
+    {
+      "id": "a7569d78-27cb-4f73-a01f-a1ae925bd679",
+      "name": "Clear Men",
+      "logoUrl": "https://logo.clearbit.com/clearmen.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:14.000Z",
+      "updatedAt": "2026-08-16T16:01:21.000Z"
+    },
+    {
+      "id": "52a4694b-9d6b-4a83-90fb-2daa10b51ded",
+      "name": "Clinique Happy™",
+      "logoUrl": "https://logo.clearbit.com/cliniquehappy.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:53.000Z",
+      "updatedAt": "2026-08-16T15:59:13.000Z"
+    },
+    {
+      "id": "76e5a470-d221-4843-902a-c8e6d419a086",
+      "name": "CloseUp",
+      "logoUrl": "https://logo.clearbit.com/closeup.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:23.000Z",
+      "updatedAt": "2026-08-16T16:00:41.000Z"
+    },
+    {
+      "id": "648d68b7-af43-4251-a4e7-5a88f70ae77a",
+      "name": "Colgate",
+      "logoUrl": "https://logo.clearbit.com/colgate.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:24.000Z",
+      "updatedAt": "2026-08-16T16:00:45.000Z"
+    },
+    {
+      "id": "39179ac6-e542-407b-a889-666a24fa8583",
+      "name": "Colour Me",
+      "logoUrl": "https://logo.clearbit.com/colourme.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:36.000Z",
+      "updatedAt": "2026-08-16T15:59:36.000Z"
+    },
+    {
+      "id": "7e113cfb-5d14-4ebd-b39c-b6a061934bef",
+      "name": "Cos De Baha",
+      "logoUrl": "https://logo.clearbit.com/cosdebaha.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:57.000Z",
+      "updatedAt": "2026-07-27T15:08:05.000Z"
+    },
+    {
+      "id": "7fafb209-5a9b-4951-adda-f83be582f6e0",
+      "name": "Cosety",
+      "logoUrl": "https://logo.clearbit.com/cosety.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:16.000Z",
+      "updatedAt": "2026-08-16T15:59:16.000Z"
+    },
+    {
+      "id": "1d9e8077-869d-4568-814c-6c8d3ca4b537",
+      "name": "Creation Lamis",
+      "logoUrl": "https://logo.clearbit.com/creationlamis.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:29.000Z",
+      "updatedAt": "2026-08-16T15:59:29.000Z"
+    },
+    {
+      "id": "b0e554a9-c9a5-4da0-83cd-db907184851c",
+      "name": "Crème 21",
+      "logoUrl": "https://logo.clearbit.com/crme21.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:40.000Z",
+      "updatedAt": "2026-07-24T13:37:40.000Z"
+    },
+    {
+      "id": "7644f1fc-61d8-4b0f-82c9-6d4df54b2108",
+      "name": "Cupid",
+      "logoUrl": "https://logo.clearbit.com/cupid.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:28.000Z",
+      "updatedAt": "2026-07-27T14:54:28.000Z"
+    },
+    {
+      "id": "223f6537-5042-4019-95c2-9f35bf97caf5",
+      "name": "DABO",
+      "logoUrl": "https://logo.clearbit.com/dabo.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:45.000Z",
+      "updatedAt": "2026-08-16T16:01:10.000Z"
+    },
+    {
+      "id": "49c52269-5be4-4e62-8e75-58f2d8715411",
+      "name": "DABUR",
+      "logoUrl": "https://logo.clearbit.com/dabur.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:25.000Z",
+      "updatedAt": "2026-08-16T16:01:22.000Z"
+    },
+    {
+      "id": "b90b0148-7f79-4f87-9f07-28ee813b3cd7",
+      "name": "DOVE",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "3feaafa5-62eb-4dfe-8e01-0de4c83db832",
+      "name": "Dabur Amla",
+      "logoUrl": "https://logo.clearbit.com/daburamla.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:27.000Z",
+      "updatedAt": "2026-08-16T15:58:33.000Z"
+    },
+    {
+      "id": "43dcd696-75b6-43aa-a0c5-759e48cbf450",
+      "name": "Dabur Honey",
+      "logoUrl": "https://logo.clearbit.com/daburhoney.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:18.000Z",
+      "updatedAt": "2026-08-16T15:58:18.000Z"
+    },
+    {
+      "id": "76b5ae1a-b5af-481c-9710-eec39d45abf6",
+      "name": "Dabur Meswak",
+      "logoUrl": "https://logo.clearbit.com/daburmeswak.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:23.000Z",
+      "updatedAt": "2026-08-16T15:58:40.000Z"
+    },
+    {
+      "id": "1bcdff36-57fb-4c27-97b8-39fba9eb2618",
+      "name": "Dabur Methi Amla",
+      "logoUrl": "https://logo.clearbit.com/daburmethiamla.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:24.000Z",
+      "updatedAt": "2026-08-16T15:58:32.000Z"
+    },
+    {
+      "id": "b57804cf-f58d-4eee-a9f8-abb1671a65ef",
+      "name": "Dabur Red",
+      "logoUrl": "https://logo.clearbit.com/daburred.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:28.000Z",
+      "updatedAt": "2026-07-27T15:07:28.000Z"
+    },
+    {
+      "id": "25fa9d4d-2cce-4c5b-bd84-a0dd8fb31512",
+      "name": "Dabur Vatika",
+      "logoUrl": "https://logo.clearbit.com/daburvatika.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:26.000Z",
+      "updatedAt": "2026-08-16T15:58:34.000Z"
+    },
+    {
+      "id": "218151d2-79e7-4d26-92d2-bafcd0e7a610",
+      "name": "Daily Comma",
+      "logoUrl": "https://logo.clearbit.com/dailycomma.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:14.000Z",
+      "updatedAt": "2026-08-16T15:59:36.000Z"
+    },
+    {
+      "id": "c0b88a50-766a-4135-9102-619654bf5de2",
+      "name": "DaimAnpu",
+      "logoUrl": "https://logo.clearbit.com/daimanpu.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:28.000Z",
+      "updatedAt": "2026-08-16T15:57:56.000Z"
+    },
+    {
+      "id": "3c1676f1-4ac7-4ca0-a50e-e5868db26785",
+      "name": "Davidoff",
+      "logoUrl": "https://logo.clearbit.com/davidoff.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:25.000Z",
+      "updatedAt": "2026-08-16T15:59:31.000Z"
+    },
+    {
+      "id": "5bf2f6ab-1830-491c-be78-8f462f8a0b5f",
+      "name": "Dear Body",
+      "logoUrl": "https://logo.clearbit.com/dearbody.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:12.000Z",
+      "updatedAt": "2026-08-16T15:59:24.000Z"
+    },
+    {
+      "id": "4fa099ad-b4b3-441e-95d2-c45794bdef5a",
+      "name": "Deconstruct",
+      "logoUrl": "https://logo.clearbit.com/deconstruct.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:55.000Z",
+      "updatedAt": "2026-08-16T15:58:16.000Z"
+    },
+    {
+      "id": "17f83270-c8af-4299-8c3e-8f1c9fce05ea",
+      "name": "Deep Fresh",
+      "logoUrl": "https://logo.clearbit.com/deepfresh.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:12.000Z",
+      "updatedAt": "2026-08-16T15:59:08.000Z"
+    },
+    {
+      "id": "cef093e6-0049-40ff-8df5-531162744b65",
+      "name": "Degree",
+      "logoUrl": "https://logo.clearbit.com/degree.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:37.000Z",
+      "updatedAt": "2026-08-16T15:59:37.000Z"
+    },
+    {
+      "id": "1e376243-d78a-4038-846a-fc11d0778d52",
+      "name": "Denim",
+      "logoUrl": "https://logo.clearbit.com/denim.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:48.000Z",
+      "updatedAt": "2026-08-16T16:01:07.000Z"
+    },
+    {
+      "id": "d73f755a-0916-443d-aa5b-66885ab4336f",
+      "name": "Denver",
+      "logoUrl": "https://logo.clearbit.com/denver.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:22.000Z",
+      "updatedAt": "2026-08-16T16:01:19.000Z"
+    },
+    {
+      "id": "1eb94e7c-89c7-4416-9b3c-cbe1482423ca",
+      "name": "Dermamate",
+      "logoUrl": "https://logo.clearbit.com/dermamate.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:22.000Z",
+      "updatedAt": "2026-08-16T16:00:31.000Z"
+    },
+    {
+      "id": "ae9c2b40-d3e5-4f39-9be6-bfa5c6a58910",
+      "name": "Dermophisiologique",
+      "logoUrl": "https://logo.clearbit.com/dermophisiologique.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:46.000Z",
+      "updatedAt": "2026-08-16T16:01:11.000Z"
+    },
+    {
+      "id": "e4dad217-6d42-4032-9090-d0e985b6f3df",
+      "name": "Dettol",
+      "logoUrl": "https://logo.clearbit.com/dettol.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:10.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "2ab7dde8-771d-4fbf-97ab-ce0bf4aa2f8b",
+      "name": "Differin",
+      "logoUrl": "https://logo.clearbit.com/differin.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:02.000Z",
+      "updatedAt": "2026-08-16T16:01:02.000Z"
+    },
+    {
+      "id": "32d3c870-a63c-4143-9f99-8f2bc2e58de0",
+      "name": "Dior",
+      "logoUrl": "https://logo.clearbit.com/dior.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:26.000Z",
+      "updatedAt": "2026-08-16T15:59:26.000Z"
+    },
+    {
+      "id": "3288e4c6-f21e-4684-b019-34dae69aeaa3",
+      "name": "Disney",
+      "logoUrl": "https://logo.clearbit.com/disney.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:08.000Z",
+      "updatedAt": "2026-08-16T15:59:07.000Z"
+    },
+    {
+      "id": "d451f314-d562-481e-b3a2-df3cbd9dc281",
+      "name": "Divas Secret",
+      "logoUrl": "https://logo.clearbit.com/divassecret.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:21.000Z",
+      "updatedAt": "2026-08-16T16:00:21.000Z"
+    },
+    {
+      "id": "60863d41-4a4c-49ee-bfcf-3b186aabd251",
+      "name": "Dot & Key",
+      "logoUrl": "https://logo.clearbit.com/dotkey.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:48.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "0d363f4d-5d99-41e3-b370-d637d0cc47ee",
+      "name": "Dove",
+      "logoUrl": "/images/brands/dove.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "fe56c297-6099-4576-9e07-61bab3db6181",
+      "name": "Dr. Althea",
+      "logoUrl": "https://logo.clearbit.com/dralthea.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:43.000Z",
+      "updatedAt": "2026-08-16T16:01:18.000Z"
+    },
+    {
+      "id": "47c6c336-136a-4a00-afaa-519eee69b3e7",
+      "name": "Dr. Clinic",
+      "logoUrl": "https://logo.clearbit.com/drclinic.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:11.000Z",
+      "updatedAt": "2026-07-24T13:37:11.000Z"
+    },
+    {
+      "id": "9bb6d322-5814-41b1-95ab-9f81f6fc458a",
+      "name": "Dr.C Tuna",
+      "logoUrl": "https://logo.clearbit.com/drctuna.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:14.000Z",
+      "updatedAt": "2026-08-16T15:59:00.000Z"
+    },
+    {
+      "id": "d91c3d7a-ddc8-49b9-b88e-49eb24e87e46",
+      "name": "Durex",
+      "logoUrl": "https://logo.clearbit.com/durex.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:19.000Z",
+      "updatedAt": "2026-08-16T16:00:48.000Z"
+    },
+    {
+      "id": "brand-elf",
+      "name": "E.L.F.",
+      "logoUrl": "/images/brands/elf.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.339Z",
+      "updatedAt": "2026-11-21T09:45:04.354Z"
+    },
+    {
+      "id": "7ccfea88-22d8-487d-82c1-81823321fafd",
+      "name": "EMBLA",
+      "logoUrl": "https://logo.clearbit.com/embla.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:13.000Z",
+      "updatedAt": "2026-08-16T15:58:58.000Z"
+    },
+    {
+      "id": "ccd3534b-81fa-44e2-ab36-b12251b28ee3",
+      "name": "ENSO SKIN",
+      "logoUrl": "https://logo.clearbit.com/ensoskin.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:00.000Z",
+      "updatedAt": "2026-08-16T15:58:10.000Z"
+    },
+    {
+      "id": "d2cadd07-4c11-45c3-a2f8-f432fcd51835",
+      "name": "ETUDE",
+      "logoUrl": "https://logo.clearbit.com/etude.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:03.000Z",
+      "updatedAt": "2026-08-16T15:58:03.000Z"
+    },
+    {
+      "id": "ba91bc80-4559-48ff-b41a-99bb26545dd7",
+      "name": "EVERGLOW",
+      "logoUrl": "https://logo.clearbit.com/everglow.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:42.000Z",
+      "updatedAt": "2026-08-16T16:01:04.000Z"
+    },
+    {
+      "id": "9abb4800-8b05-472b-9532-1200da2d1db7",
+      "name": "Earth Beauty & You",
+      "logoUrl": "https://logo.clearbit.com/earthbeautyyou.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:47.000Z",
+      "updatedAt": "2026-07-27T15:07:47.000Z"
+    },
+    {
+      "id": "5a2777c3-a80e-45e8-9473-ca60ab0dc26b",
+      "name": "Elizabeth Arden",
+      "logoUrl": "https://logo.clearbit.com/elizabetharden.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:28.000Z",
+      "updatedAt": "2026-08-16T15:59:37.000Z"
+    },
+    {
+      "id": "c1fbcec8-d7b2-49c4-b53b-ad1d38312c2f",
+      "name": "Emami",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:27.000Z",
+      "updatedAt": "2026-07-19T16:33:27.000Z"
+    },
+    {
+      "id": "aaefc0fd-4428-4633-922c-c1053b9134b6",
+      "name": "Enchanteur",
+      "logoUrl": "https://logo.clearbit.com/enchanteur.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:18.000Z",
+      "updatedAt": "2026-08-16T16:01:20.000Z"
+    },
+    {
+      "id": "f6b47809-a7e5-4754-9f7d-acf5dceceb7c",
+      "name": "Engage",
+      "logoUrl": "https://logo.clearbit.com/engage.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:16.000Z",
+      "updatedAt": "2026-08-16T15:59:22.000Z"
+    },
+    {
+      "id": "002361d5-bc63-4bcf-adf4-16a4b7a4636f",
+      "name": "Essence",
+      "logoUrl": "https://logo.clearbit.com/essence.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:04.000Z",
+      "updatedAt": "2026-08-16T15:58:02.000Z"
+    },
+    {
+      "id": "bd3377b6-a071-4231-984c-585ece1c258b",
+      "name": "Essentials",
+      "logoUrl": "https://logo.clearbit.com/essentials.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:14.000Z",
+      "updatedAt": "2026-08-16T15:59:18.000Z"
+    },
+    {
+      "id": "0509dce2-de9b-4f94-ac2e-1a8842176bbb",
+      "name": "Estiara",
+      "logoUrl": "https://logo.clearbit.com/estiara.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:17.000Z",
+      "updatedAt": "2026-08-16T16:01:13.000Z"
+    },
+    {
+      "id": "a673dff4-5e5c-4da1-95e5-cf6c11f12bde",
+      "name": "Eucerin",
+      "logoUrl": "https://logo.clearbit.com/eucerin.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:08.000Z",
+      "updatedAt": "2026-08-16T15:59:00.000Z"
+    },
+    {
+      "id": "4d1fd23a-de48-49ac-a033-bf7bd3feafb2",
+      "name": "Eva",
+      "logoUrl": "https://logo.clearbit.com/eva.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:22.000Z",
+      "updatedAt": "2026-08-16T15:58:28.000Z"
+    },
+    {
+      "id": "0c0a5344-c976-49c4-bdd7-258b83ba7b3f",
+      "name": "Eversoft",
+      "logoUrl": "https://logo.clearbit.com/eversoft.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:19.000Z",
+      "updatedAt": "2026-08-16T15:58:19.000Z"
+    },
+    {
+      "id": "d4be6c6b-72c2-4015-95c6-ca7cde52038e",
+      "name": "FLORMAR",
+      "logoUrl": "https://logo.clearbit.com/flormar.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-24T13:37:37.000Z"
+    },
+    {
+      "id": "cefdbe58-387a-4a9d-a383-50ba35f5a070",
+      "name": "Fa",
+      "logoUrl": "https://logo.clearbit.com/fa.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:18.000Z",
+      "updatedAt": "2026-08-16T16:01:20.000Z"
+    },
+    {
+      "id": "60a62d22-070a-4d81-826f-d50cd702036f",
+      "name": "Fadeout",
+      "logoUrl": "https://logo.clearbit.com/fadeout.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:19.000Z",
+      "updatedAt": "2026-08-16T15:58:19.000Z"
+    },
+    {
+      "id": "1ec85320-d8f2-4e6f-bb09-4214ec260bfe",
+      "name": "Falscara",
+      "logoUrl": "https://logo.clearbit.com/falscara.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:39.000Z",
+      "updatedAt": "2026-07-27T15:07:08.000Z"
+    },
+    {
+      "id": "brand-farlin",
+      "name": "Farlin",
+      "logoUrl": "/images/brands/farlin.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.748Z",
+      "updatedAt": "2026-11-21T09:45:04.763Z"
+    },
+    {
+      "id": "c98980c9-5b92-46f9-a5fc-5cfe628c7749",
+      "name": "Farmasi",
+      "logoUrl": "https://logo.clearbit.com/farmasi.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:02.000Z",
+      "updatedAt": "2026-08-16T15:59:34.000Z"
+    },
+    {
+      "id": "a10c0876-774d-499c-914b-12d2eaa2ff29",
+      "name": "Femfresh",
+      "logoUrl": "https://logo.clearbit.com/femfresh.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:20.000Z",
+      "updatedAt": "2026-07-27T15:07:44.000Z"
+    },
+    {
+      "id": "82c447c2-f690-4fb7-b9ad-279be419595e",
+      "name": "Femina",
+      "logoUrl": "https://logo.clearbit.com/femina.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:26.000Z",
+      "updatedAt": "2026-07-27T15:07:44.000Z"
+    },
+    {
+      "id": "9e0ac170-6c1d-4c3e-8fb0-6e15ec11f13f",
+      "name": "Fenyi",
+      "logoUrl": "https://logo.clearbit.com/fenyi.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:58.000Z",
+      "updatedAt": "2026-08-16T15:58:17.000Z"
+    },
+    {
+      "id": "abd36139-f4e8-48ff-a894-3ea67fdaaccc",
+      "name": "Finorio",
+      "logoUrl": "https://logo.clearbit.com/finorio.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:34.000Z",
+      "updatedAt": "2026-08-16T16:00:22.000Z"
+    },
+    {
+      "id": "1c816289-21dd-4d2b-9db9-50e7e772c04e",
+      "name": "Firefly",
+      "logoUrl": "https://logo.clearbit.com/firefly.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:56.000Z",
+      "updatedAt": "2026-08-16T15:59:04.000Z"
+    },
+    {
+      "id": "aae694b1-6002-494a-90e6-6229bc1a29d6",
+      "name": "Firnas",
+      "logoUrl": "https://logo.clearbit.com/firnas.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:42.000Z",
+      "updatedAt": "2026-08-16T16:01:16.000Z"
+    },
+    {
+      "id": "a33a2bb2-9255-4de5-ad49-57093e960a04",
+      "name": "Flormar",
+      "logoUrl": "/images/brands/flormar.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "59b2ecd2-0c55-4bf7-bc18-c5477a9a9630",
+      "name": "Focallure",
+      "logoUrl": "https://logo.clearbit.com/focallure.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:57:54.000Z",
+      "updatedAt": "2026-08-16T15:57:54.000Z"
+    },
+    {
+      "id": "b3a1a839-3a4f-4389-8e7f-1d0050b6b91e",
+      "name": "Fogg",
+      "logoUrl": "https://logo.clearbit.com/fogg.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:18.000Z",
+      "updatedAt": "2026-08-16T16:01:21.000Z"
+    },
+    {
+      "id": "e0a9b971-7aab-4cde-ba85-23adcfdcb2f9",
+      "name": "Foodaholic",
+      "logoUrl": "https://logo.clearbit.com/foodaholic.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:44.000Z",
+      "updatedAt": "2026-08-16T15:58:44.000Z"
+    },
+    {
+      "id": "5ea77ef8-6f03-40c3-b619-c9b036d1ddfb",
+      "name": "Freedom",
+      "logoUrl": "https://logo.clearbit.com/freedom.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:08.000Z",
+      "updatedAt": "2026-08-16T15:58:44.000Z"
+    },
+    {
+      "id": "fa48ac74-b13d-4efe-a7df-fa80bc75b9f5",
+      "name": "Freesia",
+      "logoUrl": "https://logo.clearbit.com/freesia.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:45.000Z",
+      "updatedAt": "2026-08-16T16:00:14.000Z"
+    },
+    {
+      "id": "2917a716-ab50-4f11-8b7b-9c0a472ef709",
+      "name": "Fresh Anonna",
+      "logoUrl": "https://logo.clearbit.com/freshanonna.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:26.000Z",
+      "updatedAt": "2026-08-16T15:58:38.000Z"
+    },
+    {
+      "id": "395a4ddb-66af-45e9-bafc-231cf01f5cc0",
+      "name": "Freyias",
+      "logoUrl": "https://logo.clearbit.com/freyias.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:22.000Z",
+      "updatedAt": "2026-08-16T16:00:25.000Z"
+    },
+    {
+      "id": "d156c2db-24dc-472c-900c-ae0a31618a9c",
+      "name": "GATSBY",
+      "logoUrl": "https://logo.clearbit.com/gatsby.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:50.000Z",
+      "updatedAt": "2026-08-16T16:01:06.000Z"
+    },
+    {
+      "id": "753b8221-91a4-4a66-9395-adecbc2e2b4c",
+      "name": "GUERNISS",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "569b38f7-c432-4a2f-a939-d7755a91c167",
+      "name": "Garnier",
+      "logoUrl": "/images/brands/garnier.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "8a962278-00d5-4fd2-807e-48eed3360cb6",
+      "name": "Gillette",
+      "logoUrl": "/images/brands/gillette.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "faee5bd9-4d6f-428d-af1c-48ed948b4219",
+      "name": "Giorgio Armani",
+      "logoUrl": "https://logo.clearbit.com/giorgioarmani.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:25.000Z",
+      "updatedAt": "2026-08-16T15:59:29.000Z"
+    },
+    {
+      "id": "c35e8ec8-aac5-48a7-812f-9ecd9c35d7c3",
+      "name": "Glow & Handsome",
+      "logoUrl": "https://logo.clearbit.com/glowhandsome.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:20.000Z",
+      "updatedAt": "2026-08-16T16:01:05.000Z"
+    },
+    {
+      "id": "1d65b4b3-8ecb-403e-b42a-43da441e6b72",
+      "name": "Glow and Lovely",
+      "logoUrl": "https://logo.clearbit.com/glowandlovely.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:20.000Z",
+      "updatedAt": "2026-08-16T15:58:20.000Z"
+    },
+    {
+      "id": "c89eb6d6-e310-466c-87fe-0afef7dc7f2b",
+      "name": "GlowGoodly",
+      "logoUrl": "https://logo.clearbit.com/glowgoodly.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:54:15.000Z",
+      "updatedAt": "2026-08-07T11:48:32.000Z"
+    },
+    {
+      "id": "41d5c8b1-18a6-4873-bcc2-8ce23e4f4b3f",
+      "name": "GlowMe",
+      "logoUrl": "https://logo.clearbit.com/glowme.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:16.000Z",
+      "updatedAt": "2026-08-16T16:01:12.000Z"
+    },
+    {
+      "id": "e6b6485c-45a5-4e49-9b60-df68ca60c5d4",
+      "name": "Godrej",
+      "logoUrl": "https://logo.clearbit.com/godrej.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:41.000Z",
+      "updatedAt": "2026-08-16T15:58:41.000Z"
+    },
+    {
+      "id": "75ce01bb-78d0-4e6e-86de-f760740c4de7",
+      "name": "Godrej No 1",
+      "logoUrl": "https://logo.clearbit.com/godrejno1.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:22.000Z",
+      "updatedAt": "2026-08-16T15:58:44.000Z"
+    },
+    {
+      "id": "1d8886cf-edb4-486f-a935-4a4e77d24377",
+      "name": "Grace",
+      "logoUrl": "https://logo.clearbit.com/grace.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:26.000Z",
+      "updatedAt": "2026-07-27T14:54:26.000Z"
+    },
+    {
+      "id": "225f7540-fd74-44b2-8d76-12fea0435255",
+      "name": "Groome",
+      "logoUrl": "https://logo.clearbit.com/groome.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:36.000Z",
+      "updatedAt": "2026-08-16T16:00:38.000Z"
+    },
+    {
+      "id": "ed3897e4-3c95-4547-a2bc-d3168fc9bc91",
+      "name": "Gucci",
+      "logoUrl": "https://logo.clearbit.com/gucci.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:16.000Z",
+      "updatedAt": "2026-08-16T15:59:25.000Z"
+    },
+    {
+      "id": "e343e5f2-0d8a-4407-b9ff-5eeee8fcefb7",
+      "name": "Guerniss",
+      "logoUrl": "/images/brands/guerniss.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "054cd8b5-925d-4289-88a6-5a4b513a7f6e",
+      "name": "Guerniss RAW",
+      "logoUrl": "https://logo.clearbit.com/guernissraw.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:04.000Z",
+      "updatedAt": "2026-08-16T16:01:27.000Z"
+    },
+    {
+      "id": "eb1aed96-20d9-4190-a52b-12266ca009b4",
+      "name": "Gulabari",
+      "logoUrl": "https://logo.clearbit.com/gulabari.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:08.000Z",
+      "updatedAt": "2026-08-16T15:58:08.000Z"
+    },
+    {
+      "id": "017ee4d9-e5cd-485e-8efd-f1be33430e61",
+      "name": "HAAY",
+      "logoUrl": "https://logo.clearbit.com/haay.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:53.000Z",
+      "updatedAt": "2026-08-16T15:58:14.000Z"
+    },
+    {
+      "id": "91617387-8376-4b5c-9e02-930525697250",
+      "name": "HANDAIYAN",
+      "logoUrl": "https://logo.clearbit.com/handaiyan.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:23.000Z",
+      "updatedAt": "2026-08-16T15:58:01.000Z"
+    },
+    {
+      "id": "8d464c04-762c-416a-93c6-1d4a82f06689",
+      "name": "HE",
+      "logoUrl": "https://logo.clearbit.com/he.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:43.000Z",
+      "updatedAt": "2026-08-16T16:01:07.000Z"
+    },
+    {
+      "id": "97b6ef30-534f-4f75-9e4b-7e268c396790",
+      "name": "Hair Code",
+      "logoUrl": "https://logo.clearbit.com/haircode.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:28.000Z",
+      "updatedAt": "2026-08-16T16:01:20.000Z"
+    },
+    {
+      "id": "3f3165f2-7de0-4d59-a616-370ea53e1e0c",
+      "name": "Hair Got Right",
+      "logoUrl": "https://logo.clearbit.com/hairgotright.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:24.000Z",
+      "updatedAt": "2026-08-16T15:58:24.000Z"
+    },
+    {
+      "id": "cd424fcb-975b-4f04-b7b4-2f362e01f789",
+      "name": "Happy Fresh",
+      "logoUrl": "https://logo.clearbit.com/happyfresh.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:06.000Z",
+      "updatedAt": "2026-07-24T13:37:06.000Z"
+    },
+    {
+      "id": "6c0d9e39-af05-4c3c-8f94-23864425dff1",
+      "name": "Haruharu",
+      "logoUrl": "https://logo.clearbit.com/haruharu.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:16.000Z",
+      "updatedAt": "2026-07-27T15:07:16.000Z"
+    },
+    {
+      "id": "50aac725-c5f1-4b0a-9f4f-8768c357650e",
+      "name": "Havex",
+      "logoUrl": "https://logo.clearbit.com/havex.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:13.000Z",
+      "updatedAt": "2026-08-16T15:59:17.000Z"
+    },
+    {
+      "id": "16b8d300-febb-4a78-add6-9fc002b5dc31",
+      "name": "Havoc",
+      "logoUrl": "https://logo.clearbit.com/havoc.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:20.000Z",
+      "updatedAt": "2026-08-16T15:59:22.000Z"
+    },
+    {
+      "id": "54b0419c-6ab6-45a5-bd63-749ed22340c7",
+      "name": "Hawaa",
+      "logoUrl": "https://logo.clearbit.com/hawaa.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:59.000Z",
+      "updatedAt": "2026-08-16T16:01:09.000Z"
+    },
+    {
+      "id": "cbb17ac0-7f69-4ce9-b426-0b1d8b7b58ca",
+      "name": "Head And Shoulders",
+      "logoUrl": "https://logo.clearbit.com/headandshoulders.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:14.000Z",
+      "updatedAt": "2026-08-16T16:01:17.000Z"
+    },
+    {
+      "id": "118d42ec-a841-4697-9304-9f333a9de781",
+      "name": "Heimish",
+      "logoUrl": "https://logo.clearbit.com/heimish.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:43.000Z",
+      "updatedAt": "2026-08-16T16:01:22.000Z"
+    },
+    {
+      "id": "8bda2143-2090-4a11-8b53-91f462c61359",
+      "name": "Herbal Essence",
+      "logoUrl": "https://logo.clearbit.com/herbalessence.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:02.000Z",
+      "updatedAt": "2026-08-16T15:58:32.000Z"
+    },
+    {
+      "id": "30bd10dc-6a80-44fd-bd5a-be0ad742e8d4",
+      "name": "Himalaya",
+      "logoUrl": "https://logo.clearbit.com/himalaya.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:21.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "4ae5c787-7b09-4fdb-8487-362473509f23",
+      "name": "Hot",
+      "logoUrl": "https://logo.clearbit.com/hot.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:36.000Z",
+      "updatedAt": "2026-08-16T15:59:19.000Z"
+    },
+    {
+      "id": "30fc80cf-5103-4487-abf6-b62ad3c07cd9",
+      "name": "HotShot",
+      "logoUrl": "https://logo.clearbit.com/hotshot.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:47.000Z",
+      "updatedAt": "2026-08-16T16:00:47.000Z"
+    },
+    {
+      "id": "brand-huggies",
+      "name": "Huggies",
+      "logoUrl": "/images/brands/huggies.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.717Z",
+      "updatedAt": "2026-11-21T09:45:04.732Z"
+    },
+    {
+      "id": "81caaff3-02ca-4c4e-abb9-9a5c64754aac",
+      "name": "Hugo Boss",
+      "logoUrl": "https://logo.clearbit.com/hugoboss.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:28.000Z",
+      "updatedAt": "2026-08-16T15:59:34.000Z"
+    },
+    {
+      "id": "56c41c06-33c4-4ab6-85f3-c5411740b04d",
+      "name": "I'm From",
+      "logoUrl": "https://logo.clearbit.com/imfrom.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:12.000Z",
+      "updatedAt": "2026-08-16T15:58:12.000Z"
+    },
+    {
+      "id": "0ceabf50-49ae-4604-a657-c6970a584e1f",
+      "name": "IKT",
+      "logoUrl": "https://logo.clearbit.com/ikt.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:51.000Z",
+      "updatedAt": "2026-08-16T15:58:25.000Z"
+    },
+    {
+      "id": "edee366a-4915-4bae-a9bb-178aaaa85339",
+      "name": "Ilana",
+      "logoUrl": "https://logo.clearbit.com/ilana.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:11.000Z",
+      "updatedAt": "2026-08-16T16:00:49.000Z"
+    },
+    {
+      "id": "b081e55a-7629-4447-9475-bfc4ea4dfeba",
+      "name": "Imagic",
+      "logoUrl": "https://logo.clearbit.com/imagic.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:39.000Z",
+      "updatedAt": "2026-08-16T15:58:05.000Z"
+    },
+    {
+      "id": "7fe61915-5012-4bfe-be66-f3ad278c32f5",
+      "name": "Impulse",
+      "logoUrl": "https://logo.clearbit.com/impulse.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:38.000Z",
+      "updatedAt": "2026-08-16T15:59:38.000Z"
+    },
+    {
+      "id": "a534acef-5664-4bd6-b0ae-a401716bb6d6",
+      "name": "Indica Easy",
+      "logoUrl": "https://logo.clearbit.com/indicaeasy.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:25.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "7ab04891-93cc-4b8b-9816-8effce93e8ea",
+      "name": "Infinite Love",
+      "logoUrl": "https://logo.clearbit.com/infinitelove.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:29.000Z",
+      "updatedAt": "2026-08-16T15:59:36.000Z"
+    },
+    {
+      "id": "brand-innisfree",
+      "name": "Innisfree",
+      "logoUrl": "/images/brands/innisfree.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.247Z",
+      "updatedAt": "2026-11-21T09:45:04.260Z"
+    },
+    {
+      "id": "eccb54d7-89e6-4d92-adf6-c42cf3db60fd",
+      "name": "Innsaei",
+      "logoUrl": "https://logo.clearbit.com/innsaei.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:43.000Z",
+      "updatedAt": "2026-08-16T15:58:09.000Z"
+    },
+    {
+      "id": "ac4cd529-757a-455e-99f9-265f7de1b881",
+      "name": "Insight",
+      "logoUrl": "https://logo.clearbit.com/insight.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:04.000Z",
+      "updatedAt": "2026-08-16T15:58:04.000Z"
+    },
+    {
+      "id": "fd7a842b-651a-4324-a9ac-008041684f71",
+      "name": "Irish Spring",
+      "logoUrl": "https://logo.clearbit.com/irishspring.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:41.000Z",
+      "updatedAt": "2026-08-16T15:58:41.000Z"
+    },
+    {
+      "id": "07776026-2b1b-485f-8854-ffa268d5fc69",
+      "name": "Isntree",
+      "logoUrl": "https://logo.clearbit.com/isntree.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:19.000Z",
+      "updatedAt": "2026-08-16T15:58:45.000Z"
+    },
+    {
+      "id": "64366440-6e0e-455e-8a58-aadf2715d59d",
+      "name": "Iunik",
+      "logoUrl": "https://logo.clearbit.com/iunik.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:16.000Z",
+      "updatedAt": "2026-08-16T16:01:17.000Z"
+    },
+    {
+      "id": "39adafd0-3845-471a-a60b-d162b87d7389",
+      "name": "Jagler",
+      "logoUrl": "https://logo.clearbit.com/jagler.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:17.000Z",
+      "updatedAt": "2026-08-16T16:01:19.000Z"
+    },
+    {
+      "id": "d30cebd4-7c6f-4412-a3a5-8afe5fec9258",
+      "name": "Jaguar",
+      "logoUrl": "https://logo.clearbit.com/jaguar.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:16.000Z",
+      "updatedAt": "2026-08-16T15:59:16.000Z"
+    },
+    {
+      "id": "da176343-78c4-49f2-a004-302c9656ee5d",
+      "name": "Jean Yves To Go",
+      "logoUrl": "https://logo.clearbit.com/jeanyvestogo.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:16.000Z",
+      "updatedAt": "2026-08-16T15:59:16.000Z"
+    },
+    {
+      "id": "04fb2173-b2bc-47b9-94d6-5fa7efcb1d8b",
+      "name": "Jigott",
+      "logoUrl": "https://logo.clearbit.com/jigott.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:18.000Z",
+      "updatedAt": "2026-08-16T15:58:18.000Z"
+    },
+    {
+      "id": "b93510e0-d9a8-4c13-9ed1-91ebb79e0dbf",
+      "name": "Johnson & Johnson",
+      "logoUrl": "https://logo.clearbit.com/johnsonjohnson.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:05.000Z",
+      "updatedAt": "2026-08-16T15:59:10.000Z"
+    },
+    {
+      "id": "86414f9a-97a4-45bc-99eb-aaff13c248ae",
+      "name": "Johnson's",
+      "logoUrl": "https://logo.clearbit.com/johnsons.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:04.000Z",
+      "updatedAt": "2026-08-16T15:59:08.000Z"
+    },
+    {
+      "id": "21e677a2-ef9e-46b4-9761-23a5ec8d6da1",
+      "name": "Jovan",
+      "logoUrl": "https://logo.clearbit.com/jovan.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:31.000Z",
+      "updatedAt": "2026-08-16T15:59:31.000Z"
+    },
+    {
+      "id": "c261e301-699d-4a76-8928-6f63542f4e92",
+      "name": "Joya",
+      "logoUrl": "https://logo.clearbit.com/joya.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:26.000Z",
+      "updatedAt": "2026-07-27T15:07:44.000Z"
+    },
+    {
+      "id": "17b3d332-f62e-46c5-affd-1a3f64ca28ab",
+      "name": "Jui",
+      "logoUrl": "https://logo.clearbit.com/jui.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:09.000Z",
+      "updatedAt": "2026-08-16T16:01:23.000Z"
+    },
+    {
+      "id": "ebe360f5-d94f-48d7-94d8-ff9475e0e486",
+      "name": "Just For Baby",
+      "logoUrl": "https://logo.clearbit.com/justforbaby.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:47.000Z",
+      "updatedAt": "2026-08-16T15:58:54.000Z"
+    },
+    {
+      "id": "4798d748-b439-4d56-91bb-a53b783de082",
+      "name": "KB",
+      "logoUrl": "https://logo.clearbit.com/kb.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:31.000Z",
+      "updatedAt": "2026-08-16T15:58:34.000Z"
+    },
+    {
+      "id": "79603706-d3d6-4497-bd95-d6a773097e2d",
+      "name": "KODOMO",
+      "logoUrl": "https://logo.clearbit.com/kodomo.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:03.000Z",
+      "updatedAt": "2026-08-16T15:59:10.000Z"
+    },
+    {
+      "id": "9227b585-fd31-428b-ba0d-73f42a75f79f",
+      "name": "KSECRETSEOUL 1988",
+      "logoUrl": "https://logo.clearbit.com/ksecretseoul1988.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:23.000Z",
+      "updatedAt": "2026-08-16T16:01:23.000Z"
+    },
+    {
+      "id": "994c283b-63d0-41f1-b6c7-904d24a5c1ea",
+      "name": "Kamasutra",
+      "logoUrl": "https://logo.clearbit.com/kamasutra.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:35.000Z",
+      "updatedAt": "2026-08-16T16:01:21.000Z"
+    },
+    {
+      "id": "c31cbc79-d933-430f-9140-0fa8009092a8",
+      "name": "Kaveri",
+      "logoUrl": "https://logo.clearbit.com/kaveri.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:06.000Z",
+      "updatedAt": "2026-08-16T15:58:06.000Z"
+    },
+    {
+      "id": "15755889-0a3b-403d-88aa-041af357a45c",
+      "name": "Keli",
+      "logoUrl": "https://logo.clearbit.com/keli.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:57:54.000Z",
+      "updatedAt": "2026-08-16T15:57:54.000Z"
+    },
+    {
+      "id": "02072701-3bf9-4b79-abdd-faf0d57907e2",
+      "name": "Kevin & CoCo",
+      "logoUrl": "https://logo.clearbit.com/kevincoco.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:24.000Z",
+      "updatedAt": "2026-07-27T15:07:13.000Z"
+    },
+    {
+      "id": "a7310079-0ad5-4ce5-a07c-bc51ff432d0f",
+      "name": "Keya",
+      "logoUrl": "https://logo.clearbit.com/keya.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:16.000Z",
+      "updatedAt": "2026-08-16T16:01:16.000Z"
+    },
+    {
+      "id": "6c9018f6-9362-4dee-badc-6e45728b5077",
+      "name": "Kidlon",
+      "logoUrl": "https://logo.clearbit.com/kidlon.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:05.000Z",
+      "updatedAt": "2026-08-16T15:58:55.000Z"
+    },
+    {
+      "id": "2c0a9aaf-1359-42d7-b520-34f3ab1b2058",
+      "name": "Kirkland",
+      "logoUrl": "https://logo.clearbit.com/kirkland.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:23.000Z",
+      "updatedAt": "2026-08-16T15:58:23.000Z"
+    },
+    {
+      "id": "c6b9c8b2-5b5d-4ff8-a662-62bef8d57428",
+      "name": "Kokomo",
+      "logoUrl": "https://logo.clearbit.com/kokomo.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:09.000Z",
+      "updatedAt": "2026-07-24T13:37:09.000Z"
+    },
+    {
+      "id": "921bbc07-d6d3-4f3a-9b22-c24c765a917d",
+      "name": "Kool",
+      "logoUrl": "https://logo.clearbit.com/kool.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:17.000Z",
+      "updatedAt": "2026-08-16T16:01:22.000Z"
+    },
+    {
+      "id": "28f0da23-199f-446d-9f5b-c531dcd1c9b7",
+      "name": "Kota Cosmetics",
+      "logoUrl": "https://logo.clearbit.com/kotacosmetics.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:06.000Z",
+      "updatedAt": "2026-08-16T16:01:17.000Z"
+    },
+    {
+      "id": "974356b4-3129-42ad-a121-60efef6fa90e",
+      "name": "Kumarika",
+      "logoUrl": "https://logo.clearbit.com/kumarika.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:21.000Z",
+      "updatedAt": "2026-08-16T15:58:39.000Z"
+    },
+    {
+      "id": "27604343-61ca-4fdc-902b-5554fa39b3a7",
+      "name": "L'Affaire",
+      "logoUrl": "https://logo.clearbit.com/laffaire.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:18.000Z",
+      "updatedAt": "2026-08-16T15:59:18.000Z"
+    },
+    {
+      "id": "c212960e-be6c-4301-94f7-0d0eaff46090",
+      "name": "L'OREAL",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "e377fed0-cc16-4d52-9a62-00b88a677dee",
+      "name": "L'Oreal Paris",
+      "logoUrl": "/images/brands/l-oreal-paris.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "e7a401af-bdf1-43c0-9d69-d8bccc4def04",
+      "name": "L.A. GIRL",
+      "logoUrl": "https://logo.clearbit.com/lagirlusa.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-24T13:37:37.000Z"
+    },
+    {
+      "id": "0757a8ea-9147-4727-b334-76f3ec612419",
+      "name": "L.A. Girl",
+      "logoUrl": "/images/brands/l-a--girl.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "d366e5de-e349-4edc-b96b-087a52cdd225",
+      "name": "L.O.L Surprise",
+      "logoUrl": "https://logo.clearbit.com/lolsurprise.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:09.000Z",
+      "updatedAt": "2026-07-24T13:37:09.000Z"
+    },
+    {
+      "id": "70103955-df89-4807-9941-ff6dc24ceb5d",
+      "name": "LA Roche-Posay",
+      "logoUrl": "https://logo.clearbit.com/larocheposay.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:10.000Z",
+      "updatedAt": "2026-08-16T15:57:59.000Z"
+    },
+    {
+      "id": "4e69fdb2-dbea-441a-add3-73b361b043ab",
+      "name": "LABONNO",
+      "logoUrl": "https://logo.clearbit.com/labonno.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:42.000Z",
+      "updatedAt": "2026-08-16T15:58:45.000Z"
+    },
+    {
+      "id": "0b0b9397-11ee-41ca-a0e9-976bd435f7a3",
+      "name": "LANVIN",
+      "logoUrl": "https://logo.clearbit.com/lanvin.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:16.000Z",
+      "updatedAt": "2026-08-16T15:59:16.000Z"
+    },
+    {
+      "id": "9cc08713-727c-4036-81e7-8a3749a4df49",
+      "name": "LILAC",
+      "logoUrl": "https://logo.clearbit.com/lilac.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:21.000Z",
+      "updatedAt": "2026-08-16T16:00:56.000Z"
+    },
+    {
+      "id": "0458b25c-77cf-40aa-aa9d-6fbd2a3e7882",
+      "name": "LISTERINE",
+      "logoUrl": "https://logo.clearbit.com/listerine.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:28.000Z",
+      "updatedAt": "2026-08-16T15:58:51.000Z"
+    },
+    {
+      "id": "01896505-8efb-49e1-9e1c-697c0f51da10",
+      "name": "LMLTOP",
+      "logoUrl": "https://logo.clearbit.com/lmltop.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:28.000Z",
+      "updatedAt": "2026-08-16T16:01:11.000Z"
+    },
+    {
+      "id": "fe1117e6-dfe4-4bad-84b2-f7639716eec1",
+      "name": "LUVS",
+      "logoUrl": "https://logo.clearbit.com/luvs.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:15.000Z",
+      "updatedAt": "2026-07-24T13:37:15.000Z"
+    },
+    {
+      "id": "56c56d28-dcf2-475b-ba74-ed6c58410465",
+      "name": "LUX",
+      "logoUrl": "https://logo.clearbit.com/lux.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:24.000Z",
+      "updatedAt": "2026-08-16T16:01:26.000Z"
+    },
+    {
+      "id": "brand-la-roche-posay",
+      "name": "La Roche-Posay",
+      "logoUrl": "/images/brands/cetaphil.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.103Z",
+      "updatedAt": "2026-11-21T09:45:04.117Z"
+    },
+    {
+      "id": "c22f8bb6-ca68-4d36-9c3c-ff906609b172",
+      "name": "Lady Butterfly",
+      "logoUrl": "https://logo.clearbit.com/ladybutterfly.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:32.000Z",
+      "updatedAt": "2026-08-16T15:58:33.000Z"
+    },
+    {
+      "id": "6a91a713-c16e-48d5-b1d8-ef359b334ddb",
+      "name": "Lady Speed Stick",
+      "logoUrl": "https://logo.clearbit.com/ladyspeedstick.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:37.000Z",
+      "updatedAt": "2026-08-16T15:59:37.000Z"
+    },
+    {
+      "id": "a41537d3-e980-4e72-949d-a9dcdd6270f2",
+      "name": "Lafz",
+      "logoUrl": "https://logo.clearbit.com/lafz.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:20.000Z",
+      "updatedAt": "2026-08-16T16:01:20.000Z"
+    },
+    {
+      "id": "6525ce13-2e06-4595-bfbb-2c7564a09d4d",
+      "name": "Laikou",
+      "logoUrl": "https://logo.clearbit.com/laikou.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:55.000Z",
+      "updatedAt": "2026-08-16T15:58:28.000Z"
+    },
+    {
+      "id": "cbd92352-2c2f-495c-a308-8f744a0f6169",
+      "name": "Lakme",
+      "logoUrl": "https://logo.clearbit.com/lakme.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:37.000Z",
+      "updatedAt": "2026-08-16T15:58:15.000Z"
+    },
+    {
+      "id": "9423de12-4428-4db7-90ec-5eba22c6cc24",
+      "name": "Laneige",
+      "logoUrl": "https://logo.clearbit.com/laneige.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:05.000Z",
+      "updatedAt": "2026-08-16T15:58:05.000Z"
+    },
+    {
+      "id": "186de15c-2fce-4618-887f-a1162c535912",
+      "name": "Lansinoh",
+      "logoUrl": "https://logo.clearbit.com/lansinoh.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-24T13:37:41.000Z",
+      "updatedAt": "2026-07-24T13:37:41.000Z"
+    },
+    {
+      "id": "cd45e63b-0f36-46f1-87a8-7e72f5c7d985",
+      "name": "Lattafa",
+      "logoUrl": "https://logo.clearbit.com/lattafa.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:36.000Z",
+      "updatedAt": "2026-08-16T15:59:36.000Z"
+    },
+    {
+      "id": "98e242af-6f63-41af-9add-2c80154e2ebe",
+      "name": "Lavino",
+      "logoUrl": "https://logo.clearbit.com/lavino.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:00.000Z",
+      "updatedAt": "2026-08-16T16:01:11.000Z"
+    },
+    {
+      "id": "5cacf966-e48e-46b6-b631-54b30e289655",
+      "name": "Laxzin",
+      "logoUrl": "https://logo.clearbit.com/laxzin.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:51.000Z",
+      "updatedAt": "2026-08-16T16:01:11.000Z"
+    },
+    {
+      "id": "2cb71cd5-eae0-4b47-bf6d-67b54c1042be",
+      "name": "Layer'r",
+      "logoUrl": "https://logo.clearbit.com/layerr.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:08.000Z",
+      "updatedAt": "2026-08-16T16:01:19.000Z"
+    },
+    {
+      "id": "4cad3ff3-dee8-4cbf-acfb-e14f595cdcd1",
+      "name": "Let Me Glow",
+      "logoUrl": "https://logo.clearbit.com/letmeglow.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:50.000Z",
+      "updatedAt": "2026-08-16T16:01:22.000Z"
+    },
+    {
+      "id": "a34cfdd1-e21c-4c76-9e79-1693fc9df5f1",
+      "name": "Liangjie",
+      "logoUrl": "https://logo.clearbit.com/liangjie.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:08.000Z",
+      "updatedAt": "2026-08-16T15:59:08.000Z"
+    },
+    {
+      "id": "86d328e7-b599-48bd-98bf-51022a969c79",
+      "name": "Lifebuoy",
+      "logoUrl": "https://logo.clearbit.com/lifebuoy.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:21.000Z",
+      "updatedAt": "2026-08-16T16:00:42.000Z"
+    },
+    {
+      "id": "aaf04c8c-981e-4e84-9e7f-1255ddea5f63",
+      "name": "Lily",
+      "logoUrl": "https://logo.clearbit.com/lily.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:30.000Z",
+      "updatedAt": "2026-08-16T16:01:16.000Z"
+    },
+    {
+      "id": "ec12ebdc-8f5f-4be4-8c17-fefca8ec7d73",
+      "name": "Listarine",
+      "logoUrl": "https://logo.clearbit.com/listarine.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:29.000Z",
+      "updatedAt": "2026-07-27T15:07:29.000Z"
+    },
+    {
+      "id": "fe6933be-9ec4-43d7-846e-44120ca733c1",
+      "name": "Little Birds Traders",
+      "logoUrl": "https://logo.clearbit.com/littlebirdstraders.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:00.000Z",
+      "updatedAt": "2026-08-16T16:00:16.000Z"
+    },
+    {
+      "id": "7baf9e4d-15cf-41aa-ac55-067cd6a3b210",
+      "name": "Little One",
+      "logoUrl": "https://logo.clearbit.com/littleone.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:15.000Z",
+      "updatedAt": "2026-08-16T15:59:05.000Z"
+    },
+    {
+      "id": "d598493b-66c6-4def-84b6-94b236240ebb",
+      "name": "Livon",
+      "logoUrl": "https://logo.clearbit.com/livon.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:24.000Z",
+      "updatedAt": "2026-08-16T16:00:38.000Z"
+    },
+    {
+      "id": "01b560dc-46fc-4dcf-aa20-e01646c17278",
+      "name": "Lois Chloe",
+      "logoUrl": "https://logo.clearbit.com/loischloe.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:37.000Z",
+      "updatedAt": "2026-07-27T14:53:37.000Z"
+    },
+    {
+      "id": "cca36cb9-8e9a-4bc1-b71d-9e8f158dbcaf",
+      "name": "Lotus Herbal",
+      "logoUrl": "https://logo.clearbit.com/lotusherbal.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:12.000Z",
+      "updatedAt": "2026-08-16T15:59:09.000Z"
+    },
+    {
+      "id": "212df710-f5e7-4c98-a572-0399affd0080",
+      "name": "Lucy",
+      "logoUrl": "https://logo.clearbit.com/lucy.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:11.000Z",
+      "updatedAt": "2026-08-16T15:58:51.000Z"
+    },
+    {
+      "id": "c665ab5f-6c47-400d-a562-c86418924127",
+      "name": "M.A.C",
+      "logoUrl": "https://logo.clearbit.com/maccosmetics.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-24T13:37:36.000Z"
+    },
+    {
+      "id": "brand-mac",
+      "name": "MAC",
+      "logoUrl": "/images/brands/mac.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.193Z",
+      "updatedAt": "2026-11-21T09:45:04.206Z"
+    },
+    {
+      "id": "88f1018f-7c24-47c3-b12e-42d74f56a9f3",
+      "name": "MARS",
+      "logoUrl": "https://logo.clearbit.com/mars.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:20.000Z",
+      "updatedAt": "2026-08-16T15:58:04.000Z"
+    },
+    {
+      "id": "197a1418-d8f2-4142-9cfa-76aabef72885",
+      "name": "MAYBELLINE",
+      "logoUrl": "https://logo.clearbit.com/maybelline.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-24T13:37:36.000Z"
+    },
+    {
+      "id": "00ea8540-ec66-4b5c-a715-f96cf24d7fad",
+      "name": "MEDICUBE",
+      "logoUrl": "https://logo.clearbit.com/medicube.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:16.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "e3531d35-070c-4335-a420-a3cbfea4c965",
+      "name": "MYONLY",
+      "logoUrl": "https://logo.clearbit.com/myonly.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:38.000Z",
+      "updatedAt": "2026-08-16T15:57:48.000Z"
+    },
+    {
+      "id": "f7ae286f-0c69-46db-87cb-eaa322d0a555",
+      "name": "Maange",
+      "logoUrl": "https://logo.clearbit.com/maange.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:32.000Z",
+      "updatedAt": "2026-08-16T15:58:04.000Z"
+    },
+    {
+      "id": "6881cbb1-7db9-41b4-aba3-d48dc07e8945",
+      "name": "Magic",
+      "logoUrl": "https://logo.clearbit.com/magic.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:21.000Z",
+      "updatedAt": "2026-08-16T15:58:37.000Z"
+    },
+    {
+      "id": "7a906533-b9af-4fc0-9428-48c2c98a3b3d",
+      "name": "Mamaearth",
+      "logoUrl": "https://logo.clearbit.com/mamaearth.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:05.000Z",
+      "updatedAt": "2026-08-16T16:00:49.000Z"
+    },
+    {
+      "id": "7d2f044a-30ba-4f63-b765-6942b5e5cabf",
+      "name": "Manforce",
+      "logoUrl": "https://logo.clearbit.com/manforce.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:19.000Z",
+      "updatedAt": "2026-07-27T15:07:34.000Z"
+    },
+    {
+      "id": "c2840b60-8699-4a56-995c-f16148459daf",
+      "name": "Marquis",
+      "logoUrl": "https://logo.clearbit.com/marquis.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:15.000Z",
+      "updatedAt": "2026-08-16T15:59:15.000Z"
+    },
+    {
+      "id": "30bdae31-7478-42c8-aae2-24ab589f9819",
+      "name": "Marvel",
+      "logoUrl": "https://logo.clearbit.com/marvel.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:16.000Z",
+      "updatedAt": "2026-08-16T15:59:07.000Z"
+    },
+    {
+      "id": "2f870237-4847-4c5b-ad23-3f9057176f74",
+      "name": "Mary&May",
+      "logoUrl": "https://logo.clearbit.com/marymay.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:15.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "5795e16f-4bda-4740-b035-999d8b1f3cca",
+      "name": "Maryaj",
+      "logoUrl": "https://logo.clearbit.com/maryaj.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:16.000Z",
+      "updatedAt": "2026-08-16T15:59:17.000Z"
+    },
+    {
+      "id": "dfd7eb55-2db5-4eb7-9ae8-29967b92e57d",
+      "name": "Matrix",
+      "logoUrl": "https://logo.clearbit.com/matrix.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:07.000Z",
+      "updatedAt": "2026-08-16T15:58:34.000Z"
+    },
+    {
+      "id": "acc19a2e-9b1f-47c0-bf7c-c1e8dc3b650f",
+      "name": "Maxbeu",
+      "logoUrl": "https://logo.clearbit.com/maxbeu.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:09.000Z",
+      "updatedAt": "2026-08-16T15:57:59.000Z"
+    },
+    {
+      "id": "b5b647be-1c42-434a-8847-53c14205881a",
+      "name": "Maya",
+      "logoUrl": "https://logo.clearbit.com/maya.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:58.000Z",
+      "updatedAt": "2026-08-16T16:01:17.000Z"
+    },
+    {
+      "id": "c05c5cf3-b8b2-47aa-8464-2c9e7850dd12",
+      "name": "Maybelline",
+      "logoUrl": "/images/brands/maybelline.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "ddf73bb6-9a14-471f-a29b-710a396e4923",
+      "name": "Me Too",
+      "logoUrl": "https://logo.clearbit.com/metoo.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:16.000Z",
+      "updatedAt": "2026-08-16T15:59:19.000Z"
+    },
+    {
+      "id": "bdf41730-4ab4-4054-b8c2-a1d5982e83fc",
+      "name": "Mediker SafeLife",
+      "logoUrl": "https://logo.clearbit.com/medikersafelife.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:42.000Z",
+      "updatedAt": "2026-08-16T16:00:42.000Z"
+    },
+    {
+      "id": "0011c0c5-fb3f-42fb-a85c-bab37ce67aee",
+      "name": "Meril",
+      "logoUrl": "https://logo.clearbit.com/meril.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:03.000Z",
+      "updatedAt": "2026-08-16T16:01:21.000Z"
+    },
+    {
+      "id": "f3d09052-7a8d-4e69-ba0c-971f3da4ed5f",
+      "name": "Mielle",
+      "logoUrl": "https://logo.clearbit.com/mielle.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:06.000Z",
+      "updatedAt": "2026-08-16T15:58:28.000Z"
+    },
+    {
+      "id": "a3ef2e7a-463a-43be-a86d-11154e73f0d0",
+      "name": "Minimalist",
+      "logoUrl": "https://logo.clearbit.com/minimalist.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:17.000Z",
+      "updatedAt": "2026-08-16T16:01:17.000Z"
+    },
+    {
+      "id": "a4da45e8-a630-4228-894f-240d55d5321e",
+      "name": "Minions",
+      "logoUrl": "https://logo.clearbit.com/minions.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:07.000Z",
+      "updatedAt": "2026-08-16T15:59:06.000Z"
+    },
+    {
+      "id": "b533e355-aa7e-4198-80db-4ea3d221ef09",
+      "name": "Miss & Mrs",
+      "logoUrl": "https://logo.clearbit.com/missmrs.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:38.000Z",
+      "updatedAt": "2026-08-16T15:57:55.000Z"
+    },
+    {
+      "id": "b570dbf6-8f84-4943-b486-5aff94831d03",
+      "name": "Missha",
+      "logoUrl": "https://logo.clearbit.com/missha.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:20.000Z",
+      "updatedAt": "2026-08-16T16:01:05.000Z"
+    },
+    {
+      "id": "8787b0e5-c2bf-4c01-b99c-c82991e30295",
+      "name": "Mistine",
+      "logoUrl": "https://logo.clearbit.com/mistine.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:24.000Z",
+      "updatedAt": "2026-08-16T16:00:51.000Z"
+    },
+    {
+      "id": "0b6f1b8d-3111-4c9e-a672-9a31e06eed95",
+      "name": "Mixueer",
+      "logoUrl": "https://logo.clearbit.com/mixueer.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:37.000Z",
+      "updatedAt": "2026-07-27T14:53:37.000Z"
+    },
+    {
+      "id": "07e6775e-7612-4371-b23e-40eb762aaa75",
+      "name": "Monalisa",
+      "logoUrl": "https://logo.clearbit.com/monalisa.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:26.000Z",
+      "updatedAt": "2026-08-16T15:58:40.000Z"
+    },
+    {
+      "id": "2dbf5e33-ca5d-4fc8-a590-a3b27f1c8cb8",
+      "name": "Mothercare",
+      "logoUrl": "https://logo.clearbit.com/mothercare.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:06.000Z",
+      "updatedAt": "2026-08-16T15:59:06.000Z"
+    },
+    {
+      "id": "51032f2c-439e-4236-9e16-78abc0f60605",
+      "name": "NAGANO",
+      "logoUrl": "https://logo.clearbit.com/nagano.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:18.000Z",
+      "updatedAt": "2026-08-16T15:58:18.000Z"
+    },
+    {
+      "id": "3ff85f4f-3146-4480-8f3e-708fe05e55f7",
+      "name": "NICKA K",
+      "logoUrl": "https://logo.clearbit.com/nicka.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-08-16T16:00:32.000Z"
+    },
+    {
+      "id": "662088ba-0264-4ac7-a3ad-cf550cfd0c77",
+      "name": "NIOR",
+      "logoUrl": "https://logo.clearbit.com/nior.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:04.000Z",
+      "updatedAt": "2026-08-16T16:01:27.000Z"
+    },
+    {
+      "id": "97fb8df9-52ee-4c9c-ae88-67768547283f",
+      "name": "NOBRAND",
+      "logoUrl": "https://logo.clearbit.com/nobrand.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:06:59.000Z",
+      "updatedAt": "2026-08-16T15:59:25.000Z"
+    },
+    {
+      "id": "brand-nyx",
+      "name": "NYX",
+      "logoUrl": "/images/brands/nyx.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.221Z",
+      "updatedAt": "2026-11-21T09:45:04.234Z"
+    },
+    {
+      "id": "afd0ec16-95fc-4add-acac-6c2f5d519bf0",
+      "name": "Nair",
+      "logoUrl": "https://logo.clearbit.com/nair.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:31.000Z",
+      "updatedAt": "2026-08-16T15:58:44.000Z"
+    },
+    {
+      "id": "7c04a15e-3cd9-4674-a011-218b73244894",
+      "name": "Natura",
+      "logoUrl": "https://logo.clearbit.com/natura.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:48.000Z",
+      "updatedAt": "2026-08-16T15:58:34.000Z"
+    },
+    {
+      "id": "a4d3fe9e-b7d8-428a-b5e3-a73165355b66",
+      "name": "Nature Beauty",
+      "logoUrl": "https://logo.clearbit.com/naturebeauty.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:07.000Z",
+      "updatedAt": "2026-08-16T16:00:49.000Z"
+    },
+    {
+      "id": "e6635a3f-3078-4416-87c5-e0fc10e97006",
+      "name": "Nautica",
+      "logoUrl": "https://logo.clearbit.com/nautica.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:08.000Z",
+      "updatedAt": "2026-08-16T16:01:08.000Z"
+    },
+    {
+      "id": "e5c22509-1933-44d8-9b6c-92bf6f2de34b",
+      "name": "Neem Original",
+      "logoUrl": "https://logo.clearbit.com/neemoriginal.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:42.000Z",
+      "updatedAt": "2026-08-16T15:58:42.000Z"
+    },
+    {
+      "id": "cd0784f2-445c-4650-89d3-19dcd21f709d",
+      "name": "Neofarmers",
+      "logoUrl": "https://logo.clearbit.com/neofarmers.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:19.000Z",
+      "updatedAt": "2026-08-16T15:58:35.000Z"
+    },
+    {
+      "id": "124c3e9f-0b60-4e61-a630-65df2428a92e",
+      "name": "Neutrogena",
+      "logoUrl": "/images/brands/neutrogena.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "4b095892-8e0a-42e9-b561-f74d448153cb",
+      "name": "Nihar Naturals",
+      "logoUrl": "https://logo.clearbit.com/niharnaturals.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:26.000Z",
+      "updatedAt": "2026-08-16T15:58:26.000Z"
+    },
+    {
+      "id": "eccc6b65-94ba-4d45-8017-2fde4f779b2a",
+      "name": "Nirvana Color",
+      "logoUrl": "https://logo.clearbit.com/nirvanacolor.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:25.000Z",
+      "updatedAt": "2026-08-16T16:01:02.000Z"
+    },
+    {
+      "id": "e1ef7980-7db1-43a2-b8da-8b781f12baec",
+      "name": "Nivea",
+      "logoUrl": "/images/brands/nivea.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "b965eeae-fc55-4d77-b324-29d029e14d45",
+      "name": "Nivea Men",
+      "logoUrl": "https://logo.clearbit.com/niveamen.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:17.000Z",
+      "updatedAt": "2026-08-16T16:01:19.000Z"
+    },
+    {
+      "id": "5f16fe5b-9d1f-4d79-9231-2ce4c4dcc238",
+      "name": "No7",
+      "logoUrl": "https://logo.clearbit.com/no7.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:45.000Z",
+      "updatedAt": "2026-07-27T14:53:45.000Z"
+    },
+    {
+      "id": "54fab465-cecc-4c8a-9eaf-171d2d163805",
+      "name": "Note",
+      "logoUrl": "https://logo.clearbit.com/note.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:27.000Z",
+      "updatedAt": "2026-08-16T16:01:27.000Z"
+    },
+    {
+      "id": "eab10189-3ff6-4113-b608-1ca912cb0705",
+      "name": "NottyBoy",
+      "logoUrl": "https://logo.clearbit.com/nottyboy.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:19.000Z",
+      "updatedAt": "2026-08-16T16:00:48.000Z"
+    },
+    {
+      "id": "a347bf26-7763-4725-8d75-3ea44997ca7d",
+      "name": "Nyle",
+      "logoUrl": "https://logo.clearbit.com/nyle.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:50.000Z",
+      "updatedAt": "2026-07-27T14:53:50.000Z"
+    },
+    {
+      "id": "2156b656-451c-4a5e-83b8-b4aa4454367f",
+      "name": "OGX",
+      "logoUrl": "https://logo.clearbit.com/ogx.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:26.000Z",
+      "updatedAt": "2026-08-16T16:01:18.000Z"
+    },
+    {
+      "id": "505373f5-7537-4f5c-a238-d965e7001672",
+      "name": "OLIVE",
+      "logoUrl": "https://logo.clearbit.com/olive.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:45.000Z",
+      "updatedAt": "2026-07-27T14:53:45.000Z"
+    },
+    {
+      "id": "e52f304d-e3d2-4215-ae1f-f1343fc306a9",
+      "name": "OYUMEA",
+      "logoUrl": "https://logo.clearbit.com/oyumea.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:01.000Z",
+      "updatedAt": "2026-08-16T15:57:46.000Z"
+    },
+    {
+      "id": "d80cea6a-97b6-40d0-bacd-c02cdd3cceb8",
+      "name": "Odomos",
+      "logoUrl": "https://logo.clearbit.com/odomos.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:04.000Z",
+      "updatedAt": "2026-08-16T15:58:58.000Z"
+    },
+    {
+      "id": "99c79f6c-dfc8-4c1b-89b5-5844d36f5771",
+      "name": "Odonil",
+      "logoUrl": "https://logo.clearbit.com/odonil.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:38.000Z",
+      "updatedAt": "2026-08-16T16:00:45.000Z"
+    },
+    {
+      "id": "cafe9915-2e96-4645-a234-b6a9dcc3f39b",
+      "name": "Olay",
+      "logoUrl": "/images/brands/olay.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "1acdb862-49ad-4bf1-bd50-68cdccb37fda",
+      "name": "Olyvis",
+      "logoUrl": "https://logo.clearbit.com/olyvis.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:14.000Z",
+      "updatedAt": "2026-08-16T16:01:14.000Z"
+    },
+    {
+      "id": "dccadb92-69a3-483e-9940-5acbe5960764",
+      "name": "Ombre",
+      "logoUrl": "https://logo.clearbit.com/ombre.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:36.000Z",
+      "updatedAt": "2026-08-16T16:01:05.000Z"
+    },
+    {
+      "id": "0fcb20f2-4672-4c7e-94e0-ed356846b37e",
+      "name": "Omi Brotherhood",
+      "logoUrl": "https://logo.clearbit.com/omibrotherhood.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:14.000Z",
+      "updatedAt": "2026-08-16T15:58:14.000Z"
+    },
+    {
+      "id": "1ae94fad-c9e0-459a-848b-fd3489dc0cc2",
+      "name": "Organikaon",
+      "logoUrl": "https://logo.clearbit.com/organikaon.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:23.000Z",
+      "updatedAt": "2026-08-16T16:00:25.000Z"
+    },
+    {
+      "id": "1fe80bcf-880c-4e39-8876-0457d3db377f",
+      "name": "Organikare",
+      "logoUrl": "https://logo.clearbit.com/organikare.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:42.000Z",
+      "updatedAt": "2026-08-16T16:00:42.000Z"
+    },
+    {
+      "id": "6133d924-34af-4d43-bc93-4ea1caa48241",
+      "name": "Ossum",
+      "logoUrl": "https://logo.clearbit.com/ossum.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:17.000Z",
+      "updatedAt": "2026-08-16T16:01:05.000Z"
+    },
+    {
+      "id": "c1b10407-60c6-4821-91c8-d1df3e98e625",
+      "name": "PALMER'S",
+      "logoUrl": "https://logo.clearbit.com/palmers.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:09.000Z",
+      "updatedAt": "2026-08-16T15:58:18.000Z"
+    },
+    {
+      "id": "417d5bb0-eef5-4ca2-a742-674a7838edcf",
+      "name": "PASTEL",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "0b53bb3c-79fd-4a43-9a20-50f20ff77b11",
+      "name": "PINKFLASH",
+      "logoUrl": "https://logo.clearbit.com/pinkflash.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:18.000Z",
+      "updatedAt": "2026-08-16T15:57:46.000Z"
+    },
+    {
+      "id": "e2653828-dc12-4e52-b4a3-72eb1a7eb302",
+      "name": "Palmolive",
+      "logoUrl": "https://logo.clearbit.com/palmolive.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:22.000Z",
+      "updatedAt": "2026-08-16T16:01:23.000Z"
+    },
+    {
+      "id": "34597e2f-d526-463f-b656-1a224b080291",
+      "name": "Panam Care",
+      "logoUrl": "https://logo.clearbit.com/panamcare.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:06.000Z",
+      "updatedAt": "2026-08-16T16:00:48.000Z"
+    },
+    {
+      "id": "299e417b-aeac-4633-a517-3c5f326a7ce7",
+      "name": "Pantene",
+      "logoUrl": "https://logo.clearbit.com/pantene.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:34.000Z",
+      "updatedAt": "2026-08-16T16:01:17.000Z"
+    },
+    {
+      "id": "5999f800-447d-4fa7-ac70-913c3c56a681",
+      "name": "Parachute",
+      "logoUrl": "https://logo.clearbit.com/parachute.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:09.000Z",
+      "updatedAt": "2026-08-16T16:00:30.000Z"
+    },
+    {
+      "id": "877a2a60-91b7-4cc9-bb01-ae08630347e6",
+      "name": "Parachute Advansed",
+      "logoUrl": "https://logo.clearbit.com/parachuteadvansed.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:07.000Z",
+      "updatedAt": "2026-08-16T16:00:19.000Z"
+    },
+    {
+      "id": "8dc13dd6-a47d-4e67-a116-852e94a56f5d",
+      "name": "Parachute Just for Baby",
+      "logoUrl": "https://logo.clearbit.com/parachutejustforbaby.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:02.000Z",
+      "updatedAt": "2026-08-16T16:01:05.000Z"
+    },
+    {
+      "id": "e13c6c2a-daa7-43d4-b06f-9a6d5bf768ea",
+      "name": "Parachute Naturale",
+      "logoUrl": "https://logo.clearbit.com/parachutenaturale.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:04.000Z",
+      "updatedAt": "2026-08-16T16:01:06.000Z"
+    },
+    {
+      "id": "e151c4d5-b328-4afd-bb98-ca2aebbd1fff",
+      "name": "Parachute SkinPure",
+      "logoUrl": "https://logo.clearbit.com/parachuteskinpure.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:48.000Z",
+      "updatedAt": "2026-08-16T16:00:25.000Z"
+    },
+    {
+      "id": "66a6f754-71fd-4069-b3c0-620ff5c978e5",
+      "name": "Park Avenue",
+      "logoUrl": "https://logo.clearbit.com/parkavenue.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:19.000Z",
+      "updatedAt": "2026-08-16T16:01:08.000Z"
+    },
+    {
+      "id": "b269b633-7fad-4691-8647-4589fab090ad",
+      "name": "Parlour",
+      "logoUrl": "https://logo.clearbit.com/parlour.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:36.000Z",
+      "updatedAt": "2026-08-16T15:58:40.000Z"
+    },
+    {
+      "id": "65df021f-ad84-4578-ad85-073f0b76c277",
+      "name": "Pepsodent",
+      "logoUrl": "https://logo.clearbit.com/pepsodent.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:37.000Z",
+      "updatedAt": "2026-08-16T16:00:41.000Z"
+    },
+    {
+      "id": "e3632da9-c08d-45c4-b13e-efb3564892f7",
+      "name": "Perfecta",
+      "logoUrl": "https://logo.clearbit.com/perfecta.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:12.000Z",
+      "updatedAt": "2026-08-16T15:58:56.000Z"
+    },
+    {
+      "id": "64ca8dec-a5db-42e0-82d6-120fa0433281",
+      "name": "Philips Avent",
+      "logoUrl": "https://logo.clearbit.com/philips.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-24T13:37:41.000Z",
+      "updatedAt": "2026-07-24T13:37:41.000Z"
+    },
+    {
+      "id": "ebc568df-cb30-4f09-92a0-977b4e3de814",
+      "name": "Pielor",
+      "logoUrl": "https://logo.clearbit.com/pielor.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:07.000Z",
+      "updatedAt": "2026-07-24T13:37:07.000Z"
+    },
+    {
+      "id": "e3bc39d6-989f-4dac-a9b8-99d71d9b9b3f",
+      "name": "Pierre Cardin",
+      "logoUrl": "https://logo.clearbit.com/pierrecardin.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:09.000Z",
+      "updatedAt": "2026-08-16T15:59:30.000Z"
+    },
+    {
+      "id": "3bcf3ff3-15bf-4f9f-9425-a5c8917196c5",
+      "name": "Pink Stork",
+      "logoUrl": "https://logo.clearbit.com/pinkstork.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-24T13:37:41.000Z",
+      "updatedAt": "2026-07-24T13:37:41.000Z"
+    },
+    {
+      "id": "0bc4bd6c-23d6-435a-9da4-1f13e130b92a",
+      "name": "Playgard",
+      "logoUrl": "https://logo.clearbit.com/playgard.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:28.000Z",
+      "updatedAt": "2026-08-16T16:00:48.000Z"
+    },
+    {
+      "id": "9ed57dbf-426a-4ef4-a6a1-fc6be9e48ffd",
+      "name": "Pond's",
+      "logoUrl": "https://logo.clearbit.com/ponds.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:56.000Z",
+      "updatedAt": "2026-08-16T16:01:26.000Z"
+    },
+    {
+      "id": "438f245b-b844-46dd-b542-349e3c56e3bf",
+      "name": "Precious Skin",
+      "logoUrl": "https://logo.clearbit.com/preciousskin.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:51.000Z",
+      "updatedAt": "2026-07-27T14:53:51.000Z"
+    },
+    {
+      "id": "1bc79179-370b-4453-9b7e-678228717417",
+      "name": "Pretty",
+      "logoUrl": "https://logo.clearbit.com/pretty.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:03.000Z",
+      "updatedAt": "2026-08-16T15:58:03.000Z"
+    },
+    {
+      "id": "brand-pudaier",
+      "name": "Pudaier",
+      "logoUrl": "/images/brands/pudaier.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.622Z",
+      "updatedAt": "2026-11-21T09:45:04.639Z"
+    },
+    {
+      "id": "df831fe3-b3f7-4237-ab78-aa3a63256f5d",
+      "name": "Pure Ground",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:26.000Z",
+      "updatedAt": "2026-07-19T16:33:26.000Z"
+    },
+    {
+      "id": "fb95c71d-612a-49d2-9055-717d0a54ee47",
+      "name": "Purito",
+      "logoUrl": "https://logo.clearbit.com/purito.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:25.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "8d8389f9-2290-41a7-b90a-2d463dad9436",
+      "name": "Qluxury",
+      "logoUrl": "https://logo.clearbit.com/qluxury.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:12.000Z",
+      "updatedAt": "2026-08-16T16:00:49.000Z"
+    },
+    {
+      "id": "cf407b8d-c540-47eb-ada9-ac8f83666986",
+      "name": "Qolore",
+      "logoUrl": "https://logo.clearbit.com/qolore.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:06:51.000Z",
+      "updatedAt": "2026-08-16T15:58:00.000Z"
+    },
+    {
+      "id": "cb3d453a-595b-42ea-95c1-bf7a23730e7b",
+      "name": "Queen",
+      "logoUrl": "https://logo.clearbit.com/queen.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:27.000Z",
+      "updatedAt": "2026-08-16T15:58:39.000Z"
+    },
+    {
+      "id": "d0d84d38-1750-4976-9fcd-4b2ee0646727",
+      "name": "Quinsia",
+      "logoUrl": "https://logo.clearbit.com/quinsia.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:22.000Z",
+      "updatedAt": "2026-08-16T16:00:22.000Z"
+    },
+    {
+      "id": "4a40490f-e534-4c07-a205-af05c97f83f4",
+      "name": "RASASI",
+      "logoUrl": "https://logo.clearbit.com/rasasi.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:54.000Z",
+      "updatedAt": "2026-08-16T16:01:12.000Z"
+    },
+    {
+      "id": "a09a0137-fad1-422d-a2c8-01ec2019215a",
+      "name": "REVLON",
+      "logoUrl": "https://logo.clearbit.com/revlon.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-24T13:37:37.000Z"
+    },
+    {
+      "id": "2f028c5d-1a9b-40e1-aadb-ed2d46d46269",
+      "name": "RIBANA",
+      "logoUrl": "https://logo.clearbit.com/ribana.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:09.000Z",
+      "updatedAt": "2026-08-16T16:01:14.000Z"
+    },
+    {
+      "id": "984cfb0c-bd38-46f9-9db1-47ce1a236fa2",
+      "name": "ROUND LAB",
+      "logoUrl": "https://logo.clearbit.com/roundlab.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:10.000Z",
+      "updatedAt": "2026-08-16T16:01:10.000Z"
+    },
+    {
+      "id": "296fb237-05ee-4e67-9f2f-f39db4065619",
+      "name": "Raip R3",
+      "logoUrl": "https://logo.clearbit.com/raipr3.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:10.000Z",
+      "updatedAt": "2026-08-16T15:58:34.000Z"
+    },
+    {
+      "id": "86fac7d6-12c2-4445-b7aa-8def60508e78",
+      "name": "Rajkonna",
+      "logoUrl": "https://logo.clearbit.com/rajkonna.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:25.000Z",
+      "updatedAt": "2026-08-16T16:01:12.000Z"
+    },
+    {
+      "id": "35cdda2f-cb19-4c9c-95e7-2a4a2257812c",
+      "name": "Ramy",
+      "logoUrl": "https://logo.clearbit.com/ramy.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:00.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "e48f9dfa-2988-4a56-9b02-6256153392bc",
+      "name": "Rayhaan",
+      "logoUrl": "https://logo.clearbit.com/rayhaan.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:12.000Z",
+      "updatedAt": "2026-08-16T15:59:18.000Z"
+    },
+    {
+      "id": "64733a93-df61-41cf-b558-2323b5db4a1e",
+      "name": "Raze",
+      "logoUrl": "https://logo.clearbit.com/raze.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:13.000Z",
+      "updatedAt": "2026-08-16T15:59:13.000Z"
+    },
+    {
+      "id": "4c0a060f-0ed8-4557-a496-8d8f78bb96b4",
+      "name": "Realman",
+      "logoUrl": "https://logo.clearbit.com/realman.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:37.000Z",
+      "updatedAt": "2026-08-16T16:01:22.000Z"
+    },
+    {
+      "id": "05a81866-21b6-45d5-a30e-4c027d6b64a5",
+      "name": "Red King",
+      "logoUrl": "https://logo.clearbit.com/redking.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:37.000Z",
+      "updatedAt": "2026-08-16T16:01:08.000Z"
+    },
+    {
+      "id": "c464e933-9232-414b-a926-1113f694e933",
+      "name": "Remington",
+      "logoUrl": "https://logo.clearbit.com/remington.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:10.000Z",
+      "updatedAt": "2026-07-27T14:54:10.000Z"
+    },
+    {
+      "id": "45764eab-a804-45e3-ab3b-b66f1906c71d",
+      "name": "Remy Marquis",
+      "logoUrl": "https://logo.clearbit.com/remymarquis.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:19.000Z",
+      "updatedAt": "2026-08-16T15:59:19.000Z"
+    },
+    {
+      "id": "a8f948b9-9918-4432-a718-73b32f798471",
+      "name": "Revive",
+      "logoUrl": "https://logo.clearbit.com/revive.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:29.000Z",
+      "updatedAt": "2026-08-16T15:58:38.000Z"
+    },
+    {
+      "id": "62df9bc5-eb8f-498b-8216-d627d42384b7",
+      "name": "Revlon",
+      "logoUrl": "/images/brands/revlon.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "903dc364-85cb-4557-b8e6-9ac4ca8258c7",
+      "name": "Rexona",
+      "logoUrl": "https://logo.clearbit.com/rexona.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:21.000Z",
+      "updatedAt": "2026-08-16T15:59:38.000Z"
+    },
+    {
+      "id": "c668df26-9116-4ad3-a5a6-2bde9f6cb9fd",
+      "name": "Rikang",
+      "logoUrl": "https://logo.clearbit.com/rikang.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:14.000Z",
+      "updatedAt": "2026-08-16T15:59:02.000Z"
+    },
+    {
+      "id": "4b6db2a4-8400-438e-be42-f5752d3220ef",
+      "name": "Rimmel",
+      "logoUrl": "https://logo.clearbit.com/rimmel.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:01.000Z",
+      "updatedAt": "2026-08-16T15:58:05.000Z"
+    },
+    {
+      "id": "ed417803-a4b3-404f-8a1e-f50c38cf9dc0",
+      "name": "Rin",
+      "logoUrl": "https://logo.clearbit.com/rin.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:38.000Z",
+      "updatedAt": "2026-08-16T15:58:38.000Z"
+    },
+    {
+      "id": "be4d8483-46d4-4694-9f60-09f4d2040009",
+      "name": "Romano",
+      "logoUrl": "https://logo.clearbit.com/romano.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:20.000Z",
+      "updatedAt": "2026-08-16T16:01:20.000Z"
+    },
+    {
+      "id": "bdac78c2-8519-4ee3-a875-31d3e4a52ecb",
+      "name": "Rongdhonu",
+      "logoUrl": "https://logo.clearbit.com/rongdhonu.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:29.000Z",
+      "updatedAt": "2026-08-16T16:01:03.000Z"
+    },
+    {
+      "id": "43cd659c-b404-4d8f-aead-c62c616c5364",
+      "name": "Rongon Herbals",
+      "logoUrl": "https://logo.clearbit.com/rongonherbals.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:20.000Z",
+      "updatedAt": "2026-08-16T15:58:32.000Z"
+    },
+    {
+      "id": "5236c3cf-1903-4045-9eed-c6b374b60f3b",
+      "name": "Roots",
+      "logoUrl": "https://logo.clearbit.com/roots.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:12.000Z",
+      "updatedAt": "2026-08-16T15:58:29.000Z"
+    },
+    {
+      "id": "1bcb41f7-767c-4ca9-86bb-a32c254171e1",
+      "name": "Ruby Kisses",
+      "logoUrl": "https://logo.clearbit.com/rubykisses.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:04.000Z",
+      "updatedAt": "2026-08-16T15:58:00.000Z"
+    },
+    {
+      "id": "ddc5b8bf-ce0d-4c1c-9785-6944fed3230b",
+      "name": "SADOER",
+      "logoUrl": "https://logo.clearbit.com/sadoer.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:12.000Z",
+      "updatedAt": "2026-08-16T15:58:12.000Z"
+    },
+    {
+      "id": "762bcd88-b6a5-431f-b9d2-2c6cedf2dc76",
+      "name": "SAM",
+      "logoUrl": "https://logo.clearbit.com/sam.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:15.000Z",
+      "updatedAt": "2026-08-16T15:59:05.000Z"
+    },
+    {
+      "id": "54891674-b6f8-4b9d-9d69-f13a2280a1d9",
+      "name": "SEAPURI",
+      "logoUrl": "https://logo.clearbit.com/seapuri.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:25.000Z",
+      "updatedAt": "2026-08-16T16:01:25.000Z"
+    },
+    {
+      "id": "cd6efc74-76a3-4ea4-8130-08fadcf3b76f",
+      "name": "SENSODYNE",
+      "logoUrl": "https://logo.clearbit.com/sensodyne.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:28.000Z",
+      "updatedAt": "2026-08-16T15:59:09.000Z"
+    },
+    {
+      "id": "35d576f5-f2eb-49b2-9300-0944b70ffa12",
+      "name": "SHEGLAM",
+      "logoUrl": "https://logo.clearbit.com/sheglam.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:24.000Z",
+      "updatedAt": "2026-08-16T15:58:03.000Z"
+    },
+    {
+      "id": "1542ea5e-8919-4d2f-9b9d-3ece046194a5",
+      "name": "SINI CARE",
+      "logoUrl": "https://logo.clearbit.com/sinicare.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:58.000Z",
+      "updatedAt": "2026-07-27T15:07:57.000Z"
+    },
+    {
+      "id": "7e01adb4-d0a2-43c7-bb4d-74f91c38733c",
+      "name": "SKIN CAFE",
+      "logoUrl": "https://logo.clearbit.com/skincafebd.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-24T13:37:37.000Z"
+    },
+    {
+      "id": "cf52bb3c-18e4-49ac-943d-52311c1876f6",
+      "name": "SKIN1004",
+      "logoUrl": "https://logo.clearbit.com/skin1004.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:00.000Z",
+      "updatedAt": "2026-08-16T16:01:24.000Z"
+    },
+    {
+      "id": "7d19c7bb-7c47-4a43-9a60-5088f9140ef4",
+      "name": "SKINZEN",
+      "logoUrl": "https://logo.clearbit.com/skinzen.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:23.000Z",
+      "updatedAt": "2026-08-16T15:58:38.000Z"
+    },
+    {
+      "id": "0ddb74b6-5008-413f-958b-1840953a0d74",
+      "name": "SOME BY MI",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "19b7ed68-b93f-4926-bebc-947f5a0f353a",
+      "name": "ST. Ives",
+      "logoUrl": "https://logo.clearbit.com/stives.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:14.000Z",
+      "updatedAt": "2026-08-16T15:58:40.000Z"
+    },
+    {
+      "id": "b91d150d-6854-4a2d-be12-20030cfae54e",
+      "name": "SWISS BEAUTY",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "466137c5-a22f-4ce1-ad52-51caba1536ea",
+      "name": "Saffola",
+      "logoUrl": "https://logo.clearbit.com/saffola.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:18.000Z",
+      "updatedAt": "2026-08-16T15:58:27.000Z"
+    },
+    {
+      "id": "099346fb-e972-4103-842c-4cad156f29d6",
+      "name": "Sasi",
+      "logoUrl": "https://logo.clearbit.com/sasi.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:06:55.000Z",
+      "updatedAt": "2026-08-16T15:57:56.000Z"
+    },
+    {
+      "id": "537bd9bc-06a8-44b3-b97d-a533a31abce4",
+      "name": "Savlon",
+      "logoUrl": "https://logo.clearbit.com/savlon.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:05.000Z",
+      "updatedAt": "2026-08-16T16:00:45.000Z"
+    },
+    {
+      "id": "20e38b01-3d43-4dfa-b18c-77e8410bed91",
+      "name": "Schwarzkopf",
+      "logoUrl": "https://logo.clearbit.com/schwarzkopf.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:03.000Z",
+      "updatedAt": "2026-08-16T16:01:04.000Z"
+    },
+    {
+      "id": "2b17d891-164e-4408-947a-61b591a57810",
+      "name": "Sebamed",
+      "logoUrl": "https://logo.clearbit.com/sebamed.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:03.000Z",
+      "updatedAt": "2026-08-16T15:59:03.000Z"
+    },
+    {
+      "id": "brand-secret",
+      "name": "Secret",
+      "logoUrl": "/images/brands/secret.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.658Z",
+      "updatedAt": "2026-11-21T09:45:04.673Z"
+    },
+    {
+      "id": "d35db901-8a92-4cfe-97ea-b90be243cc08",
+      "name": "Secret Solution",
+      "logoUrl": "https://logo.clearbit.com/secretsolution.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:06.000Z",
+      "updatedAt": "2026-08-16T15:58:53.000Z"
+    },
+    {
+      "id": "56b45dca-bf54-477c-a05c-4b5fab26f90e",
+      "name": "Select Plus",
+      "logoUrl": "https://logo.clearbit.com/selectplus.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:34.000Z",
+      "updatedAt": "2026-08-16T16:01:06.000Z"
+    },
+    {
+      "id": "4b821eb8-8659-44d1-a8d9-73a8976fc6cb",
+      "name": "Senora",
+      "logoUrl": "https://logo.clearbit.com/senora.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:21.000Z",
+      "updatedAt": "2026-08-16T15:58:44.000Z"
+    },
+    {
+      "id": "574f8072-1e54-447d-a5a8-f74fd549bed2",
+      "name": "Sepnil",
+      "logoUrl": "https://logo.clearbit.com/sepnil.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:20.000Z",
+      "updatedAt": "2026-08-16T15:58:42.000Z"
+    },
+    {
+      "id": "3cc37d51-43e1-4190-bf3a-1354f855a3b2",
+      "name": "Seravix",
+      "logoUrl": "https://logo.clearbit.com/seravix.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:56.000Z",
+      "updatedAt": "2026-08-16T15:58:11.000Z"
+    },
+    {
+      "id": "9e5c6b01-2968-47e3-b259-ee24aa37e2ab",
+      "name": "Sesa",
+      "logoUrl": "https://logo.clearbit.com/sesa.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:59.000Z",
+      "updatedAt": "2026-08-16T16:01:16.000Z"
+    },
+    {
+      "id": "ba47b1e9-abbb-48e7-8783-120ec079883e",
+      "name": "Shajgoj",
+      "logoUrl": "https://logo.clearbit.com/shajgoj.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:28.000Z",
+      "updatedAt": "2026-08-16T16:00:56.000Z"
+    },
+    {
+      "id": "857a0ceb-655d-4c5d-9b5e-db2dd9519318",
+      "name": "She",
+      "logoUrl": "https://logo.clearbit.com/she.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:17.000Z",
+      "updatedAt": "2026-08-16T16:01:04.000Z"
+    },
+    {
+      "id": "d5d04135-3d0b-4da3-9af7-0197eba2c070",
+      "name": "Shiseido",
+      "logoUrl": "https://logo.clearbit.com/shiseido.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:06.000Z",
+      "updatedAt": "2026-08-16T16:01:16.000Z"
+    },
+    {
+      "id": "7eee6590-3ec5-4cea-9a98-6b0580f9490f",
+      "name": "Shoi",
+      "logoUrl": "https://logo.clearbit.com/shoi.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:57.000Z",
+      "updatedAt": "2026-08-16T15:59:57.000Z"
+    },
+    {
+      "id": "212bf58e-616c-4c15-bdb9-e5f9f5397216",
+      "name": "Si Feeuri",
+      "logoUrl": "https://logo.clearbit.com/sifeeuri.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:15.000Z",
+      "updatedAt": "2026-08-16T15:59:15.000Z"
+    },
+    {
+      "id": "adf66f48-fb29-4b0b-a514-358597e8f255",
+      "name": "Simple",
+      "logoUrl": "/images/brands/simple.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "0e49b0d0-2f03-4e84-ba5c-29323631c42e",
+      "name": "Simply",
+      "logoUrl": "https://logo.clearbit.com/simply.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:44.000Z",
+      "updatedAt": "2026-08-16T15:58:18.000Z"
+    },
+    {
+      "id": "f8fedc2b-603f-4307-97f9-c0b81391fe29",
+      "name": "Sinoz",
+      "logoUrl": "https://logo.clearbit.com/sinoz.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:20.000Z",
+      "updatedAt": "2026-08-16T15:58:20.000Z"
+    },
+    {
+      "id": "f73c3e90-7bfc-432d-beba-94d5c94ceac5",
+      "name": "Skin Cafe",
+      "logoUrl": "/images/brands/skin-cafe.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "b68fe92d-c811-4443-aea8-83212bbe7fbc",
+      "name": "Skin Mynt",
+      "logoUrl": "https://logo.clearbit.com/skinmynt.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:46.000Z",
+      "updatedAt": "2026-08-16T16:01:16.000Z"
+    },
+    {
+      "id": "1c2fbb9e-0420-477b-a24a-423089fd9def",
+      "name": "Skin'O",
+      "logoUrl": "https://logo.clearbit.com/skino.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:21.000Z",
+      "updatedAt": "2026-08-16T16:01:15.000Z"
+    },
+    {
+      "id": "b52348fc-e5cc-40b6-949f-aff4de07caf6",
+      "name": "Skinlogic",
+      "logoUrl": "https://logo.clearbit.com/skinlogic.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:37.000Z",
+      "updatedAt": "2026-08-16T15:58:37.000Z"
+    },
+    {
+      "id": "d082fa6c-938a-49bc-8bbf-9b5938abe595",
+      "name": "Skinpro",
+      "logoUrl": "https://logo.clearbit.com/skinpro.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:56.000Z",
+      "updatedAt": "2026-08-16T15:58:10.000Z"
+    },
+    {
+      "id": "fa0981bb-50d9-4a14-9e3f-75fbfffcac21",
+      "name": "Skore",
+      "logoUrl": "https://logo.clearbit.com/skore.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:19.000Z",
+      "updatedAt": "2026-08-16T16:00:49.000Z"
+    },
+    {
+      "id": "cf0a58c7-98d6-4cd3-8a2a-bc77c5908d7b",
+      "name": "Smart Care",
+      "logoUrl": "https://logo.clearbit.com/smartcare.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:03.000Z",
+      "updatedAt": "2026-08-16T15:58:53.000Z"
+    },
+    {
+      "id": "brand-some-by-mi",
+      "name": "Some By Mi",
+      "logoUrl": "/images/brands/the-ordinary.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-21T09:45:04.839Z",
+      "updatedAt": "2026-11-21T09:45:04.853Z"
+    },
+    {
+      "id": "47742b62-0e71-41a1-9a1d-bdfe1988cc92",
+      "name": "Span Oliva",
+      "logoUrl": "https://logo.clearbit.com/spanoliva.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:06.000Z",
+      "updatedAt": "2026-08-16T15:58:06.000Z"
+    },
+    {
+      "id": "2a42218f-4d76-49f9-a590-84af6f50ee5a",
+      "name": "Streax",
+      "logoUrl": "https://logo.clearbit.com/streax.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:15.000Z",
+      "updatedAt": "2026-08-16T16:01:26.000Z"
+    },
+    {
+      "id": "d57d5cdf-a50d-4ed9-9980-32f16a772b2a",
+      "name": "Studio X",
+      "logoUrl": "https://logo.clearbit.com/studiox.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:37.000Z",
+      "updatedAt": "2026-08-16T16:00:37.000Z"
+    },
+    {
+      "id": "36bb1615-eb8b-4562-85b6-1fa84c58756b",
+      "name": "Suave",
+      "logoUrl": "https://logo.clearbit.com/suave.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:08.000Z",
+      "updatedAt": "2026-08-16T15:59:07.000Z"
+    },
+    {
+      "id": "b2ed868f-de74-4e0c-9090-065e4613d836",
+      "name": "Sudocrem",
+      "logoUrl": "https://logo.clearbit.com/sudocrem.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:05.000Z",
+      "updatedAt": "2026-08-16T15:59:01.000Z"
+    },
+    {
+      "id": "12fc73c8-4c6b-4da9-866c-b722532429f1",
+      "name": "Sunsilk",
+      "logoUrl": "https://logo.clearbit.com/sunsilk.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:58.000Z",
+      "updatedAt": "2026-08-16T16:01:18.000Z"
+    },
+    {
+      "id": "336f4eb8-2f4a-4dcd-9872-1e238007e33e",
+      "name": "Super Care",
+      "logoUrl": "https://logo.clearbit.com/supercare.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:11.000Z",
+      "updatedAt": "2026-08-16T16:01:24.000Z"
+    },
+    {
+      "id": "d1c0d9b9-09b6-4379-b5ad-9e6a72754db7",
+      "name": "Superdrug",
+      "logoUrl": "https://logo.clearbit.com/superdrug.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:17.000Z",
+      "updatedAt": "2026-08-16T15:58:42.000Z"
+    },
+    {
+      "id": "a25136fe-58b5-461c-8f56-eadc213bf6a1",
+      "name": "Supermom",
+      "logoUrl": "https://logo.clearbit.com/supermom.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:03.000Z",
+      "updatedAt": "2026-08-16T15:58:55.000Z"
+    },
+    {
+      "id": "59094abe-3566-42df-9b9f-82b9f1d41e5a",
+      "name": "Swiss Beauty",
+      "logoUrl": "/images/brands/swiss-beauty.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "cacadce2-efa9-409a-be8b-b47416510986",
+      "name": "THE BODY SHOP",
+      "logoUrl": "https://logo.clearbit.com/thebodyshop.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-24T13:37:36.000Z"
+    },
+    {
+      "id": "a42ecbdf-ae47-4647-b72a-751845b74547",
+      "name": "TONYMOLY",
+      "logoUrl": "https://logo.clearbit.com/tonymoly.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:39.000Z",
+      "updatedAt": "2026-07-24T13:37:39.000Z"
+    },
+    {
+      "id": "fa7b6dbb-d70b-47f7-afa2-14cc4ee33589",
+      "name": "TOPFACE",
+      "logoUrl": "",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "547768fe-6ba9-4b87-b596-732080d780a8",
+      "name": "TOVCH",
+      "logoUrl": "https://logo.clearbit.com/tovch.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:47.000Z",
+      "updatedAt": "2026-08-16T16:01:26.000Z"
+    },
+    {
+      "id": "7a8c70db-b76c-4b1d-98c8-5f392119f85b",
+      "name": "TTM",
+      "logoUrl": "https://logo.clearbit.com/ttm.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:33.000Z",
+      "updatedAt": "2026-08-16T15:59:33.000Z"
+    },
+    {
+      "id": "7d12785b-a811-4ff0-9a7e-1db336d366c3",
+      "name": "Tabac",
+      "logoUrl": "https://logo.clearbit.com/tabac.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:04.000Z",
+      "updatedAt": "2026-08-16T16:01:04.000Z"
+    },
+    {
+      "id": "3f21bd62-37cd-43f9-b2bb-ecb3a3c7e9ed",
+      "name": "Technic",
+      "logoUrl": "https://logo.clearbit.com/technic.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:34.000Z",
+      "updatedAt": "2026-08-16T15:58:06.000Z"
+    },
+    {
+      "id": "4bd4d91d-73b7-4eb3-a043-b6d0f8ba1c2e",
+      "name": "The Body Shop",
+      "logoUrl": "/images/brands/the-body-shop.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "6603ac35-8e2d-4b71-abed-f09431efc589",
+      "name": "The Derma Co",
+      "logoUrl": "https://logo.clearbit.com/thedermaco.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:51.000Z",
+      "updatedAt": "2026-08-16T16:01:26.000Z"
+    },
+    {
+      "id": "38cf39ca-f3e5-4ed7-a88c-70d3a8a6c49b",
+      "name": "The Derma Plus",
+      "logoUrl": "https://logo.clearbit.com/thedermaplus.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:49.000Z",
+      "updatedAt": "2026-08-16T15:58:26.000Z"
+    },
+    {
+      "id": "a98e89d8-f30f-431b-ac42-349dddfbc525",
+      "name": "The Dermalix",
+      "logoUrl": "https://logo.clearbit.com/thedermalix.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:41.000Z",
+      "updatedAt": "2026-08-16T16:01:12.000Z"
+    },
+    {
+      "id": "3d7bbd40-0098-4ec9-b27f-7c107a8b1790",
+      "name": "The Face Shop",
+      "logoUrl": "https://logo.clearbit.com/thefaceshop.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:00.000Z",
+      "updatedAt": "2026-08-16T15:58:18.000Z"
+    },
+    {
+      "id": "b2ade796-9e6e-4dfa-b62a-31f6e2f80b62",
+      "name": "The Ordinary",
+      "logoUrl": "/images/brands/the-ordinary.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "0ade88d3-969f-491b-bfb1-6ece079a418d",
+      "name": "Tocobo",
+      "logoUrl": "https://logo.clearbit.com/tocobo.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:57.000Z",
+      "updatedAt": "2026-08-16T16:00:57.000Z"
+    },
+    {
+      "id": "211af77b-d913-4b62-8df1-24ad09eb9ff4",
+      "name": "Tom & Darin",
+      "logoUrl": "https://logo.clearbit.com/tomdarin.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:33.000Z",
+      "updatedAt": "2026-08-16T15:59:34.000Z"
+    },
+    {
+      "id": "191a6b34-7cd7-499a-8000-001f86019dc2",
+      "name": "TopGrain",
+      "logoUrl": "https://logo.clearbit.com/topgrain.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:00:44.000Z",
+      "updatedAt": "2026-08-16T16:00:44.000Z"
+    },
+    {
+      "id": "195e4bf5-7056-4744-84c4-618e0f07685b",
+      "name": "Topface",
+      "logoUrl": "/images/brands/topface.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "da257517-4c07-4f40-9ee1-4bc6bde90868",
+      "name": "Traditional Medicinals",
+      "logoUrl": "https://logo.clearbit.com/traditionalmedicinals.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-24T13:37:41.000Z",
+      "updatedAt": "2026-07-24T13:37:41.000Z"
+    },
+    {
+      "id": "b51a5cad-79ea-4a08-bdd1-7e915c1cbc60",
+      "name": "Trendy Beauties",
+      "logoUrl": "https://logo.clearbit.com/trendybeauties.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:39.000Z",
+      "updatedAt": "2026-08-16T15:57:58.000Z"
+    },
+    {
+      "id": "5cb4763d-d90f-4b68-b3d3-229843c3b0d4",
+      "name": "Tresemme",
+      "logoUrl": "https://logo.clearbit.com/tresemme.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:02.000Z",
+      "updatedAt": "2026-08-16T16:01:19.000Z"
+    },
+    {
+      "id": "9a723be6-13c7-40cd-8953-0870dd500175",
+      "name": "Twinkle",
+      "logoUrl": "https://logo.clearbit.com/twinkle.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:05.000Z",
+      "updatedAt": "2026-08-16T15:59:04.000Z"
+    },
+    {
+      "id": "27518fb1-cd16-4838-89ef-f5fb9c3b8a8f",
+      "name": "Ujjwala Care",
+      "logoUrl": "https://logo.clearbit.com/ujjwalacare.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:33:21.000Z",
+      "updatedAt": "2026-08-16T16:01:21.000Z"
+    },
+    {
+      "id": "77d1e800-3804-4990-8923-94b69b256755",
+      "name": "United Colors Of Benetton",
+      "logoUrl": "https://logo.clearbit.com/unitedcolorsofbenetton.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:30.000Z",
+      "updatedAt": "2026-08-16T15:59:32.000Z"
+    },
+    {
+      "id": "20290c45-0ed8-4033-8bfd-b5d20cadb194",
+      "name": "Valencia Gio",
+      "logoUrl": "https://logo.clearbit.com/valenciagio.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:16.000Z",
+      "updatedAt": "2026-08-16T15:58:16.000Z"
+    },
+    {
+      "id": "e8a2c0d7-4226-40e0-9292-4e9c421fd421",
+      "name": "Valene",
+      "logoUrl": "https://logo.clearbit.com/valene.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:28.000Z",
+      "updatedAt": "2026-08-16T16:00:18.000Z"
+    },
+    {
+      "id": "326252d8-1155-4899-9622-52b4d872fe94",
+      "name": "Vaseline",
+      "logoUrl": "https://logo.clearbit.com/vaseline.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:21.000Z",
+      "updatedAt": "2026-08-16T16:01:17.000Z"
+    },
+    {
+      "id": "7b4cd4d4-0b90-4368-a687-d7ed6fd83f78",
+      "name": "Vatika",
+      "logoUrl": "https://logo.clearbit.com/vatika.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:27.000Z",
+      "updatedAt": "2026-08-16T15:58:27.000Z"
+    },
+    {
+      "id": "a39a1e25-68cf-42b6-8a96-52163ec39d5a",
+      "name": "Vatika Naturales",
+      "logoUrl": "https://logo.clearbit.com/vatikanaturales.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:12.000Z",
+      "updatedAt": "2026-08-16T15:58:25.000Z"
+    },
+    {
+      "id": "964bb43b-57db-4d66-9368-4c9588ebda1c",
+      "name": "Veet",
+      "logoUrl": "https://logo.clearbit.com/veet.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:08.000Z",
+      "updatedAt": "2026-08-16T16:00:43.000Z"
+    },
+    {
+      "id": "e4866eb8-bac0-4d31-a8ff-4aead285853f",
+      "name": "Venus",
+      "logoUrl": "https://logo.clearbit.com/venus.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:27.000Z",
+      "updatedAt": "2026-08-16T15:58:39.000Z"
+    },
+    {
+      "id": "b902b802-2b57-44eb-ae9c-4626bc8bd7b9",
+      "name": "Versace",
+      "logoUrl": "https://logo.clearbit.com/versace.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:30.000Z",
+      "updatedAt": "2026-08-16T15:59:30.000Z"
+    },
+    {
+      "id": "0676b750-86a7-4ecd-89e1-24d476d5ae51",
+      "name": "Vibe",
+      "logoUrl": "https://logo.clearbit.com/vibe.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:10.000Z",
+      "updatedAt": "2026-08-16T16:01:13.000Z"
+    },
+    {
+      "id": "5bc0e896-9594-4c70-b843-35b5b2f609a4",
+      "name": "Vibely",
+      "logoUrl": "https://logo.clearbit.com/vibely.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:12.000Z",
+      "updatedAt": "2026-07-27T15:07:12.000Z"
+    },
+    {
+      "id": "ba849871-425d-4e76-910f-4912cf612cc7",
+      "name": "Victoria's Secret",
+      "logoUrl": "https://logo.clearbit.com/victoriassecret.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:25.000Z",
+      "updatedAt": "2026-08-16T15:59:28.000Z"
+    },
+    {
+      "id": "2765535b-18e1-4676-9f50-683e4e7d9b0c",
+      "name": "Vitabiotics",
+      "logoUrl": "https://logo.clearbit.com/vitabiotics.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-24T13:37:41.000Z",
+      "updatedAt": "2026-07-24T13:37:41.000Z"
+    },
+    {
+      "id": "d4cb4763-1c55-4422-aea2-f5c510e9cbbe",
+      "name": "W7",
+      "logoUrl": "https://logo.clearbit.com/w7.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:27.000Z",
+      "updatedAt": "2026-08-16T16:00:45.000Z"
+    },
+    {
+      "id": "e0e8534d-0fbe-413c-9b7e-cf78ce09a7a4",
+      "name": "WAHL",
+      "logoUrl": "https://logo.clearbit.com/wahl.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:51.000Z",
+      "updatedAt": "2026-07-27T15:07:51.000Z"
+    },
+    {
+      "id": "dfd86d61-d385-4050-ba4d-378565917249",
+      "name": "WARDAH",
+      "logoUrl": "https://logo.clearbit.com/wardahbeauty.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-24T13:37:36.000Z"
+    },
+    {
+      "id": "08c3b83b-7c49-4cd3-a691-d22bb8fc2f90",
+      "name": "WET N WILD",
+      "logoUrl": "https://logo.clearbit.com/wetnwildbeauty.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-24T13:37:37.000Z"
+    },
+    {
+      "id": "28a50f00-67cb-406a-afe9-420f677040a2",
+      "name": "WOW",
+      "logoUrl": "https://logo.clearbit.com/wow.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:10.000Z",
+      "updatedAt": "2026-08-16T16:00:41.000Z"
+    },
+    {
+      "id": "4d29e35b-c19e-4486-bd02-7e254ad49f64",
+      "name": "Wazih Organic",
+      "logoUrl": "https://logo.clearbit.com/wazihorganic.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:14.000Z",
+      "updatedAt": "2026-08-16T16:01:26.000Z"
+    },
+    {
+      "id": "01e249f2-225e-4f02-8b21-8f3f0c7083ff",
+      "name": "Wells",
+      "logoUrl": "https://logo.clearbit.com/wells.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:11.000Z",
+      "updatedAt": "2026-08-16T15:58:25.000Z"
+    },
+    {
+      "id": "06fde438-9d44-4ae0-aef7-acfc8d039f31",
+      "name": "Wet n Wild",
+      "logoUrl": "/images/brands/wet-n-wild.png",
+      "isTopBrand": true,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "d3a62a47-a9c5-40cd-8411-d953fb4fe52b",
+      "name": "Whisper",
+      "logoUrl": "https://logo.clearbit.com/whisper.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:28.000Z",
+      "updatedAt": "2026-07-27T14:54:28.000Z"
+    },
+    {
+      "id": "1aaddea1-4693-47a5-ad74-399a0cadaf00",
+      "name": "White Plus",
+      "logoUrl": "https://logo.clearbit.com/whiteplus.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T15:07:29.000Z",
+      "updatedAt": "2026-08-16T15:58:43.000Z"
+    },
+    {
+      "id": "545c3616-6cad-4f07-97ea-7a38794dda47",
+      "name": "White Tone",
+      "logoUrl": "https://logo.clearbit.com/whitetone.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:54.000Z",
+      "updatedAt": "2026-08-16T16:00:56.000Z"
+    },
+    {
+      "id": "0816d4c7-b1a4-4626-acea-bddd57c62683",
+      "name": "Wild Stone",
+      "logoUrl": "https://logo.clearbit.com/wildstone.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T16:01:20.000Z",
+      "updatedAt": "2026-08-16T16:01:20.000Z"
+    },
+    {
+      "id": "26de1948-250c-4c8e-b7c4-26473586187e",
+      "name": "WishCare",
+      "logoUrl": "https://logo.clearbit.com/wishcare.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:22.000Z",
+      "updatedAt": "2026-08-16T16:01:22.000Z"
+    },
+    {
+      "id": "27518a64-5c37-47cc-bb98-fcac441edeb4",
+      "name": "Wolf",
+      "logoUrl": "https://logo.clearbit.com/wolf.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:38.000Z",
+      "updatedAt": "2026-08-16T15:59:38.000Z"
+    },
+    {
+      "id": "4889d6ee-b9f4-456b-af51-12b602079573",
+      "name": "Woman's World",
+      "logoUrl": "https://logo.clearbit.com/womansworld.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:07.000Z",
+      "updatedAt": "2026-07-24T13:37:07.000Z"
+    },
+    {
+      "id": "624085f5-05a4-4017-b9d0-b314d1167479",
+      "name": "Xpel",
+      "logoUrl": "https://logo.clearbit.com/xpel.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:58:18.000Z",
+      "updatedAt": "2026-08-16T15:58:41.000Z"
+    },
+    {
+      "id": "5d6070ce-5bd1-40ce-a11c-92492fc0db04",
+      "name": "YC",
+      "logoUrl": "https://logo.clearbit.com/yc.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:02.000Z",
+      "updatedAt": "2026-08-16T16:01:26.000Z"
+    },
+    {
+      "id": "e6812907-4ae2-42cb-a9f7-1afa8aa636ed",
+      "name": "Yacht",
+      "logoUrl": "https://logo.clearbit.com/yacht.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:16.000Z",
+      "updatedAt": "2026-08-16T15:59:24.000Z"
+    },
+    {
+      "id": "efcea589-da30-4e48-8c38-643c439de553",
+      "name": "Yardley London",
+      "logoUrl": "https://logo.clearbit.com/yardleylondon.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:17.000Z",
+      "updatedAt": "2026-08-16T16:01:20.000Z"
+    },
+    {
+      "id": "f4540231-de58-45d0-a9e7-f85539af184e",
+      "name": "Yusera",
+      "logoUrl": "https://logo.clearbit.com/yusera.com",
+      "isTopBrand": false,
+      "createdAt": "2026-07-24T13:37:06.000Z",
+      "updatedAt": "2026-08-16T16:00:29.000Z"
+    },
+    {
+      "id": "8985dd3a-e5ac-40ea-8774-6061f4b597e1",
+      "name": "Zayn & Myza",
+      "logoUrl": "https://logo.clearbit.com/zaynmyza.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:45.000Z",
+      "updatedAt": "2026-08-16T16:01:07.000Z"
+    },
+    {
+      "id": "ce18a558-b9b5-4bbb-ba2b-a58e5d6589c9",
+      "name": "Zozo",
+      "logoUrl": "https://logo.clearbit.com/zozo.com",
+      "isTopBrand": true,
+      "createdAt": "2026-08-16T15:59:19.000Z",
+      "updatedAt": "2026-08-16T15:59:19.000Z"
+    },
+    {
+      "id": "924a455b-744b-4f0f-acb5-b5c1cbcc8339",
+      "name": "[SOME BY MI]",
+      "logoUrl": "https://logo.clearbit.com/somebymi.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:53:46.000Z",
+      "updatedAt": "2026-08-16T15:58:42.000Z"
+    },
+    {
+      "id": "3679f3eb-fdec-4866-ae03-877dd6e563a8",
+      "name": "simplyO",
+      "logoUrl": "https://logo.clearbit.com/simplyo.com",
+      "isTopBrand": true,
+      "createdAt": "2026-07-27T14:54:10.000Z",
+      "updatedAt": "2026-07-27T14:54:10.000Z"
+    }
+  ],
+  "rootCategories": [
+    {
+      "id": "e28ee365-29d8-4270-b14d-47e42289c9f5",
+      "name": "BOGO",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "dabd8996-9f7e-4022-a7fc-112dcc26b225",
+      "name": "Bath & Shower",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:20.000Z",
+      "updatedAt": "2026-08-07T11:48:20.000Z"
+    },
+    {
+      "id": "cf308736-2d04-4517-9674-0920873f99ff",
+      "name": "Body",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:20.000Z",
+      "updatedAt": "2026-08-07T11:48:20.000Z"
+    },
+    {
+      "id": "a19ea590-f38f-4d46-9259-aa1f44a20985",
+      "name": "Cleanser",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:22.000Z",
+      "updatedAt": "2026-08-07T11:48:22.000Z"
+    },
+    {
+      "id": "9a7d0953-35ac-4525-bc9f-dad0d84e3ccf",
+      "name": "Clearance Sale",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-11-20T11:46:45.571Z",
+      "updatedAt": "2026-11-20T11:46:45.571Z"
+    },
+    {
+      "id": "3ab12211-19e7-4ca7-b974-2d367e0e9a77",
+      "name": "Combo",
+      "imageUrl": "/images/categories/combo.png",
+      "parentId": null,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "1b04b47c-606f-49a9-bccc-111bd337f002",
+      "name": "Combo Deals",
+      "imageUrl": "/images/categories/combo.png",
+      "parentId": null,
+      "createdAt": "2026-11-20T11:46:45.503Z",
+      "updatedAt": "2026-11-20T11:46:45.503Z"
+    },
+    {
+      "id": "3f982407-1f88-4381-95fc-c47a3508000e",
+      "name": "Compact & pressed Powder",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:23.000Z",
+      "updatedAt": "2026-08-07T11:48:23.000Z"
+    },
+    {
+      "id": "920d047f-db05-4461-abbf-ea18fd2fab65",
+      "name": "Day & Night Cream",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:26.000Z",
+      "updatedAt": "2026-08-07T11:48:26.000Z"
+    },
+    {
+      "id": "7ac3b200-14ec-409a-943a-6a9e16a25ea9",
+      "name": "Dull Skin Treatment",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:22.000Z",
+      "updatedAt": "2026-08-07T11:48:22.000Z"
+    },
+    {
+      "id": "e5c0a65f-a1c1-4b47-8d51-ad43a77c7ba5",
+      "name": "Exclusive OFFERS",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-07-24T13:51:39.000Z"
+    },
+    {
+      "id": "2b6969be-5194-456d-aa37-ce84e900f700",
+      "name": "Eye Cream",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:30.000Z",
+      "updatedAt": "2026-08-07T11:48:30.000Z"
+    },
+    {
+      "id": "2979f1d8-da60-4c31-86f5-34e5628db5b5",
+      "name": "Eyeshadow",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:31.000Z",
+      "updatedAt": "2026-08-07T11:48:31.000Z"
+    },
+    {
+      "id": "9059e1e1-adb0-434c-9966-2e9e7c1bd4d8",
+      "name": "Face",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:20.000Z",
+      "updatedAt": "2026-08-07T11:48:20.000Z"
+    },
+    {
+      "id": "d701c23c-5ddc-4379-ba89-c68b2103fe0d",
+      "name": "Face Sunscreen",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:31.000Z",
+      "updatedAt": "2026-08-07T11:48:31.000Z"
+    },
+    {
+      "id": "1ebaa430-8a23-4494-8144-e9b4c16b625a",
+      "name": "For Men",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:20.000Z",
+      "updatedAt": "2026-08-07T11:48:20.000Z"
+    },
+    {
+      "id": "5d527f72-71f6-4855-a001-1f32b05d0f41",
+      "name": "Fragrance",
+      "imageUrl": "/images/categories/fragrance.png",
+      "parentId": null,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "f56e8ce8-67ca-43de-a0a3-e92cbc761ebb",
+      "name": "Free Delivery",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-16T16:00:50.000Z",
+      "updatedAt": "2026-08-16T16:00:50.000Z"
+    },
+    {
+      "id": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "name": "Hair",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": null,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "65643772-98d0-4d65-a2bf-212a48b082b3",
+      "name": "Highlighters",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:25.000Z",
+      "updatedAt": "2026-08-07T11:48:25.000Z"
+    },
+    {
+      "id": "ab15ca15-8bc1-4f5a-9ee2-e09ff2a6e65f",
+      "name": "K-Beauty",
+      "imageUrl": "/images/categories/k-beauty.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:21.000Z",
+      "updatedAt": "2026-08-07T11:48:21.000Z"
+    },
+    {
+      "id": "99337a25-2513-4b04-a3d7-bfee1312b70b",
+      "name": "Lipcombo",
+      "imageUrl": "/images/categories/combo.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:27.000Z",
+      "updatedAt": "2026-08-07T11:48:27.000Z"
+    },
+    {
+      "id": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "name": "Makeup",
+      "imageUrl": "/images/categories/makeup.png",
+      "parentId": null,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "name": "Men",
+      "imageUrl": "/images/categories/undergarments.png",
+      "parentId": null,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "107924d8-688a-48ce-9149-744313e173d4",
+      "name": "Mom & Baby",
+      "imageUrl": "/images/categories/mom-baby.png",
+      "parentId": null,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "4441d61c-bf67-481d-a883-6eee653618dc",
+      "name": "Natural",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-16T15:59:08.000Z",
+      "updatedAt": "2026-08-16T15:59:08.000Z"
+    },
+    {
+      "id": "1fe8d36a-76e7-4605-830f-fb513972de0a",
+      "name": "Offers",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:24.000Z",
+      "updatedAt": "2026-08-07T11:48:24.000Z"
+    },
+    {
+      "id": "41432376-46f4-48d8-b9ee-ca5cb245df74",
+      "name": "Perfect Match COMBO",
+      "imageUrl": "/images/categories/combo.png",
+      "parentId": null,
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-07-24T13:51:39.000Z"
+    },
+    {
+      "id": "405ae105-9568-4d1f-9c5b-89c03f25b692",
+      "name": "Perfect Match Combo",
+      "imageUrl": "/images/categories/combo.png",
+      "parentId": null,
+      "createdAt": "2026-11-20T11:46:45.433Z",
+      "updatedAt": "2026-11-20T11:46:45.433Z"
+    },
+    {
+      "id": "25b7ffd9-eeb9-4459-81b2-4abce05ab497",
+      "name": "Personal Care",
+      "imageUrl": "/images/categories/personal-care.png",
+      "parentId": null,
+      "createdAt": "2026-11-24T12:12:30.875Z",
+      "updatedAt": "2026-11-24T12:12:30.875Z"
+    },
+    {
+      "id": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "name": "Skin",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    },
+    {
+      "id": "58089023-d319-457e-96e3-45a638e0bb42",
+      "name": "Top selling",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:29.000Z",
+      "updatedAt": "2026-08-07T11:48:29.000Z"
+    },
+    {
+      "id": "40a3a952-1728-4eae-9fbd-32c881a74f8f",
+      "name": "Tufan Offer",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": null,
+      "createdAt": "2026-08-07T11:48:21.000Z",
+      "updatedAt": "2026-08-07T11:48:21.000Z"
+    },
+    {
+      "id": "9428288b-5de6-4fd9-9b3e-05f6dae7f996",
+      "name": "Undergarments",
+      "imageUrl": "/images/categories/undergarments.png",
+      "parentId": null,
+      "createdAt": "2026-07-19T16:32:37.000Z",
+      "updatedAt": "2026-07-19T16:32:37.000Z"
+    }
+  ],
+  "subCategories": [
+    {
+      "id": "464d80c6-327a-4341-89d5-53b454b7b24a",
+      "name": "Cleansers B1G1",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "0749f3c0-cdb5-49a8-867a-58f99c3f6424",
+      "createdAt": "2026-07-27T15:08:06.000Z",
+      "updatedAt": "2026-07-27T15:08:07.000Z"
+    },
+    {
+      "id": "246f126c-09a5-45c3-99a5-7f13ffcb1ad8",
+      "name": "Serums Flat 30% Off",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "0749f3c0-cdb5-49a8-867a-58f99c3f6424",
+      "createdAt": "2026-07-27T15:08:05.000Z",
+      "updatedAt": "2026-07-27T15:08:05.000Z"
+    },
+    {
+      "id": "62e7d002-0e62-4bb0-8fda-d9ccace861c7",
+      "name": "Baby Lotion",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "c974cb24-79ff-46c6-895a-b8339a64b5e3",
+      "name": "Baby Oil",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "846d1334-97a8-49b5-9454-87eab1e3b180",
+      "name": "Baby Powder",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "381af133-8468-442e-a5ec-2dcd9a9f2662",
+      "name": "Baby Shampoo",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "0264fad2-3805-4921-bb69-a422af877f51",
+      "name": "Baby Sunscreen",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "e8538c08-e973-465a-98a8-51e2e3a2c2eb",
+      "name": "Baby Wash",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "023286ac-c2c2-4203-a516-2cf7d0aacf36",
+      "name": "Diaper Cream",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "fed4f916-10bd-4b35-8ce2-1841cec346f8",
+      "name": "Lactation Support",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "512e333e-7d9a-4e0f-9f64-39fe2e19b025",
+      "name": "Nipple Cream",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "d33ae51a-cb52-4dbe-93d5-225c6331683b",
+      "name": "Nursing Pads",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "9ad0bb17-a857-468b-9aad-640fd2457c7d",
+      "name": "Pregnancy Supplements",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "9c8ab953-2eb3-4010-9ea8-5e70d8cc7f65",
+      "name": "Stretch Mark Cream",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "7aafb261-4096-4939-8d43-f3de9f2c105a",
+      "name": "Wipes",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "107924d8-688a-48ce-9149-744313e173d4",
+      "createdAt": "2026-07-24T13:36:58.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "f1a4c20e-d10c-4b76-b064-7680a8112d15",
+      "name": "Combo Deals - Hair Combos",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "1b04b47c-606f-49a9-bccc-111bd337f002",
+      "createdAt": "2026-11-20T11:46:45.545Z",
+      "updatedAt": "2026-11-20T11:46:45.545Z"
+    },
+    {
+      "id": "d2120694-5515-484d-85d3-39385517309f",
+      "name": "Combo Deals - Makeup Combos",
+      "imageUrl": "/images/categories/makeup.png",
+      "parentId": "1b04b47c-606f-49a9-bccc-111bd337f002",
+      "createdAt": "2026-11-20T11:46:45.531Z",
+      "updatedAt": "2026-11-20T11:46:45.531Z"
+    },
+    {
+      "id": "e4beefcc-203d-4abf-8693-47e37bd5f84f",
+      "name": "Combo Deals - Skin Combos",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "1b04b47c-606f-49a9-bccc-111bd337f002",
+      "createdAt": "2026-11-20T11:46:45.516Z",
+      "updatedAt": "2026-11-20T11:46:45.516Z"
+    },
+    {
+      "id": "202cb779-ff14-4853-b991-5b8c5dd881f7",
+      "name": "Super Saver Combos",
+      "imageUrl": "/images/categories/combo.png",
+      "parentId": "1b04b47c-606f-49a9-bccc-111bd337f002",
+      "createdAt": "2026-11-20T11:46:45.558Z",
+      "updatedAt": "2026-11-20T11:46:45.558Z"
+    },
+    {
+      "id": "64487a9b-f6f3-4981-9037-1e29a5df0b25",
+      "name": "Acne Clearance Combo",
+      "imageUrl": "/images/categories/combo.png",
+      "parentId": "3ab12211-19e7-4ca7-b974-2d367e0e9a77",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "f0d1c278-96aa-40b9-97f4-59c17990031f",
+      "name": "Anti-Aging Regimen",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3ab12211-19e7-4ca7-b974-2d367e0e9a77",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "1001c544-7ef2-48c9-9504-0c136efd057b",
+      "name": "Bridal Glow Combo",
+      "imageUrl": "/images/categories/combo.png",
+      "parentId": "3ab12211-19e7-4ca7-b974-2d367e0e9a77",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "dcd9f364-b3aa-4130-a7fa-e34153e364f1",
+      "name": "Brightening Kit",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3ab12211-19e7-4ca7-b974-2d367e0e9a77",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "63313b7b-0592-4d8b-a316-b348ddafbb3c",
+      "name": "Everyday Makeup Kit",
+      "imageUrl": "/images/categories/makeup.png",
+      "parentId": "3ab12211-19e7-4ca7-b974-2d367e0e9a77",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "b9a17fc2-1dbb-42e2-8081-865dcb8ecee5",
+      "name": "Party Glam Kit",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3ab12211-19e7-4ca7-b974-2d367e0e9a77",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "265b4075-4831-4a7a-99ff-f6b3877153de",
+      "name": "Acne Patch",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:56.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "f9026a4c-8262-4d5a-bf57-a4f05cdde8b5",
+      "name": "Acne Treatment",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:57.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "80add1c6-dccb-4a11-99e3-4bfe1fe71bc0",
+      "name": "Anti Aging",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:58.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "781cce0c-5a1d-400d-895f-6f80bb155e27",
+      "name": "Body Butter",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:49.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "89b6cc45-2e9d-4a0a-92d9-24e8a540ab4c",
+      "name": "Body Lotion",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:48.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "ab19d13f-871b-44cd-88f8-1fd3bead37c4",
+      "name": "Brightening",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:54:00.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "9cdc0647-e9dd-41fc-bddb-4139eadc321a",
+      "name": "Cleansing Balm",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:43.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "f22ab3e4-c5c6-4bfe-b51e-33478b4b44b0",
+      "name": "Cleansing Oil",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T15:07:16.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "74807b5f-8dc0-4fac-9367-57af389cc1c6",
+      "name": "Day Cream",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:45.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "3a670d8a-ccb6-4f77-9f62-7c3cad3ac4f6",
+      "name": "Dry Skin",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:59.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "391771d7-b62f-4af5-969c-e69bcf1e1b09",
+      "name": "Face Gel",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:47.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "7c863cb4-9c74-4607-995f-f8c0900e0c07",
+      "name": "Face Scrub",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:42.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "35290b4f-8ba2-413e-a7df-e97aa060b509",
+      "name": "Face Serum",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:51.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "f4ccd1d0-9fa6-45bf-8cd8-e5062fe8164d",
+      "name": "Face Toner",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:54.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "54189466-2d4e-4a83-8f84-3ba15f60926b",
+      "name": "Face Wash",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T15:07:15.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "e5885cd5-9f77-4769-a515-e72c0b2c2c67",
+      "name": "Micellar Water",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T15:07:17.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "49c8cecb-86a0-4b38-9583-8f696aec6fb3",
+      "name": "Night Cream",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:46.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "b0ea21f1-f982-4c75-a7bd-8c23e26446c1",
+      "name": "Pore Care",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:54:01.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "bab0b107-7efc-4146-a819-681c86c4d202",
+      "name": "Sheet Mask",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:53.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "bb1ee935-07d8-421c-aeee-1c39fdd044cb",
+      "name": "Sunscreen",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "3f7f1d29-db8e-433b-9ffe-4b4efc9434bb",
+      "createdAt": "2026-07-27T14:53:55.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "6587c4d0-b89d-4879-8f27-a7616f5b77c3",
+      "name": "Fragrance Combos",
+      "imageUrl": "/images/categories/fragrance.png",
+      "parentId": "405ae105-9568-4d1f-9c5b-89c03f25b692",
+      "createdAt": "2026-11-20T11:46:45.491Z",
+      "updatedAt": "2026-11-20T11:46:45.491Z"
+    },
+    {
+      "id": "6bf8b97d-1249-4fe7-8951-9d4f0b68ee5e",
+      "name": "Hair Combos",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "405ae105-9568-4d1f-9c5b-89c03f25b692",
+      "createdAt": "2026-11-20T11:46:45.476Z",
+      "updatedAt": "2026-11-20T11:46:45.476Z"
+    },
+    {
+      "id": "cbe2e3b5-87ac-4974-b8eb-ff9333ff08a5",
+      "name": "Makeup Combos",
+      "imageUrl": "/images/categories/makeup.png",
+      "parentId": "405ae105-9568-4d1f-9c5b-89c03f25b692",
+      "createdAt": "2026-11-20T11:46:45.462Z",
+      "updatedAt": "2026-11-20T11:46:45.462Z"
+    },
+    {
+      "id": "63f49595-9f65-4a7d-a2a4-ca5adf41b618",
+      "name": "Skin Combos",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "405ae105-9568-4d1f-9c5b-89c03f25b692",
+      "createdAt": "2026-11-20T11:46:45.447Z",
+      "updatedAt": "2026-11-20T11:46:45.447Z"
+    },
+    {
+      "id": "6d938ef3-6b71-44ff-856a-fe6f86511ed7",
+      "name": "Dandruff Solution Combo",
+      "imageUrl": "/images/categories/combo.png",
+      "parentId": "41432376-46f4-48d8-b9ee-ca5cb245df74",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-07-27T15:07:58.000Z"
+    },
+    {
+      "id": "b12c6d78-0bc9-438b-9e18-3a0b7edae035",
+      "name": "Hair Fall Defense Trio",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "41432376-46f4-48d8-b9ee-ca5cb245df74",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-07-27T15:07:57.000Z"
+    },
+    {
+      "id": "9fcb353b-4a4c-4dd0-8d7c-862abae565f9",
+      "name": "Smooth & Shine Kit",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "41432376-46f4-48d8-b9ee-ca5cb245df74",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-07-24T13:54:03.000Z"
+    },
+    {
+      "id": "d2625442-f523-4b36-ac6b-b24d20e16c5e",
+      "name": "Attar",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "5d527f72-71f6-4855-a001-1f32b05d0f41",
+      "createdAt": "2026-07-27T15:07:38.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "b1322e7b-d8db-45e2-9386-90d3c3b4d379",
+      "name": "Body Mist",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "5d527f72-71f6-4855-a001-1f32b05d0f41",
+      "createdAt": "2026-07-27T15:07:39.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "e63164c8-6b51-4f8b-b71d-c6d14c45ab80",
+      "name": "Hair Mist",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "5d527f72-71f6-4855-a001-1f32b05d0f41",
+      "createdAt": "2026-07-27T15:07:42.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "bc809c43-1c57-4a3e-8897-7c5ee0690575",
+      "name": "Perfume Gift Set",
+      "imageUrl": "/images/categories/fragrance.png",
+      "parentId": "5d527f72-71f6-4855-a001-1f32b05d0f41",
+      "createdAt": "2026-07-27T15:07:40.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "45953caa-640e-4cd0-b8dc-4500d73adffe",
+      "name": "Roll-On Perfume",
+      "imageUrl": "/images/categories/fragrance.png",
+      "parentId": "5d527f72-71f6-4855-a001-1f32b05d0f41",
+      "createdAt": "2026-07-27T15:07:41.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "7cac7454-90ab-4465-8dcc-d8461ea45b01",
+      "name": "Solid Perfume",
+      "imageUrl": "/images/categories/fragrance.png",
+      "parentId": "5d527f72-71f6-4855-a001-1f32b05d0f41",
+      "createdAt": "2026-07-27T15:07:41.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "ea23087c-e563-46f9-a45a-aa742499492d",
+      "name": "Unisex Fragrance",
+      "imageUrl": "/images/categories/fragrance.png",
+      "parentId": "5d527f72-71f6-4855-a001-1f32b05d0f41",
+      "createdAt": "2026-07-27T15:07:38.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "f94e934b-9b6f-4fe5-b313-8c85cf9759de",
+      "name": "Womens Perfume",
+      "imageUrl": "/images/categories/fragrance.png",
+      "parentId": "5d527f72-71f6-4855-a001-1f32b05d0f41",
+      "createdAt": "2026-07-27T15:07:36.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "c5efe4b0-7d00-4d98-b6ad-0b0e2e27608f",
+      "name": "BB & CC cream",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:20.000Z",
+      "updatedAt": "2026-07-27T14:57:16.000Z"
+    },
+    {
+      "id": "05b661a9-bd76-422d-ae8e-823049dd0449",
+      "name": "Blush",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:06:56.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "dd0a4246-2097-404c-bf0e-943c7627504b",
+      "name": "Blush Brush",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:34.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "76faf11a-ef11-49e1-89c6-089537142ff1",
+      "name": "Brush Sets",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:36.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "3ecf9fdf-1118-4765-a3f5-f0213a801fc8",
+      "name": "Compact Powder",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:06:54.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "9dc77423-ebde-4cde-90eb-fdf750cac4e9",
+      "name": "Concealer",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:06:51.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "d3dfbaf9-da11-437d-a9a6-ac4dc6c218ac",
+      "name": "Contour",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:18.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "1e880b80-b677-4083-89db-401265e286fb",
+      "name": "Eye Brush",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:37.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "beb14daa-1d92-42de-ad69-b495ec65594a",
+      "name": "Eye Primer",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:07.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "5fa898cc-71b5-4128-b353-8e2e132e2fdf",
+      "name": "Eye Shadow",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:06.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "c2e6b012-df49-4140-a013-41257130ab48",
+      "name": "Eyebrow Gel",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:07.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "74fad511-34c9-4093-8663-6710a04de3af",
+      "name": "Eyelash Curler",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:39.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "42b68025-86da-4c23-a550-bc5728179a3f",
+      "name": "Eyeliner",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:03.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "8873c026-901a-4faa-b175-84a788bc2adb",
+      "name": "Face Brush",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:32.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "43c31a5c-6bb6-4496-872c-4f4ed46eb1a1",
+      "name": "Face Primer",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:06:50.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "95ed0087-f739-4a87-bd6c-27f7f3c6063c",
+      "name": "False Eyelashes",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:08.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "d4353361-1e67-42cb-9ba8-122defe0f4f9",
+      "name": "Foundation",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:06:53.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "260a4150-4637-45ae-a3ab-518113b88d58",
+      "name": "Highlighter",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:06:59.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "2fb3af09-7528-4343-a6d4-9b40a96a6d71",
+      "name": "Kajal",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:01.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "e330aef0-b9b2-4632-99d3-3988914c6ce5",
+      "name": "Lip Balm",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:22.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "d77fc3b9-d265-4f36-87c5-9406908aacdc",
+      "name": "Lip Crayon",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:10.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "cc61e45c-2bd9-432f-8f1c-39cb800b9575",
+      "name": "Lip Gloss",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:11.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "abbbe647-dc41-4b27-a9f5-248dd0bd0d0d",
+      "name": "Lip Liner",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:12.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "b7d75ea4-bddb-4c08-8703-7049408083ec",
+      "name": "Lip Plumper",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:21.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "6d59a922-0499-4679-bed4-20c125a336ba",
+      "name": "Lip Stain",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:23.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "4b09dde8-6fb1-40f2-ba18-a567b6a30f00",
+      "name": "Lipstick",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:09.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "19be7081-8d13-4c9c-9954-5291da2c82af",
+      "name": "Liquid Lipstick",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:10.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "93de6936-f486-4802-ba8b-82f7f177b85b",
+      "name": "Loose Powder",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:06:55.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "178875c1-2b03-4302-8a64-95b085d37c80",
+      "name": "Makeup Pouch",
+      "imageUrl": "/images/categories/makeup.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:41.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "1ee34db9-4e3f-4744-b20d-d3a03cd19305",
+      "name": "Makeup Remover",
+      "imageUrl": "/images/categories/makeup.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:00.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "5cb2be89-3411-415a-90ba-3faf690c03c7",
+      "name": "Mascara",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T15:07:04.000Z",
+      "updatedAt": "2026-08-07T11:49:07.000Z"
+    },
+    {
+      "id": "7438d317-b7fa-43ff-bba0-3f0d195260de",
+      "name": "Nail Art",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:26.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "50f93fd9-7ab1-4a83-b697-4a33e6757e4c",
+      "name": "Nail Care",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:29.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "bc9d48cc-b8d8-4076-a3b9-6186641ffa2c",
+      "name": "Nail Polish",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:25.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "6b748e19-7196-4ccd-8cfe-27b928acec37",
+      "name": "Nail Polish Remover",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:31.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "69d1bddb-0539-47be-8a8d-12bebbacc14d",
+      "name": "Nail Polish Sets",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "86e75fc2-6806-4e64-986e-ba1784d4a29c",
+      "createdAt": "2026-07-27T14:53:28.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "1a983569-1eee-4ba9-aea2-2c19cdd6f13c",
+      "name": "Clearance Bundles",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "9a7d0953-35ac-4525-bc9f-dad0d84e3ccf",
+      "createdAt": "2026-11-20T11:46:45.693Z",
+      "updatedAt": "2026-11-20T11:46:45.693Z"
+    },
+    {
+      "id": "e7621471-9dc7-4651-bb5e-154ea824a3c3",
+      "name": "Haircare Deals",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "9a7d0953-35ac-4525-bc9f-dad0d84e3ccf",
+      "createdAt": "2026-11-20T11:46:45.678Z",
+      "updatedAt": "2026-11-20T11:46:45.678Z"
+    },
+    {
+      "id": "2e18f76a-78e7-44c1-a438-0bcfa9bb8bad",
+      "name": "Makeup Deals",
+      "imageUrl": "/images/categories/makeup.png",
+      "parentId": "9a7d0953-35ac-4525-bc9f-dad0d84e3ccf",
+      "createdAt": "2026-11-20T11:46:45.583Z",
+      "updatedAt": "2026-11-20T11:46:45.583Z"
+    },
+    {
+      "id": "8bd2c939-fe24-453c-bd83-063da900eea0",
+      "name": "Skincare Deals",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "9a7d0953-35ac-4525-bc9f-dad0d84e3ccf",
+      "createdAt": "2026-11-20T11:46:45.596Z",
+      "updatedAt": "2026-11-20T11:46:45.596Z"
+    },
+    {
+      "id": "99837255-532f-4f55-a68b-ec9fddc2923e",
+      "name": "Argan Oil",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:10.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "495a7dfe-015d-48c2-aa0e-b4321016a2ce",
+      "name": "Castor Oil",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:11.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "c9e0c37d-5316-4130-a9ae-6e99ead6f836",
+      "name": "Clarifying Shampoo",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:03.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "a029970b-920f-4381-8d38-367730e04281",
+      "name": "Co-wash",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:04.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "07b18c22-71da-4d99-b38c-0621ec3a6eba",
+      "name": "Coconut Oil",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:09.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "b131c39b-f4bc-4fe3-9e00-4b6c535a64a4",
+      "name": "Conditioner",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:05.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "38698f3a-4c54-41f5-9bda-673e578a54b8",
+      "name": "Damaged Hair Recovery",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:16.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "68d30271-3009-4aae-8bd0-3c846e3a1dba",
+      "name": "Dandruff",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:14.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "c28a1b05-c179-4310-9132-ec7c7b5b37c8",
+      "name": "Dry & Frizzy Hair",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:15.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "f7ce4ed6-3e04-466e-b59b-7f03f4c97e0e",
+      "name": "Dry Shampoo",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:02.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "36e84bd4-700e-4532-8367-7b9076ccdf85",
+      "name": "Hair Cream",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:08.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "0e08e14a-8d97-41d7-8e26-9944922aed59",
+      "name": "Hair Fall",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:13.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "0abd74f4-5ace-453f-8cf5-60def0125fdc",
+      "name": "Hair Mask",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:06.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "00459c69-4686-4cbe-ae89-5c50e5c28dab",
+      "name": "Herbal Oil",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T15:07:24.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "6f7342d3-10fa-42d8-b882-6d3062d44174",
+      "name": "Leave-In Conditioner",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:06.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "80beb1b8-2ced-4310-996e-abe6e425b7d0",
+      "name": "Onion Hair Oil",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:12.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "8e79a839-18e9-4d46-bef5-3ac1dcd0327b",
+      "name": "Shampoo",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "a7866b70-14cf-4fa5-98a2-c23148383e8d",
+      "createdAt": "2026-07-27T14:54:02.000Z",
+      "updatedAt": "2026-08-07T11:49:08.000Z"
+    },
+    {
+      "id": "9a174c1d-4d40-4897-a7d3-413a792feab2",
+      "name": "Aftershave Balm",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:47.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "8149b21a-2ce8-4576-b140-d2bc8e5ec939",
+      "name": "Anti Dandruff Shampoo",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:50.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "320f1daf-5ea3-4b40-be71-b98e6cefb334",
+      "name": "Anti Hair Fall Shampoo",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:48.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "663950a2-c860-4adf-be86-2bf48ebddad5",
+      "name": "Beard Oil & Cream",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:47.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "bdd0c2ec-f511-426e-802a-388fc5ec792f",
+      "name": "Grooming",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:43.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "3c99cfea-bd90-4eff-9f4d-d67f64ea3eec",
+      "name": "Hair Styling Gel",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:52.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "69f7eec3-5ce3-47f2-a067-2936c1aec004",
+      "name": "Hair Styling Wax",
+      "imageUrl": "/images/categories/haircare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:50.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "09960bf0-0f87-4dd0-b08b-d4e523db6f2e",
+      "name": "Hygiene",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:43.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "4259c0ae-0bae-4ee3-a519-a5f7eee67279",
+      "name": "Mens Body Spray",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:54.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "66a21430-4a1a-4d2b-aefc-0acb48efb34e",
+      "name": "Mens Body Wash",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:56.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "db0d34f1-14dd-4b1b-a03b-7cfdc7d01776",
+      "name": "Mens Cologne",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:37.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "b676ff46-9240-404a-99c4-3e8c69650f45",
+      "name": "Mens Deodorants",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:53.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "c35454ee-2de7-440a-8855-61f70f2b5e8a",
+      "name": "Mens Face Wash",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:45.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "ca2bc43d-3498-40e3-845b-21ce0347611d",
+      "name": "Shaving Gel & Foam",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:46.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "3229db13-8ebe-4fd7-a7b9-a59367b65380",
+      "name": "Skincare",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "cca06d2e-759f-45e2-953f-26ef77fc4a12",
+      "createdAt": "2026-07-27T15:07:44.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "db7a6755-e0c4-4aba-9098-8c4c9b39e07c",
+      "name": "Face products deals",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "e2bfe5cb-dde7-4bdc-9ec8-78357e8eee8f",
+      "createdAt": "2026-07-27T15:08:03.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "da018ef8-1211-4e43-9bd6-41d2d386cbe2",
+      "name": "Lipsticks under 499",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "e2bfe5cb-dde7-4bdc-9ec8-78357e8eee8f",
+      "createdAt": "2026-07-27T15:08:01.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "a937329b-e805-43f0-82fd-8db3a256c9da",
+      "name": "Palettes at 40% Off",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "e2bfe5cb-dde7-4bdc-9ec8-78357e8eee8f",
+      "createdAt": "2026-07-27T15:08:02.000Z",
+      "updatedAt": "2026-08-07T11:49:09.000Z"
+    },
+    {
+      "id": "21b1df5c-2fa5-4829-9a68-4189c2cf35a6",
+      "name": "Exclusive Gift Sets",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "e5c0a65f-a1c1-4b47-8d51-ad43a77c7ba5",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-07-24T13:54:03.000Z"
+    },
+    {
+      "id": "4a3c48a0-1ef6-4cef-8024-3fa8c114b96b",
+      "name": "Limited Collection",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "e5c0a65f-a1c1-4b47-8d51-ad43a77c7ba5",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-07-24T13:54:03.000Z"
+    },
+    {
+      "id": "b08f0480-e43a-487b-83ca-d210e4add1a6",
+      "name": "Luxury Brands Discount",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "e5c0a65f-a1c1-4b47-8d51-ad43a77c7ba5",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-07-24T13:54:03.000Z"
+    },
+    {
+      "id": "ae315851-7112-4536-b8f7-b8c1f7dca1bd",
+      "name": "VIP Offers",
+      "imageUrl": "/images/categories/skincare.png",
+      "parentId": "e5c0a65f-a1c1-4b47-8d51-ad43a77c7ba5",
+      "createdAt": "2026-07-24T13:51:39.000Z",
+      "updatedAt": "2026-07-24T13:54:03.000Z"
+    }
+  ]
+}
