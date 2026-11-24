@@ -57,6 +57,10 @@ router.post("/chat/send", async (req: Request, res: Response) => {
     // Auto-detect customer name if sent in welcome message
     const resolvedName = customerName || extractCustomerNameFromText(message) || null;
 
+    // Check if this is the first message in this chat thread
+    const existingMessages = getLocalBackupMessages().filter((m: any) => m.chatId === chatId);
+    const isFirstCustomerMsg = existingMessages.length === 0 && msgSender === "Customer";
+
     const newMessage = {
       id: docRef.id,
       chatId,
@@ -90,6 +94,27 @@ router.post("/chat/send", async (req: Request, res: Response) => {
           customerPhone: customerPhone || null,
           updatedAt: newMessage.createdAt,
         });
+
+        // Instant AI welcome bot response on customer's first contact
+        if (isFirstCustomerMsg) {
+          setTimeout(async () => {
+            const botRef = db.collection("chatMessages").doc();
+            const botMsg = {
+              id: botRef.id,
+              chatId,
+              sender: "GlowGoodly Beauty Assistant",
+              message: "🌸 Hello! Welcome to GlowGoodly. A dedicated beauty consultant has been notified and will assist you shortly! How can we help you today?",
+              customerName: resolvedName,
+              customerPhone: customerPhone || null,
+              createdAt: new Date().toISOString(),
+            };
+            try { await botRef.set(botMsg); } catch (e) {}
+            saveLocalBackupMessage(botMsg);
+            io.emit("chat:new_message", botMsg);
+            io.emit("admin_reply", botMsg);
+            io.emit("new_chat_message", botMsg);
+          }, 600);
+        }
       }
     } catch (sErr) {}
 
@@ -216,22 +241,27 @@ router.get("/chat/admin/threads", authenticateJWT as any, requireRole(["SUPER_AD
 });
 
 // Admin reply to thread
-router.post("/chat/admin/reply", authenticateJWT as any, requireRole(["SUPER_ADMIN", "ADMIN", "SuperAdmin", "Admin", "Manager", "Staff", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { chatId, message } = req.body;
-    if (!chatId || !message) {
-       res.status(400).json({ error: "chatId and message are required" });
-       return;
-    }
+router.post(
+  ["/chat/admin/reply", "/api/chat/admin/reply", "/chat/reply"],
+  authenticateJWT as any,
+  requireRole(["SUPER_ADMIN", "ADMIN", "SuperAdmin", "Admin", "Manager", "Staff", "Salesman"]) as any,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { chatId, message, sender } = req.body;
+      if (!chatId || !message) {
+         res.status(400).json({ error: "chatId and message are required" });
+         return;
+      }
 
-    const docRef = db.collection("chatMessages").doc();
-    const reply = {
-      id: docRef.id,
-      chatId,
-      sender: "Admin",
-      message,
-      createdAt: new Date().toISOString(),
-    };
+      const docRef = db.collection("chatMessages").doc();
+      const replySender = sender || "Admin";
+      const reply = {
+        id: docRef.id,
+        chatId,
+        sender: replySender,
+        message,
+        createdAt: new Date().toISOString(),
+      };
 
     try {
       await docRef.set(reply);
@@ -257,5 +287,51 @@ router.post("/chat/admin/reply", authenticateJWT as any, requireRole(["SUPER_ADM
     res.status(500).json({ error: error.message });
   }
 });
+
+// Admin assign staff representative to conversation
+router.post(
+  ["/chat/admin/assign", "/api/chat/admin/assign"],
+  authenticateJWT as any,
+  requireRole(["SUPER_ADMIN", "ADMIN", "SuperAdmin", "Admin", "Manager", "Staff", "Salesman"]) as any,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { chatId, staffName } = req.body;
+      if (!chatId || !staffName) {
+        res.status(400).json({ error: "chatId and staffName are required" });
+        return;
+      }
+
+      const docRef = db.collection("chatMessages").doc();
+      const notification = {
+        id: docRef.id,
+        chatId,
+        sender: "System",
+        message: `💁‍♀️ Representative ${staffName} has joined the conversation to assist you!`,
+        createdAt: new Date().toISOString(),
+      };
+
+      try {
+        await docRef.set(notification);
+      } catch (dbErr) {
+        console.warn("Firestore assign save warning:", dbErr);
+      }
+
+      saveLocalBackupMessage(notification);
+
+      try {
+        const io = req.app.get("io");
+        if (io) {
+          io.emit("chat:new_message", notification);
+          io.emit("admin_reply", notification);
+          io.emit("new_chat_message", notification);
+        }
+      } catch (sErr) {}
+
+      res.status(201).json(notification);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  }
+);
 
 export default router;

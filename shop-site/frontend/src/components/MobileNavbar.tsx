@@ -15,7 +15,7 @@ export default function MobileNavbar() {
     if (chatBtn) {
       chatBtn.click();
     } else {
-      window.location.href = '/contact';
+      window.location.href = '/chat';
     }
   };
 

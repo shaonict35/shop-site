@@ -261,7 +261,7 @@ export default function ChatWidget() {
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   };
 
-  if (pathname?.startsWith("/admin") || pathname?.startsWith("/valobasa")) return null;
+  if (pathname?.startsWith("/admin") || pathname?.startsWith("/valobasa") || pathname?.startsWith("/chat")) return null;
 
   return (
     <div style={{ position: "fixed", bottom: "20px", right: "20px", zIndex: 9999, fontFamily: "'Inter', 'Segoe UI', sans-serif" }}>

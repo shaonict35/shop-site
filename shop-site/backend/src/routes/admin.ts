@@ -1,5 +1,5 @@
 import { emitStorefrontUpdate } from "../utils/socketSync";
-import { Router, Response } from "express";
+import { Router, Request, Response } from "express";
 import db, { invalidatePrismaCache } from "../firebase";
 import prisma from "../prisma";
 import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middleware/auth";
@@ -962,6 +962,41 @@ router.delete("/contact-messages/:id", authenticateJWT as any, requireRole(["Sup
     const docRef = db.collection("contact_messages").doc(id as string);
     await docRef.delete();
     res.json({ message: "Deleted successfully" });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/admin/contact-messages/:id/reply (Admin - Reply to contact message)
+router.post(["/contact-messages/:id/reply", "/api/admin/contact-messages/:id/reply"], async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { replyText, senderName } = req.body;
+    if (!replyText) {
+      res.status(400).json({ error: "replyText is required" });
+      return;
+    }
+    const docRef = db.collection("contact_messages").doc(id as string);
+    const docSnap = await docRef.get();
+    if (!docSnap.exists) {
+      res.status(404).json({ error: "Message not found" });
+      return;
+    }
+    const existingData = docSnap.data() || {};
+    const replies = Array.isArray(existingData.replies) ? existingData.replies : [];
+    const newReply = {
+      id: "reply_" + Date.now(),
+      sender: senderName || "Admin (GlowGoodly Support)",
+      message: replyText,
+      createdAt: new Date().toISOString()
+    };
+    replies.push(newReply);
+    await docRef.update({
+      replies,
+      status: "Replied",
+      updatedAt: new Date().toISOString()
+    });
+    res.json({ message: "Reply sent successfully", reply: newReply });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }

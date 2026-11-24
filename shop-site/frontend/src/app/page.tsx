@@ -263,7 +263,11 @@ export default function Home() {
       return false;
     });
 
-    if (deletedBannerIds.length > 0) {
+    if (found && (found.isActive === false || String(found.isActive) === "false")) {
+      return { img: "", mobileImg: "", tabletImg: "", title: "", link: fallbackLink };
+    }
+
+    if (deletedBannerIds.length > 0 && !cleanTerm.includes("widebanner")) {
       if (
         deletedBannerIds.includes(term) ||
         deletedBannerIds.includes(rawTerm) ||
@@ -417,10 +421,8 @@ export default function Home() {
       if (typeof window === "undefined") return;
       try {
         const deletedRaw = localStorage.getItem("gg_deleted_banner_ids");
-        const deletedIds: string[] = deletedRaw ? JSON.parse(deletedRaw) : [];
-        const cardLinksRaw = localStorage.getItem("gg_card_links");
-        const cardLinks: Record<string, string> = cardLinksRaw ? JSON.parse(cardLinksRaw) : {};
-
+        let deletedIds: string[] = deletedRaw ? JSON.parse(deletedRaw) : [];
+        deletedIds = deletedIds.filter(id => id !== "homepage-wide-banner" && id !== "Homepage Wide Banner" && id !== "widebanner1");
         setDeletedBannerIds(deletedIds);
         setCardLinks(cardLinks);
 
@@ -1925,9 +1927,7 @@ export default function Home() {
             { name: "Hair Care", slug: "haircare" },
             { name: "Personal Care", slug: "personal-care" },
             { name: "Mom & Baby", slug: "mom-baby" },
-            { name: "Fragrance", slug: "fragrance" },
-            { name: "Undergarments", slug: "undergarments" },
-            { name: "Combo", slug: "combo" }
+            { name: "Fragrance", slug: "fragrance" }
           ];
 
           return (

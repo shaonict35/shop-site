@@ -26,7 +26,7 @@ export default function CheckoutPage() {
   } = useApp();
 
   const [email, setEmail] = useState(user?.email || "");
-  const [paymentMethod, setPaymentMethod] = useState<"COD" | "BANGLA_QR">("COD");
+  const [paymentMethod, setPaymentMethod] = useState<"COD" | "BANGLA_QR" | "BKASH_GATEWAY">("COD");
   const [banglaQrSender, setBanglaQrSender] = useState("");
   const [banglaQrTrxId, setBanglaQrTrxId] = useState("");
   const [idempotencyKey] = useState(() => "order-idem-" + Date.now() + "-" + Math.random().toString(36).substring(2, 9));
@@ -195,7 +195,7 @@ export default function CheckoutPage() {
         customerPhone: (checkoutPhone || "").trim().replace(/[\s-]/g, ""),
         address: checkoutAddress,
         zone,
-        paymentMethod: paymentMethod === "BANGLA_QR" ? "Bangla QR Payment" : "Cash on Delivery (COD)",
+        paymentMethod: paymentMethod === "BKASH_GATEWAY" ? "bKash Online Gateway" : (paymentMethod === "BANGLA_QR" ? "Bangla QR Payment" : "Cash on Delivery (COD)"),
         paymentPhone: paymentMethod === "BANGLA_QR" ? (banglaQrSender.trim().replace(/[\s-]/g, "") || checkoutPhone.replace(/[\s-]/g, "")) : checkoutPhone.replace(/[\s-]/g, ""),
         senderPhone: paymentMethod === "BANGLA_QR" ? (banglaQrSender.trim().replace(/[\s-]/g, "") || null) : null,
         trxId: paymentMethod === "BANGLA_QR" ? banglaQrTrxId.trim().toUpperCase() : null,
@@ -237,7 +237,11 @@ export default function CheckoutPage() {
 
       // Only clear cart after successful order creation
       clearCart();
-      router.push(`/thank-you?orderNumber=${createdOrderNumber}&total=${total}&paymentMethod=${paymentMethod}`);
+      if (paymentMethod === "BKASH_GATEWAY") {
+        router.push(`/bkash-portal?orderId=${createdOrderNumber}&amount=${total}&phone=${encodeURIComponent(checkoutPhone)}`);
+      } else {
+        router.push(`/thank-you?orderNumber=${createdOrderNumber}&total=${total}&paymentMethod=${paymentMethod}`);
+      }
     } catch (err: any) {
       setErrorMsg("Network error. Please try placing your order again.");
     } finally {
@@ -391,7 +395,44 @@ export default function CheckoutPage() {
                     </span>
                   </div>
 
-                  {/* Option 2: Bangla QR Payment */}
+                  {/* Option 2: Pay with bKash (Online Gateway) */}
+                  <div
+                    onClick={() => setPaymentMethod("BKASH_GATEWAY")}
+                    style={{
+                      padding: "16px",
+                      borderRadius: "12px",
+                      border: paymentMethod === "BKASH_GATEWAY" ? "2.5px solid #e2136e" : "1.5px solid #cbd5e1",
+                      backgroundColor: paymentMethod === "BKASH_GATEWAY" ? "#fdf2f8" : "#ffffff",
+                      cursor: "pointer",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "6px",
+                      transition: "all 0.2s ease"
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                      <span style={{ fontSize: "15px", fontWeight: "900", color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
+                        <input
+                          type="radio"
+                          name="paymentOption"
+                          checked={paymentMethod === "BKASH_GATEWAY"}
+                          onChange={() => setPaymentMethod("BKASH_GATEWAY")}
+                          style={{ accentColor: "#e2136e", cursor: "pointer", width: "16px", height: "16px" }}
+                        />
+                        <span style={{ color: "#e2136e", fontWeight: "900" }}>🌸 Pay with bKash</span> (অনলাইন বিকাশ গেটওয়ে)
+                      </span>
+                      {paymentMethod === "BKASH_GATEWAY" ? (
+                        <span style={{ fontSize: "11px", backgroundColor: "#e2136e", color: "#ffffff", padding: "2px 8px", borderRadius: "10px", fontWeight: "800" }}>SELECTED</span>
+                      ) : (
+                        <span style={{ fontSize: "11px", backgroundColor: "#fbcfe8", color: "#9d174d", padding: "2px 8px", borderRadius: "10px", fontWeight: "800" }}>INSTANT VERIFICATION</span>
+                      )}
+                    </div>
+                    <span style={{ fontSize: "12.5px", color: "#475569", fontWeight: "600", paddingLeft: "24px" }}>
+                      বিকাশ নম্বর, ওটিপি এবং পিন দিয়ে সঙ্গে সঙ্গে নিরাপদ পেমেন্ট সম্পন্ন করুন (Instant Online Payment)
+                    </span>
+                  </div>
+
+                  {/* Option 3: Bangla QR Payment */}
                   <div
                     onClick={() => setPaymentMethod("BANGLA_QR")}
                     style={{
@@ -443,9 +484,9 @@ export default function CheckoutPage() {
                         {/* Bangla QR Standee Image & Amount Display */}
                         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "10px", backgroundColor: "#f8fafc", padding: "16px", borderRadius: "10px", border: "1px dashed #0284c7" }}>
                           <img
-                            src="/images/payments/bangla-qr-merchant.png"
-                            alt="Merchant Bangla QR Code"
-                            style={{ width: "240px", maxWidth: "100%", height: "auto", borderRadius: "8px", boxShadow: "0 4px 12px rgba(0,0,0,0.08)" }}
+                            src="/images/payments/bangla-qr-merchant.png?v=bkash_official"
+                            alt="Official bKash Bangla QR Standee - GlowGoodly"
+                            style={{ width: "260px", maxWidth: "100%", height: "auto", borderRadius: "8px", boxShadow: "0 4px 12px rgba(0,0,0,0.08)", display: "block" }}
                           />
                           <div style={{ marginTop: "4px" }}>
                             <span style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase" }}>EXACT PAYABLE AMOUNT</span>
@@ -534,7 +575,7 @@ export default function CheckoutPage() {
                   style={{
                     width: "100%",
                     marginTop: "20px",
-                    backgroundColor: paymentMethod === "BANGLA_QR" ? "#0284c7" : "#e63b7a",
+                    backgroundColor: paymentMethod === "BKASH_GATEWAY" ? "#e2136e" : (paymentMethod === "BANGLA_QR" ? "#0284c7" : "#e63b7a"),
                     color: "#ffffff",
                     border: "none",
                     padding: "16px",
@@ -546,7 +587,7 @@ export default function CheckoutPage() {
                     alignItems: "center",
                     justifyContent: "center",
                     gap: "8px",
-                    boxShadow: paymentMethod === "BANGLA_QR" ? "0 4px 14px rgba(2,132,199,0.35)" : "0 4px 14px rgba(230,59,122,0.35)",
+                    boxShadow: paymentMethod === "BKASH_GATEWAY" ? "0 4px 14px rgba(226,19,110,0.35)" : (paymentMethod === "BANGLA_QR" ? "0 4px 14px rgba(2,132,199,0.35)" : "0 4px 14px rgba(230,59,122,0.35)"),
                     transition: "all 0.2s ease"
                   }}
                 >
@@ -558,6 +599,11 @@ export default function CheckoutPage() {
                       </svg>
                       অর্ডার প্রসেস হচ্ছে... (Placing order...)
                     </span>
+                  ) : paymentMethod === "BKASH_GATEWAY" ? (
+                    <>
+                      <span>PROCEED TO BKASH PAYMENT (৳{total})</span>
+                      <ArrowRight size={20} />
+                    </>
                   ) : paymentMethod === "BANGLA_QR" ? (
                     <>
                       <span>CONFIRM BANGLA QR PAYMENT (BDT {total})</span>
