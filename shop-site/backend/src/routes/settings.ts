@@ -4,7 +4,6 @@ import { Router, Response } from "express";
 import prisma from "../prisma";
 import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middleware/auth";
 import { invalidatePrismaCache } from "../firebase";
-import { testSmtpConnection } from "../mailer";
 
 const router = Router();
 
@@ -146,7 +145,7 @@ router.get("/seasonal-offer", async (req, res) => {
 });
 
 // POST /api/settings/seasonal-offer (Admin save)
-router.post("/seasonal-offer", async (req, res) => {
+router.post("/seasonal-offer", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req, res) => {
   try {
     const payload = req.body;
     if (!payload || typeof payload !== "object") {
@@ -189,7 +188,7 @@ router.get("/pages-config", async (req, res) => {
 });
 
 // POST /api/settings/pages-config (Admin save for all 5 page/section controls)
-router.post("/pages-config", async (req, res) => {
+router.post("/pages-config", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req, res) => {
   try {
     const payload = req.body;
     if (!payload || typeof payload !== "object") {
@@ -559,7 +558,7 @@ router.get("/available-offers", async (req, res) => {
 });
 
 // POST /api/settings/available-offers
-router.post("/available-offers", async (req, res) => {
+router.post("/available-offers", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req, res) => {
   try {
     const offers = req.body;
     await prisma.setting.upsert({
@@ -573,39 +572,6 @@ router.post("/available-offers", async (req, res) => {
     res.json({ success: true, offers });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
-  }
-});
-
-// POST /api/settings/test-smtp
-router.post("/test-smtp", async (req, res) => {
-  try {
-    const { targetEmail, recipientEmail, host, port, user, pass, fromAddress } = req.body;
-    const testRecipient = (targetEmail || recipientEmail || user || "support@glowgoodly.com").trim();
-
-    if (!testRecipient || !testRecipient.includes("@")) {
-      return res.status(400).json({ success: false, error: "Please provide a valid recipient email address." });
-    }
-
-    const customConfig = (host && user) ? {
-      host: String(host).trim(),
-      port: Number(port) || 465,
-      user: String(user).trim(),
-      pass: pass !== undefined ? String(pass) : "",
-      fromAddress: fromAddress ? String(fromAddress).trim() : undefined
-    } : undefined;
-
-    await testSmtpConnection(testRecipient, customConfig);
-
-    return res.json({
-      success: true,
-      message: `Test email successfully dispatched to ${testRecipient}! SMTP handshake verified.`
-    });
-  } catch (err: any) {
-    console.error("[SMTP Test Route Error]:", err);
-    return res.status(400).json({
-      success: false,
-      error: err.message || "Failed to establish SMTP connection. Please verify your mail host, port, and password."
-    });
   }
 });
 

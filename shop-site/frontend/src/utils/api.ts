@@ -68,9 +68,9 @@ export function safeImageUrl(url?: string | null, fallback: string = DEFAULT_PRO
     return defaultFallback;
   }
 
-  // 1. Strip accidental backend host (:5000 or api.glowgoodly.com) from all non-upload frontend static paths
-  clean = clean.replace(/^https?:\/\/(localhost:5000|127\.0\.0\.1:5000|api\.glowgoodly\.com)(?!\/uploads\/)/i, "");
-  clean = clean.replace(/^https?:\/\/[^\/]+(?=\/(images|banners|public|icons|logo|favicon|placeholder|hero-slide)\/)/i, "");
+  // 1. Strip accidental backend host (:5000 or api.glowgoodly.com) from frontend static paths (/images, /banners, /icons, /logo, /public)
+  clean = clean.replace(/^https?:\/\/[^\/]+(?=\/(images|banners|public|icons|logo|favicon|placeholder)\/)/i, "");
+  clean = clean.replace(/^https?:\/\/(localhost:5000|127\.0\.0\.1:5000|api\.glowgoodly\.com)(?=\/(images|banners|public|icons|logo|favicon|placeholder))/i, "");
 
   // 2. Normalize leading slashes
   clean = clean.replace(/^\/+uploads\//, "/uploads/");
@@ -156,7 +156,6 @@ function sanitizeForStorage(data: any) {
           id: v.id,
           price: v.price,
           discountPrice: v.discountPrice,
-          costPrice: v.costPrice,
           stock: v.stock ?? v.inventoryQuantity ?? 50,
           imageUrl: safeImageUrl(v.imageUrl, cleanImgUrl)
         })) : [],
@@ -335,8 +334,31 @@ export function clearAllCache() {
   }
 }
 
+export async function purgeLiteSpeedCache(): Promise<{ success: boolean; message: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/admin/litespeed-purge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    const json = await res.json().catch(() => ({}));
+    return {
+      success: res.ok,
+      message: json.message || (res.ok ? "LiteSpeed Cache successfully purged (*)" : "Failed to purge LiteSpeed Cache")
+    };
+  } catch (e: any) {
+    try {
+      const fallback = await fetch(`${API_BASE}/litespeed/purge`);
+      return { success: fallback.ok, message: "LiteSpeed cache purge signal sent" };
+    } catch (err: any) {
+      return { success: false, message: e?.message || "Failed to contact LiteSpeed purge endpoint" };
+    }
+  }
+}
+
 export function triggerGlobalDataSync() {
   clearAllCache();
+  // Auto LiteSpeed Cache Clean: automatically purge LiteSpeed reverse proxy cache on every update
+  purgeLiteSpeedCache().catch(() => {});
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("glowgoodly_data_updated"));
     try {
@@ -548,14 +570,54 @@ export async function compressBannerImage(
 
 // Master Homepage Banners & Card Slots (35 Total Distinct Slots across Homepage)
 export const MASTER_HOMEPAGE_BANNERS = [
+  // 🎬 Hero Banner Slider (Default Slides)
+  {
+    id: "hero-slide-1",
+    title: "Hero Slide 1 - Nirvana Makeup Offers",
+    page: "Hero Slides",
+    imageUrl: "/images/sliders/slider-1.png",
+    mobileImageUrl: "/images/sliders/slider-1.png",
+    tabletImageUrl: "/images/sliders/slider-1.png",
+    linkUrl: "/shop?brand=nirvana",
+    isActive: true,
+    sortOrder: 1,
+    section: "🎬 Hero Slides",
+    desktopSize: "1920 x 600 px (3.2:1)"
+  },
+  {
+    id: "hero-slide-2",
+    title: "Hero Slide 2 - July Jaw Droppers",
+    page: "Hero Slides",
+    imageUrl: "/images/sliders/slider-2.png",
+    mobileImageUrl: "/images/sliders/slider-2.png",
+    tabletImageUrl: "/images/sliders/slider-2.png",
+    linkUrl: "/shop?deal=jaw-droppers",
+    isActive: true,
+    sortOrder: 2,
+    section: "🎬 Hero Slides",
+    desktopSize: "1920 x 600 px (3.2:1)"
+  },
+  {
+    id: "hero-slide-3",
+    title: "Hero Slide 3 - Treasure of Glow",
+    page: "Hero Slides",
+    imageUrl: "/images/sliders/slider-3.png",
+    mobileImageUrl: "/images/sliders/slider-3.png",
+    tabletImageUrl: "/images/sliders/slider-3.png",
+    linkUrl: "/shop?deal=treasure-of-glow",
+    isActive: true,
+    sortOrder: 3,
+    section: "🎬 Hero Slides",
+    desktopSize: "1920 x 600 px (3.2:1)"
+  },
   // 📢 Homepage Wide Panoramic Banner
   {
     id: "homepage-wide-banner",
     title: "Homepage Wide Banner - Beauty Must Haves",
     page: "Homepage Wide Banner",
-    imageUrl: "/banners/lux-royale-promo.jpg",
-    mobileImageUrl: "/banners/lux-royale-promo.jpg",
-    tabletImageUrl: "/banners/lux-royale-promo.jpg",
+    imageUrl: "/hero-slide-1.png",
+    mobileImageUrl: "/hero-slide-1.png",
+    tabletImageUrl: "/hero-slide-1.png",
     linkUrl: "/shop",
     isActive: true,
     sortOrder: 4,
@@ -737,10 +799,25 @@ export const MASTER_HOMEPAGE_BANNERS = [
   },
   // 🛍️ Category Cards (8 Cards)
   {
+    id: "cat-card-cosmetics",
+    title: "Category Card: Cosmetics",
+    page: "Category: Cosmetics",
+    imageUrl: "/banners/1795248298104-1.png",
+    mobileImageUrl: "/banners/1795248298104-1.png",
+    tabletImageUrl: "/banners/1795248298104-1.png",
+    linkUrl: "/shop?category=cosmetics",
+    isActive: true,
+    sortOrder: 17,
+    section: "🛍️ Category Cards",
+    desktopSize: "400 x 400 px (1:1 Square)"
+  },
+  {
     id: "cat-card-makeup",
     title: "Category Card: Makeup",
     page: "Category: Makeup",
-    imageUrl: "",
+    imageUrl: "/banners/1795246745435-8.png",
+    mobileImageUrl: "/banners/1795246745435-8.png",
+    tabletImageUrl: "/banners/1795246745435-8.png",
     linkUrl: "/shop?category=makeup",
     isActive: true,
     sortOrder: 18,
@@ -751,7 +828,9 @@ export const MASTER_HOMEPAGE_BANNERS = [
     id: "cat-card-skin",
     title: "Category Card: Skin Care",
     page: "Category: Skin",
-    imageUrl: "",
+    imageUrl: "/banners/1795248428897-3.png",
+    mobileImageUrl: "/banners/1795248428897-3.png",
+    tabletImageUrl: "/banners/1795248428897-3.png",
     linkUrl: "/shop?category=skincare",
     isActive: true,
     sortOrder: 19,
@@ -762,7 +841,9 @@ export const MASTER_HOMEPAGE_BANNERS = [
     id: "cat-card-hair",
     title: "Category Card: Hair Care",
     page: "Category: Hair",
-    imageUrl: "",
+    imageUrl: "/banners/1795248333712-4.png",
+    mobileImageUrl: "/banners/1795248333712-4.png",
+    tabletImageUrl: "/banners/1795248333712-4.png",
     linkUrl: "/shop?category=haircare",
     isActive: true,
     sortOrder: 20,
@@ -773,7 +854,9 @@ export const MASTER_HOMEPAGE_BANNERS = [
     id: "cat-card-personal-care",
     title: "Category Card: Personal Care",
     page: "Category: Personal Care",
-    imageUrl: "",
+    imageUrl: "/banners/1795248447541-2.png",
+    mobileImageUrl: "/banners/1795248447541-2.png",
+    tabletImageUrl: "/banners/1795248447541-2.png",
     linkUrl: "/shop?category=personal-care",
     isActive: true,
     sortOrder: 21,
@@ -784,7 +867,9 @@ export const MASTER_HOMEPAGE_BANNERS = [
     id: "cat-card-mom-baby",
     title: "Category Card: Mom & Baby",
     page: "Category: Mom & Baby",
-    imageUrl: "",
+    imageUrl: "/banners/1795248375067-5.png",
+    mobileImageUrl: "/banners/1795248375067-5.png",
+    tabletImageUrl: "/banners/1795248375067-5.png",
     linkUrl: "/shop?category=mom-baby",
     isActive: true,
     sortOrder: 22,
@@ -795,7 +880,9 @@ export const MASTER_HOMEPAGE_BANNERS = [
     id: "cat-card-fragrance",
     title: "Category Card: Fragrance",
     page: "Category: Fragrance",
-    imageUrl: "",
+    imageUrl: "/banners/1795248468415-6.png",
+    mobileImageUrl: "/banners/1795248468415-6.png",
+    tabletImageUrl: "/banners/1795248468415-6.png",
     linkUrl: "/shop?category=fragrance",
     isActive: true,
     sortOrder: 23,
@@ -806,7 +893,9 @@ export const MASTER_HOMEPAGE_BANNERS = [
     id: "cat-card-undergarments",
     title: "Category Card: Undergarments",
     page: "Category: Undergarments",
-    imageUrl: "",
+    imageUrl: "/banners/1795248459173-7.png",
+    mobileImageUrl: "/banners/1795248459173-7.png",
+    tabletImageUrl: "/banners/1795248459173-7.png",
     linkUrl: "/shop?category=undergarments",
     isActive: true,
     sortOrder: 24,
@@ -817,7 +906,9 @@ export const MASTER_HOMEPAGE_BANNERS = [
     id: "cat-card-combo",
     title: "Category Card: Combo",
     page: "Category: Combo",
-    imageUrl: "",
+    imageUrl: "/banners/offer-combo.jpg",
+    mobileImageUrl: "/banners/offer-combo.jpg",
+    tabletImageUrl: "/banners/offer-combo.jpg",
     linkUrl: "/shop?category=combo",
     isActive: true,
     sortOrder: 25,

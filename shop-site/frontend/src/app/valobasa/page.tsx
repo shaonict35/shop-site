@@ -1,35 +1,41 @@
 "use client";
+const generateSlug = (str: string) => (str || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)+/g, "");
 
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import Link from "next/link";
 import { useApp } from "../../context/AppContext";
-import { clearAllCache, triggerGlobalDataSync, API_BASE, fetchWithCache } from "../../utils/api";
+import { clearAllCache, triggerGlobalDataSync, API_BASE, API_ROOT, fetchWithCache, safeImageUrl, idbGet, idbSet, compressBannerImage, purgeLiteSpeedCache } from "../../utils/api";
+import { io } from "socket.io-client";
 
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import SocketIoPromoBroadcaster from "../../components/SocketIoPromoBroadcaster";
 import CloudflareTurnstile from "../../components/CloudflareTurnstile";
 import AdminPushNotifications from "../../components/AdminPushNotifications";
-import { Home, ShoppingCart, Users, Package, Star, Image as ImageIcon, Settings, Bell, Search, Grid, Activity, Layout, Layers, Box, Calendar, User, FileText, CheckSquare, MessageSquare, Menu, LogOut, ExternalLink, ChevronDown, Mail, Camera, DollarSign, TrendingUp, QrCode, Send, Plus, Edit, Trash2, ArrowLeft, Printer, Download, Smartphone, Tablet, Monitor, RefreshCw, Award, Radio, Eye, EyeOff, Tag, Sparkles, Briefcase } from 'lucide-react';
+import { Home, ShoppingCart, Users, Package, Star, Image as ImageIcon, Settings, Bell, Search, Grid, Activity, Layout, Layers, Box, Calendar, User, FileText, CheckSquare, MessageSquare, Menu, LogOut, ExternalLink, ChevronDown, Mail, Camera, DollarSign, TrendingUp, QrCode, Send, Plus, Edit, Trash2, ArrowLeft, Printer, Download, Smartphone, Tablet, Monitor, RefreshCw, Award, Radio, Eye, EyeOff, Tag, Sparkles, Briefcase, Gift } from 'lucide-react';
+
+const getAuthHeader = (explicitToken?: string | null): Record<string, string> => {
+  let activeToken = explicitToken;
+  if (!activeToken && typeof window !== "undefined") {
+    activeToken =
+      localStorage.getItem("gg_token") ||
+      localStorage.getItem("glowgoodly_token") ||
+      localStorage.getItem("glowgoodly_auth_token") ||
+      localStorage.getItem("token") ||
+      "";
+  }
+  if (activeToken === "null" || activeToken === "undefined") {
+    activeToken = "";
+  }
+  const cleanToken = activeToken ? String(activeToken).replace(/^Bearer\s+/i, "").trim() : "";
+  return cleanToken ? { Authorization: `Bearer ${cleanToken}` } : {};
+};
 
 export default function ValobasaAdminPanel() {
   const { user, token, login, logout } = useApp();
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [mounted, setMounted] = useState<boolean>(false);
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
 
-  const getAuthHeader = (): Record<string, string> => {
-    let activeToken = token;
-    if (!activeToken && typeof window !== "undefined") {
-      activeToken = 
-        localStorage.getItem("gg_token") || 
-        localStorage.getItem("glowgoodly_token") || 
-        localStorage.getItem("glowgoodly_auth_token") || 
-        localStorage.getItem("token") || 
-        "";
-    }
-    if (activeToken === "null" || activeToken === "undefined") {
-      activeToken = "";
-    }
-    return activeToken ? { Authorization: `Bearer ${activeToken}` } : {};
-  };
+  // module-level getAuthHeader is used
 
   // Active Tab & Navigation History
   const [activeTab, setActiveTab] = useState<string>("dashboard");
@@ -39,9 +45,8 @@ export default function ValobasaAdminPanel() {
     let target = tab;
     if (target === "orders") target = "recent-orders";
     if (target === "categories" || target === "category") target = "category-list";
-    if (target === "subcategories" || target === "subcategory") target = "sub-category-list";
     if (target === "hero-banner" || target === "hero-banners" || target === "hero") target = "hero-banners";
-    if (target === "home-slides" || target === "slides" || target === "home-banners" || target === "home-banners-list") target = "home-banner-list";
+    if (target === "home-slides" || target === "slides") target = "home-banner-list";
     if (target === "available-offers" || target === "available-offers-codes" || target === "offers-codes") target = "offers-coupons";
     if (target === "socket-live-promo" || target === "socket.io-live-promo" || target === "socket-io-live-promo") target = "socket-promo";
     if (target === "menu-management" || target === "menu") target = "menu-builder";
@@ -50,42 +55,41 @@ export default function ValobasaAdminPanel() {
     if (target === "top-selling-products") target = "top-selling";
     if (target === "customer-messages" || target === "messages") target = "customer-messages";
     if (target === "damage" || target === "returns" || target === "damage-and-returns") target = "damage-returns";
-    if (target === "live-chat" || target === "chat") target = "live-chat";
+    if (target === "live-chat" || target === "chat" || target === "customer-support" || target === "support") target = "live-chat";
+    if (target === "combo-builder" || target === "combos" || target === "combo") target = "combo-builder";
 
     if (target !== activeTab) {
       setTabHistory(prev => [...prev, activeTab]);
       setActiveTab(target);
-    }
 
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem("glowgoodly_admin_active_tab", target);
-        const url = new URL(window.location.href);
-        url.searchParams.set("tab", target);
-        window.history.replaceState({}, "", url.toString());
-      } catch (e) {}
-    }
-
-    if (target === "products" || target === "inventory") {
-      fetchAdminProducts(true);
-    }
-    if (target === "inventory") {
-      fetchInventoryLogs();
-    }
-    if (target === "brands") {
-      fetchAdminBrands(true);
-    }
-    if (target === "category-list" || target === "sub-category-list" || target === "add-category" || target === "add-sub-category") {
-      fetchAdminCategories(true);
-    }
-    if (target === "home-banner-list" || target === "add-home-banner" || target === "home-slides") {
-      fetchAdminBanners(true);
-    }
-    if (target === "hero-banners") {
-      fetchHeroBanners(true);
-    }
-    if (target === "recent-orders" || target === "sales-report" || target === "top-selling" || target === "top-customers" || target === "orders") {
-      fetchAdminOrders(true);
+      if (target === "combo-builder") {
+        fetchAdminCombos();
+        if (adminProducts.length === 0) fetchAdminProducts();
+        if (adminCategories.length === 0) fetchAdminCategories();
+      }
+      if (target === "products" || target === "inventory") {
+        if (adminProducts.length === 0) fetchAdminProducts();
+        if (adminCategories.length === 0) fetchAdminCategories();
+        if (adminBrands.length === 0) fetchAdminBrands();
+      }
+      if (target === "inventory") {
+        fetchInventoryLogs();
+      }
+      if (target === "brands" && adminBrands.length === 0) {
+        fetchAdminBrands();
+      }
+      if ((target === "category-list" || target === "sub-category-list" || target === "add-category" || target === "add-sub-category" || target === "products") && adminCategories.length === 0) {
+        fetchAdminCategories();
+      }
+      if ((target === "home-banner-list" || target === "add-home-banner" || target === "home-slides") && banners.length === 0) {
+        fetchAdminBanners();
+      }
+      if (target === "hero-banners") {
+        fetchHeroBanners();
+      }
+      if ((target === "recent-orders" || target === "sales-report" || target === "top-selling" || target === "top-customers" || target === "orders") && orders.length === 0) {
+        fetchAdminOrders();
+      }
     }
   };
 
@@ -105,11 +109,145 @@ export default function ValobasaAdminPanel() {
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
   const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
   const [editingBanner, setEditingBanner] = useState<any | null>(null);
-  const [cardLinks, setCardLinks] = useState<Record<string, string>>({});
+  const [cardLinks, setCardLinks] = useState<Record<string, string>>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const stored = localStorage.getItem("gg_card_links");
+        if (stored) return JSON.parse(stored);
+      } catch (e) { }
+    }
+    return {};
+  });
   const [savingCardLinkId, setSavingCardLinkId] = useState<string | null>(null);
 
-  // Dynamic Hero Banner State (1920x600 Video / GIF / Images)
-  const [heroBanners, setHeroBanners] = useState<any[]>([]);
+  // Dynamic Hero Banner State & Helpers (1920x600 Video / GIF / Images) - 100% Frontend Persistent
+  const DEFAULT_HERO_BANNERS_LIST = [
+    {
+      id: "hero-slide-1",
+      title: "Nirvana Makeup Grand Glow",
+      subtitle: "Exclusive festival collections with 100% authentic cosmetics",
+      ctaLink: "/shop?brand=nirvana",
+      order: 1,
+      isActive: true,
+      mediaType: "image" as "image" | "video" | "gif",
+      mediaUrl: "/images/sliders/slider-1.png",
+      imageUrl: "/images/sliders/slider-1.png",
+      mobileImageUrl: "/images/sliders/slider-1.png",
+      tabletImageUrl: "/images/sliders/slider-1.png",
+      updatedAt: 1
+    },
+    {
+      id: "hero-slide-2",
+      title: "July Jaw Droppers - Mega Savings",
+      subtitle: "Special deals on top international skincare & cosmetics",
+      ctaLink: "/shop?deal=jaw-droppers",
+      order: 2,
+      isActive: true,
+      mediaType: "image" as "image" | "video" | "gif",
+      mediaUrl: "/images/sliders/slider-2.png",
+      imageUrl: "/images/sliders/slider-2.png",
+      mobileImageUrl: "/images/sliders/slider-2.png",
+      tabletImageUrl: "/images/sliders/slider-2.png",
+      updatedAt: 2
+    },
+    {
+      id: "hero-slide-3",
+      title: "Treasure of Glow - Authentic K-Beauty",
+      subtitle: "Korean glass skin formulas with nationwide cash on delivery",
+      ctaLink: "/shop?deal=treasure-of-glow",
+      order: 3,
+      isActive: true,
+      mediaType: "image" as "image" | "video" | "gif",
+      mediaUrl: "/images/sliders/slider-3.png",
+      imageUrl: "/images/sliders/slider-3.png",
+      mobileImageUrl: "/images/sliders/slider-3.png",
+      tabletImageUrl: "/images/sliders/slider-3.png",
+      updatedAt: 3
+    }
+  ];
+
+  const getFrontendHeroBanners = (): any[] => {
+    if (typeof window === "undefined") return DEFAULT_HERO_BANNERS_LIST;
+    try {
+      const stored = localStorage.getItem("gg_frontend_hero_banners");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) { }
+    return DEFAULT_HERO_BANNERS_LIST;
+  };
+
+  const saveFrontendHeroBanners = (heroList: any[]) => {
+    if (typeof window === "undefined") return;
+    try {
+      idbSet("gg_frontend_hero_banners", heroList);
+      localStorage.removeItem("gg_synced_dynamic_slides");
+      localStorage.setItem("gg_frontend_hero_banners", JSON.stringify(heroList));
+    } catch (e) {
+      console.warn("Failed to save frontend hero banners to localStorage, kept safely in IndexedDB:", e);
+    } finally {
+      window.dispatchEvent(new Event("gg_hero_banners_updated"));
+      window.dispatchEvent(new Event("storage"));
+    }
+  };
+
+  const compressHeroImage = (fileOrDataUrl: File | string): Promise<string> => {
+    return new Promise((resolve) => {
+      try {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1920;
+          canvas.height = 600;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(typeof fileOrDataUrl === "string" ? fileOrDataUrl : "");
+            return;
+          }
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          const scale = Math.max(1920 / img.width, 600 / img.height);
+          const w = Math.round(img.width * scale);
+          const h = Math.round(img.height * scale);
+          const x = Math.round((1920 - w) / 2);
+          const y = Math.round((600 - h) / 2);
+          ctx.fillStyle = "#0f172a";
+          ctx.fillRect(0, 0, 1920, 600);
+          ctx.drawImage(img, x, y, w, h);
+          try {
+            const webp = canvas.toDataURL("image/webp", 0.88);
+            if (webp && webp.startsWith("data:image/webp")) {
+              resolve(webp);
+              return;
+            }
+          } catch (_) { }
+          resolve(canvas.toDataURL("image/jpeg", 0.88));
+        };
+        img.onerror = () => {
+          resolve(typeof fileOrDataUrl === "string" ? fileOrDataUrl : "");
+        };
+        if (typeof fileOrDataUrl === "string") {
+          img.src = fileOrDataUrl;
+        } else {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            img.src = (e.target?.result as string) || "";
+          };
+          reader.readAsDataURL(fileOrDataUrl);
+        }
+      } catch (e) {
+        resolve("");
+      }
+    });
+  };
+
+  const [heroBanners, setHeroBanners] = useState<any[]>(() => {
+    if (typeof window !== "undefined") {
+      return getFrontendHeroBanners();
+    }
+    return DEFAULT_HERO_BANNERS_LIST;
+  });
   const [loadingHeroBanners, setLoadingHeroBanners] = useState(false);
   const [heroBannerForm, setHeroBannerForm] = useState({
     title: "",
@@ -127,25 +265,42 @@ export default function ValobasaAdminPanel() {
   // Modals & Damage Log State
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<any | null>(null);
   const [viewingTopProduct, setViewingTopProduct] = useState<any | null>(null);
-  const [damagedProductsLog, setDamagedProductsLog] = useState<any[]>([
-    { id: "dmg-1", productName: "Himalaya Brightening Body Lotion 200ml", qty: 2, type: "Damaged in Shipping", lossAmount: 580, date: "2026-07-28" },
-    { id: "dmg-2", productName: "Differin Restorative Night Moisturizer", qty: 1, type: "Customer Return (Open Seal)", lossAmount: 2600, date: "2026-07-29" },
-  ]);
+  const [damagedProductsLog, setDamagedProductsLog] = useState<any[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("gg_damaged_products_log");
+        if (saved) return JSON.parse(saved);
+      } catch (e) { }
+    }
+    return [
+      { id: "dmg-1", productName: "Himalaya Brightening Body Lotion 200ml", qty: 2, type: "Damaged in Shipping", lossAmount: 580, date: "2026-07-28" },
+      { id: "dmg-2", productName: "Differin Restorative Night Moisturizer", qty: 1, type: "Customer Return (Open Seal)", lossAmount: 2600, date: "2026-07-29" },
+    ];
+  });
+
+  const saveDamagedProductsLog = (logs: any[]) => {
+    setDamagedProductsLog(logs);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("gg_damaged_products_log", JSON.stringify(logs));
+      } catch (e) { }
+    }
+  };
   const [damageForm, setDamageForm] = useState({ productName: "", qty: "1", type: "Damaged in Shipping", lossAmount: "" });
   const [showAddDamageModal, setShowAddDamageModal] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"general" | "delivery" | "payment" | "display">("general");
 
   const [seasonalOfferForm, setSeasonalOfferForm] = useState<any>({
     slug: "seasonal-offer",
-    title: "Special Offer: Authentic Beauty Combo Package!",
-    subtitle: "Limited time discount! 100% authentic products with fast cash on delivery.",
+    title: "Special Offer: Original Beauty Combo Package!",
+    subtitle: "Limited time discount! 100% authentic products with fast Cash on Delivery nationwide.",
     videoUrl: "",
     productTitle: "Premium Beauty & Skincare Glow Set",
     productPrice: "1250",
     originalPrice: "1850",
     productImages: "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=800&auto=format&fit=crop&q=80",
-    description: "Our exclusive special package contains premium formulas essential for nourished, glowing skin. Daily use provides radiant, healthy, and refreshed skin.",
-    bulletPoints: "100% Authentic Products|Fast Glowing Results|No Harmful Side Effects|Nationwide Cash on Delivery",
+    description: "Our special combo package includes premium ingredients necessary for radiant and healthy skin. Regular use gives clear, glowing, and revitalized skin.",
+    bulletPoints: "100% Authentic Products|Promotes Radiant & Healthy Skin|No Side Effects|Cash on Delivery Nationwide",
     insideDhakaShipping: "70",
     subAreaShipping: "100",
     outsideDhakaShipping: "130",
@@ -159,9 +314,9 @@ export default function ValobasaAdminPanel() {
   // Dashboard Stats
   const [dashboardStats, setDashboardStats] = useState<any>(null);
 
-  // Sidebar Accordion Toggles
-  const [homeSlidesOpen, setHomeSlidesOpen] = useState(true);
-  const [categoryOpen, setCategoryOpen] = useState(true);
+  // Sidebar Accordion Toggles (Default Closed / Off as requested)
+  const [homeSlidesOpen, setHomeSlidesOpen] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const [blogsOpen, setBlogsOpen] = useState(false);
   const [marketingOpen, setMarketingOpen] = useState(true);
   const [operationsOpen, setOperationsOpen] = useState(true);
@@ -179,6 +334,10 @@ export default function ValobasaAdminPanel() {
   // Blog States
   const [blogList, setBlogList] = useState<any[]>([]);
   const [blogForm, setBlogForm] = useState({ id: "", title: "", description: "", imageUrl: "" });
+
+  // Customer Messages & Product Reviews State
+  const [customerMessagesTab, setCustomerMessagesTab] = useState<"contact" | "reviews">("contact");
+  const [adminReviews, setAdminReviews] = useState<any[]>([]);
 
   // Unified User Management State
   const [dbUsersList, setDbUsersList] = useState<any[]>([]);
@@ -239,7 +398,7 @@ export default function ValobasaAdminPanel() {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const saveAvailableOffers = async (updated: any[]) => {
@@ -262,19 +421,39 @@ export default function ValobasaAdminPanel() {
   const [couponList, setCouponList] = useState<any[]>([]);
   const [couponForm, setCouponForm] = useState({ id: "", code: "", discountType: "Percentage", discountValue: "", minOrderValue: "0", maxDiscount: "", expiryDate: "", usageLimit: "1", imageUrl: "" });
 
-  // Master Homepage Banners & Card Slots
+  // LiteSpeed Cache Clean State & Manual Purge Handler
+  const [isPurgingLiteSpeed, setIsPurgingLiteSpeed] = useState(false);
+  const handlePurgeLiteSpeedCache = async () => {
+    setIsPurgingLiteSpeed(true);
+    try {
+      const res = await purgeLiteSpeedCache();
+      if (res.success) {
+        alert("⚡ LiteSpeed Cache Purged Successfully!\nAll visitors will immediately receive the latest updated content.");
+      } else {
+        alert("LiteSpeed Purge Status: " + (res.message || "Purge signal completed."));
+      }
+    } catch (e: any) {
+      alert("Purge signal sent to LiteSpeed web server.");
+    } finally {
+      setIsPurgingLiteSpeed(false);
+    }
+  };
+
+  // Master Homepage Banners & Card Slots (35 Total Distinct Slots across Homepage)
   const MASTER_HOMEPAGE_BANNERS = [
-    // Hero Slides Carousel (3 Slides)
+    // 🎬 Hero Banner Slider (Default Slides)
     {
       id: "hero-slide-1",
-      title: "Hero Slide 1 - Nirvana Makeup",
+      title: "Hero Slide 1 - Nirvana Makeup Offers",
       page: "Hero Slides",
       imageUrl: "/images/sliders/slider-1.png",
       mobileImageUrl: "/images/sliders/slider-1.png",
       tabletImageUrl: "/images/sliders/slider-1.png",
       linkUrl: "/shop?brand=nirvana",
       isActive: true,
-      sortOrder: 1
+      sortOrder: 1,
+      section: "🎬 Hero Slides",
+      desktopSize: "1920 x 600 px (3.2:1)"
     },
     {
       id: "hero-slide-2",
@@ -285,7 +464,9 @@ export default function ValobasaAdminPanel() {
       tabletImageUrl: "/images/sliders/slider-2.png",
       linkUrl: "/shop?deal=jaw-droppers",
       isActive: true,
-      sortOrder: 2
+      sortOrder: 2,
+      section: "🎬 Hero Slides",
+      desktopSize: "1920 x 600 px (3.2:1)"
     },
     {
       id: "hero-slide-3",
@@ -296,21 +477,39 @@ export default function ValobasaAdminPanel() {
       tabletImageUrl: "/images/sliders/slider-3.png",
       linkUrl: "/shop?deal=treasure-of-glow",
       isActive: true,
-      sortOrder: 3
+      sortOrder: 3,
+      section: "🎬 Hero Slides",
+      desktopSize: "1920 x 600 px (3.2:1)"
     },
-    // Homepage Wide Banner (Original Beauty Must Haves banner)
+    // 📢 Homepage Wide Panoramic Banner
     {
       id: "homepage-wide-banner",
-      title: "Beauty Must Haves Exclusive Savings",
+      title: "Homepage Wide Banner - Beauty Must Haves",
       page: "Homepage Wide Banner",
       imageUrl: "/hero-slide-1.png",
       mobileImageUrl: "/hero-slide-1.png",
       tabletImageUrl: "/hero-slide-1.png",
       linkUrl: "/shop",
       isActive: true,
-      sortOrder: 4
+      sortOrder: 4,
+      section: "📢 Wide Banner",
+      desktopSize: "1200 x 300 px (4:1)"
     },
-    // Deals You Cannot Miss (4 Cards)
+    // 💎 Promotional Banner (Lux Royale Promo)
+    {
+      id: "promo-banner-lux",
+      title: "Promotional Banner (Lux Royale Campaign)",
+      page: "Promo Banner",
+      imageUrl: "/banners/lux-royale-promo.jpg",
+      mobileImageUrl: "/banners/lux-royale-promo.jpg",
+      tabletImageUrl: "/banners/lux-royale-promo.jpg",
+      linkUrl: "/shop",
+      isActive: true,
+      sortOrder: 5,
+      section: "💎 Promo Banner",
+      desktopSize: "1200 x 140 px (8.5:1)"
+    },
+    // 🔥 Deals You Cannot Miss (4 Cards)
     {
       id: "deal-card-1",
       title: "Deal Card 1 - Ombre 30% Off",
@@ -320,7 +519,9 @@ export default function ValobasaAdminPanel() {
       tabletImageUrl: "/images/deals/deal-1.png",
       linkUrl: "/shop?deal=ombre",
       isActive: true,
-      sortOrder: 2
+      sortOrder: 6,
+      section: "🔥 Deals You Cannot Miss",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
     {
       id: "deal-card-2",
@@ -331,7 +532,9 @@ export default function ValobasaAdminPanel() {
       tabletImageUrl: "/images/deals/deal-2.png",
       linkUrl: "/shop?deal=marico",
       isActive: true,
-      sortOrder: 3
+      sortOrder: 7,
+      section: "🔥 Deals You Cannot Miss",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
     {
       id: "deal-card-3",
@@ -342,7 +545,9 @@ export default function ValobasaAdminPanel() {
       tabletImageUrl: "/images/deals/deal-3.gif",
       linkUrl: "/shop?deal=pns",
       isActive: true,
-      sortOrder: 4
+      sortOrder: 8,
+      section: "🔥 Deals You Cannot Miss",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
     {
       id: "deal-card-4",
@@ -353,9 +558,11 @@ export default function ValobasaAdminPanel() {
       tabletImageUrl: "/images/deals/deal-4.jpg",
       linkUrl: "/shop?deal=senora",
       isActive: true,
-      sortOrder: 5
+      sortOrder: 9,
+      section: "🔥 Deals You Cannot Miss",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
-    // Top Brands & Offers (4 Cards)
+    // 🏷️ Top Brands & Offers (4 Cards)
     {
       id: "brand-offer-1",
       title: "Brand Offer 1 - The Ordinary",
@@ -365,7 +572,9 @@ export default function ValobasaAdminPanel() {
       tabletImageUrl: "/images/brands/brand-offer-1.png",
       linkUrl: "/shop?brand=the-ordinary",
       isActive: true,
-      sortOrder: 6
+      sortOrder: 10,
+      section: "🏷️ Top Brands & Offers",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
     {
       id: "brand-offer-2",
@@ -376,7 +585,9 @@ export default function ValobasaAdminPanel() {
       tabletImageUrl: "/images/brands/brand-offer-2.gif",
       linkUrl: "/shop?brand=skin-cafe",
       isActive: true,
-      sortOrder: 7
+      sortOrder: 11,
+      section: "🏷️ Top Brands & Offers",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
     {
       id: "brand-offer-5",
@@ -387,7 +598,9 @@ export default function ValobasaAdminPanel() {
       tabletImageUrl: "/images/brands/brand-offer-5.png",
       linkUrl: "/shop?brand=treasure-of-glow",
       isActive: true,
-      sortOrder: 8
+      sortOrder: 12,
+      section: "🏷️ Top Brands & Offers",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
     {
       id: "brand-offer-6",
@@ -398,54 +611,64 @@ export default function ValobasaAdminPanel() {
       tabletImageUrl: "/images/brands/brand-offer-6.gif",
       linkUrl: "/shop?category=trimmer",
       isActive: true,
-      sortOrder: 9
+      sortOrder: 13,
+      section: "🏷️ Top Brands & Offers",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
-    // Limited Time Offers (4 Cards)
+    // ⚡ Limited Time Offers (4 Cards)
     {
       id: "limited-bogo",
-      title: "BOGO Offer",
+      title: "Limited Offer 1 - BOGO",
       page: "BOGO",
       imageUrl: "/images/deals/deal-1.png",
       mobileImageUrl: "/images/deals/deal-1.png",
       tabletImageUrl: "/images/deals/deal-1.png",
       linkUrl: "/shop?campaign=BOGO",
       isActive: true,
-      sortOrder: 10
+      sortOrder: 14,
+      section: "⚡ Limited Time Offers",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
     {
       id: "limited-combo",
-      title: "COMBO Offer",
+      title: "Limited Offer 2 - COMBO",
       page: "COMBO",
       imageUrl: "/images/deals/deal-2.png",
       mobileImageUrl: "/images/deals/deal-2.png",
       tabletImageUrl: "/images/deals/deal-2.png",
       linkUrl: "/shop?campaign=COMBO",
       isActive: true,
-      sortOrder: 11
+      sortOrder: 15,
+      section: "⚡ Limited Time Offers",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
     {
       id: "limited-offers",
-      title: "OFFERS Mega Savings",
+      title: "Limited Offer 3 - OFFERS",
       page: "OFFERS",
       imageUrl: "/images/deals/deal-3.gif",
       mobileImageUrl: "/images/deals/deal-3.gif",
       tabletImageUrl: "/images/deals/deal-3.gif",
       linkUrl: "/shop?campaign=OFFERS",
       isActive: true,
-      sortOrder: 12
+      sortOrder: 16,
+      section: "⚡ Limited Time Offers",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
     {
       id: "limited-clearance",
-      title: "Clearance SALE Deals",
+      title: "Limited Offer 4 - Clearance SALE",
       page: "Clearance SALE",
       imageUrl: "/images/deals/deal-4.jpg",
       mobileImageUrl: "/images/deals/deal-4.jpg",
       tabletImageUrl: "/images/deals/deal-4.jpg",
       linkUrl: "/shop?campaign=Clearance%20SALE",
       isActive: true,
-      sortOrder: 13
+      sortOrder: 17,
+      section: "⚡ Limited Time Offers",
+      desktopSize: "600 x 600 px (1:1 Square)"
     },
-    // Category Cards (8 Cards)
+    // 🛍️ Category Cards (8 Cards)
     {
       id: "cat-card-makeup",
       title: "Category Card: Makeup",
@@ -453,25 +676,31 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=makeup",
       isActive: true,
-      sortOrder: 14
+      sortOrder: 18,
+      section: "🛍️ Category Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "cat-card-skin",
-      title: "Category Card: Skin",
+      title: "Category Card: Skin Care",
       page: "Category: Skin",
       imageUrl: "",
       linkUrl: "/shop?category=skincare",
       isActive: true,
-      sortOrder: 15
+      sortOrder: 19,
+      section: "🛍️ Category Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "cat-card-hair",
-      title: "Category Card: Hair",
+      title: "Category Card: Hair Care",
       page: "Category: Hair",
       imageUrl: "",
       linkUrl: "/shop?category=haircare",
       isActive: true,
-      sortOrder: 16
+      sortOrder: 20,
+      section: "🛍️ Category Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "cat-card-personal-care",
@@ -480,7 +709,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=personal-care",
       isActive: true,
-      sortOrder: 17
+      sortOrder: 21,
+      section: "🛍️ Category Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "cat-card-mom-baby",
@@ -489,7 +720,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=mom-baby",
       isActive: true,
-      sortOrder: 18
+      sortOrder: 22,
+      section: "🛍️ Category Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "cat-card-fragrance",
@@ -498,7 +731,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=fragrance",
       isActive: true,
-      sortOrder: 19
+      sortOrder: 23,
+      section: "🛍️ Category Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "cat-card-undergarments",
@@ -507,7 +742,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=undergarments",
       isActive: true,
-      sortOrder: 20
+      sortOrder: 24,
+      section: "🛍️ Category Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "cat-card-combo",
@@ -516,9 +753,11 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=combo",
       isActive: true,
-      sortOrder: 21
+      sortOrder: 25,
+      section: "🛍️ Category Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
-    // Shop By Concern Cards (10 Cards)
+    // 🌿 Shop By Concern Cards (10 Cards)
     {
       id: "concern-card-acne",
       title: "Concern Card: Acne Treatment",
@@ -526,7 +765,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=skincare&sub=Acne%20Treatment",
       isActive: true,
-      sortOrder: 22
+      sortOrder: 26,
+      section: "🌿 Concern Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "concern-card-anti-aging",
@@ -535,7 +776,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=skincare&sub=Anti%20Aging",
       isActive: true,
-      sortOrder: 23
+      sortOrder: 27,
+      section: "🌿 Concern Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "concern-card-dandruff",
@@ -544,7 +787,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=haircare&sub=Dandruff",
       isActive: true,
-      sortOrder: 24
+      sortOrder: 28,
+      section: "🌿 Concern Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "concern-card-dry-skin",
@@ -553,7 +798,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=skincare&sub=Dry%20Skin",
       isActive: true,
-      sortOrder: 25
+      sortOrder: 29,
+      section: "🌿 Concern Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "concern-card-hair-fall",
@@ -562,7 +809,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=haircare&sub=Hair%20Fall",
       isActive: true,
-      sortOrder: 26
+      sortOrder: 30,
+      section: "🌿 Concern Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "concern-card-oil-control",
@@ -571,7 +820,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=skincare",
       isActive: true,
-      sortOrder: 27
+      sortOrder: 31,
+      section: "🌿 Concern Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "concern-card-pore-care",
@@ -580,7 +831,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=skincare&sub=Pore%20Care",
       isActive: true,
-      sortOrder: 28
+      sortOrder: 32,
+      section: "🌿 Concern Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "concern-card-spot-treatment",
@@ -589,7 +842,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=skincare",
       isActive: true,
-      sortOrder: 29
+      sortOrder: 33,
+      section: "🌿 Concern Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "concern-card-hair-thinning",
@@ -598,7 +853,9 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=haircare",
       isActive: true,
-      sortOrder: 30
+      sortOrder: 34,
+      section: "🌿 Concern Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     },
     {
       id: "concern-card-sun-burn",
@@ -607,9 +864,34 @@ export default function ValobasaAdminPanel() {
       imageUrl: "",
       linkUrl: "/shop?category=skincare",
       isActive: true,
-      sortOrder: 31
+      sortOrder: 35,
+      section: "🌿 Concern Cards",
+      desktopSize: "400 x 400 px (1:1 Square)"
     }
   ];
+
+  const getRecommendedSizeForBanner = (b: any): string => {
+    const p = (b?.page || "").toLowerCase();
+    const id = (b?.id || "").toLowerCase();
+    const t = (b?.title || "").toLowerCase();
+
+    if (p.includes("hero") || id.includes("hero") || t.includes("hero")) {
+      return "1920 x 600 px (3.2:1 Ratio)";
+    }
+    if (p.includes("wide") || id.includes("wide") || t.includes("wide")) {
+      return "1200 x 300 px (4:1 Ratio)";
+    }
+    if (p.includes("promo") || id.includes("promo") || t.includes("lux")) {
+      return "1200 x 140 px (8.5:1 Ratio)";
+    }
+    if (p.includes("category") || id.startsWith("cat-") || id.startsWith("catcard")) {
+      return "400 x 400 px (1:1 Square)";
+    }
+    if (p.includes("concern") || id.startsWith("concern")) {
+      return "400 x 400 px (1:1 Square)";
+    }
+    return "600 x 600 px (1:1 Square)";
+  };
 
   const getDeletedBannerIds = (): string[] => {
     if (typeof window === "undefined") return [];
@@ -621,37 +903,336 @@ export default function ValobasaAdminPanel() {
     }
   };
 
-  const mergeBannersWithMaster = (dbBanners: any[] = []) => {
+  const getFrontendHomeBanners = (): any[] => {
+    if (typeof window === "undefined") return [];
+    try {
+      const stored = localStorage.getItem("gg_frontend_home_banners");
+      return stored ? JSON.parse(stored) : [];
+    } catch (e) {
+      return [];
+    }
+  };
+
+  const saveFrontendHomeBanners = (bannersList: any[]) => {
+    if (typeof window === "undefined") return;
+    try {
+      // 1. Unlimited persistent client storage in IndexedDB
+      idbSet("gg_frontend_home_banners", bannersList);
+
+      // 2. Clear old duplicate cache keys to keep localStorage healthy
+      localStorage.removeItem("gg_admin_banners_cache");
+      localStorage.removeItem("gg_synced_homepage_banners");
+
+      // 3. Save to localStorage
+      localStorage.setItem("gg_frontend_home_banners", JSON.stringify(bannersList));
+    } catch (e) {
+      console.warn("LocalStorage full, saved safely in IndexedDB:", e);
+      try {
+        Object.keys(localStorage).forEach(k => {
+          if (k.startsWith("gg_cache_")) localStorage.removeItem(k);
+        });
+        localStorage.setItem("gg_frontend_home_banners", JSON.stringify(bannersList));
+      } catch (_) { }
+    } finally {
+      window.dispatchEvent(new Event("gg_home_banners_updated"));
+      window.dispatchEvent(new Event("storage"));
+    }
+  };
+
+  const mergeBannersWithMaster = (userBanners: any[] = []) => {
     const deletedIds = getDeletedBannerIds();
-    const map = new Map();
+    const frontendBanners = userBanners.length > 0 ? userBanners : getFrontendHomeBanners();
+    const frontendHeroBanners = getFrontendHeroBanners();
+    const map = new Map<string, any>();
+
+    // 1. Initial slots from master (all 35 canonical slots) - Always keep all slots visible in admin
     MASTER_HOMEPAGE_BANNERS.forEach((item) => {
-      if (deletedIds.includes(item.id) || deletedIds.includes(item.page)) return;
-      const key = item.page === "Hero Slides" ? item.id : item.page.toLowerCase().trim();
-      map.set(key, { ...item });
+      const isDeleted = deletedIds.includes(item.id) || deletedIds.includes(item.page);
+      map.set(item.id, {
+        ...item,
+        imageUrl: isDeleted ? "" : item.imageUrl,
+        mobileImageUrl: isDeleted ? "" : item.mobileImageUrl,
+        tabletImageUrl: isDeleted ? "" : item.tabletImageUrl,
+      });
     });
-    dbBanners.forEach((b: any) => {
-      if (!b) return;
-      if (deletedIds.includes(b.id) || deletedIds.includes(b.page)) return;
-      const pageKey = (b.page || "").toLowerCase().trim();
-      const heroKey = b.page === "Hero Slides" ? b.id : null;
-      if (heroKey && map.has(heroKey)) {
-        map.set(heroKey, { ...map.get(heroKey), ...b });
-      } else if (pageKey && map.has(pageKey)) {
-        map.set(pageKey, { ...map.get(pageKey), ...b });
-      } else if (b.id) {
+
+    // 2. Overlay any frontend hero banners (uploaded in Hero section)
+    frontendHeroBanners.forEach((hb: any, idx: number) => {
+      if (!hb) return;
+      const heroId = hb.id || `hero-slide-${idx + 1}`;
+      const isDeleted = deletedIds.includes(heroId);
+      const existing = map.get(heroId) || {};
+      map.set(heroId, {
+        ...existing,
+        id: heroId,
+        title: hb.title || existing.title || `Hero Slide ${idx + 1}`,
+        page: "Hero Slides",
+        imageUrl: isDeleted ? "" : (hb.mediaUrl || hb.imageUrl || hb.img || existing.imageUrl || ""),
+        mobileImageUrl: isDeleted ? "" : (hb.mobileImageUrl || hb.mediaUrl || hb.imageUrl || hb.img || existing.mobileImageUrl || ""),
+        tabletImageUrl: isDeleted ? "" : (hb.tabletImageUrl || hb.mediaUrl || hb.imageUrl || hb.img || existing.tabletImageUrl || ""),
+        linkUrl: hb.ctaLink || hb.linkUrl || hb.link || existing.linkUrl || "/shop",
+        isActive: hb.isActive !== false,
+        sortOrder: hb.order || idx + 1,
+        mediaType: hb.mediaType || "image",
+        section: "🎬 Hero Slides",
+        desktopSize: "1920 x 600 px (3.2:1)"
+      });
+    });
+
+    // 3. Overlay frontend home banners (by EXACT slot ID or page matching)
+    frontendBanners.forEach((b: any) => {
+      if (!b || !b.id) return;
+      const isDeleted = deletedIds.includes(b.id) || (b.page && deletedIds.includes(b.page));
+
+      // Normalize legacy slot IDs to avoid duplicate items
+      let resolvedId = b.id;
+      const bPageLower = (b.page || "").toLowerCase().trim();
+      const bIdLower = (b.id || "").toLowerCase().trim();
+
+      if (bIdLower === "cat-makeup" || bIdLower === "catcardmakeup" || bPageLower.includes("makeup") || bPageLower.includes("cosmetic")) resolvedId = "cat-card-makeup";
+      else if (bIdLower === "cat-skincare" || bIdLower === "cat-skin" || bIdLower === "catcardskin" || bPageLower.includes("skin")) resolvedId = "cat-card-skin";
+      else if (bIdLower === "cat-haircare" || bIdLower === "cat-hair" || bIdLower === "catcardhair" || bPageLower.includes("hair")) resolvedId = "cat-card-hair";
+      else if (bIdLower === "cat-mombaby" || bIdLower === "cat-mom-baby" || bIdLower === "catcardmombaby" || bPageLower.includes("mom")) resolvedId = "cat-card-mom-baby";
+      else if (bIdLower === "cat-fragrance" || bIdLower === "catcardfragrance" || bPageLower.includes("fragran") || bPageLower.includes("fregnan") || bPageLower.includes("perfume")) resolvedId = "cat-card-fragrance";
+      else if (bIdLower === "cat-undergarments" || bIdLower === "catcardundergarments" || bPageLower.includes("undergarment")) resolvedId = "cat-card-undergarments";
+      else if (bIdLower === "cat-accessories" || bIdLower === "cat-personal-care" || bIdLower === "catcardpersonalcare" || bPageLower.includes("personal") || bPageLower.includes("bath")) resolvedId = "cat-card-personal-care";
+      else if (bIdLower === "cat-kbeauty" || bIdLower === "cat-combo" || bIdLower === "catcardcombo" || bPageLower.includes("combo")) resolvedId = "cat-card-combo";
+
+      if (map.has(resolvedId)) {
+        const existing = map.get(resolvedId);
+        map.set(resolvedId, {
+          ...existing,
+          ...b,
+          id: resolvedId,
+          imageUrl: isDeleted ? "" : (b.imageUrl ?? existing.imageUrl),
+          mobileImageUrl: isDeleted ? "" : (b.mobileImageUrl ?? existing.mobileImageUrl),
+          tabletImageUrl: isDeleted ? "" : (b.tabletImageUrl ?? existing.tabletImageUrl),
+        });
+        return;
+      }
+
+      const matchedMaster = MASTER_HOMEPAGE_BANNERS.find(
+        (m) => m.page.toLowerCase().trim() === (b.page || "").toLowerCase().trim() ||
+               m.id.toLowerCase().trim() === resolvedId.toLowerCase().trim()
+      );
+      if (matchedMaster) {
+        const existing = map.get(matchedMaster.id) || matchedMaster;
+        map.set(matchedMaster.id, {
+          ...existing,
+          ...b,
+          id: matchedMaster.id,
+          imageUrl: isDeleted ? "" : (b.imageUrl ?? existing.imageUrl),
+          mobileImageUrl: isDeleted ? "" : (b.mobileImageUrl ?? existing.mobileImageUrl),
+          tabletImageUrl: isDeleted ? "" : (b.tabletImageUrl ?? existing.tabletImageUrl),
+        });
+        return;
+      }
+
+      if (!isDeleted) {
         map.set(b.id, b);
       }
     });
-    return Array.from(map.values()).filter((item: any) => !deletedIds.includes(item.id) && !deletedIds.includes(item.page));
+
+    return Array.from(map.values());
   };
 
-  // Banners (Desktop, Mobile, Tablet)
-  const [banners, setBanners] = useState<any[]>(() => mergeBannersWithMaster([]));
+  // Banners (Desktop, Mobile, Tablet) - 100% Frontend Persistent
+  const [banners, setBanners] = useState<any[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const frontendStored = localStorage.getItem("gg_frontend_home_banners");
+        if (frontendStored) {
+          const parsed = JSON.parse(frontendStored);
+          if (Array.isArray(parsed) && parsed.length > 0) return mergeBannersWithMaster(parsed);
+        }
+        const cached = localStorage.getItem("gg_admin_banners_cache");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) return mergeBannersWithMaster(parsed);
+        }
+      } catch (e) { }
+    }
+    return mergeBannersWithMaster([]);
+  });
+
+  // State for detected image dimensions (Actual Image Size display)
+  const [loadedDimensions, setLoadedDimensions] = useState<Record<string, { width: number; height: number }>>({});
+
+  // Auto-detect and display actual dimensions for every banner image loaded
+  useEffect(() => {
+    if (typeof window === "undefined" || !banners || banners.length === 0) return;
+    banners.forEach((b: any) => {
+      if (!b || !b.id) return;
+      const src = safeImageUrl(b.imageUrl || b.mediaUrl);
+      if (!src || src.length < 5) return;
+      const img = new Image();
+      img.onload = () => {
+        if (img.naturalWidth && img.naturalHeight) {
+          setLoadedDimensions((prev) => {
+            if (prev[b.id]?.width === img.naturalWidth && prev[b.id]?.height === img.naturalHeight) return prev;
+            return { ...prev, [b.id]: { width: img.naturalWidth, height: img.naturalHeight } };
+          });
+        }
+      };
+      img.src = src;
+    });
+  }, [banners]);
   const [bannerCategoryFilter, setBannerCategoryFilter] = useState<string>("All");
   const [bannerForm, setBannerForm] = useState({
     id: "", title: "", imageUrl: "", mobileImageUrl: "", tabletImageUrl: "",
     linkUrl: "", bgColor: "#1a1a2e", page: "Homepage", isActive: true, sortOrder: "0"
   });
+
+  // Master Pre-loaded Store Categories Hierarchy
+  const DEFAULT_STORE_CATEGORIES = [
+    {
+      id: "cat-makeup",
+      name: "Makeup",
+      slug: "makeup",
+      subCategories: [
+        { id: "sub-mu-1", name: "Face Primer" },
+        { id: "sub-mu-2", name: "Foundation" },
+        { id: "sub-mu-3", name: "Concealer" },
+        { id: "sub-mu-4", name: "Compact Powder" },
+        { id: "sub-mu-5", name: "Loose Powder & Contour" },
+        { id: "sub-mu-6", name: "Blush & Highlighter" },
+        { id: "sub-mu-7", name: "Lipstick" },
+        { id: "sub-mu-8", name: "Liquid Lipstick" },
+        { id: "sub-mu-9", name: "Lip Balm & Gloss" },
+        { id: "sub-mu-10", name: "Kajal & Eyeliner" },
+        { id: "sub-mu-11", name: "Mascara" },
+        { id: "sub-mu-12", name: "Eye Shadow" },
+        { id: "sub-mu-13", name: "Nail Polish" },
+        { id: "sub-mu-14", name: "Makeup Remover" },
+        { id: "sub-mu-15", name: "Brushes & Tools" }
+      ]
+    },
+    {
+      id: "cat-skin",
+      name: "Skin Care",
+      slug: "skincare",
+      subCategories: [
+        { id: "sub-sk-1", name: "Face Wash" },
+        { id: "sub-sk-2", name: "Cleansing Balm & Oil" },
+        { id: "sub-sk-3", name: "Face Serum" },
+        { id: "sub-sk-4", name: "Face Toner & Mist" },
+        { id: "sub-sk-5", name: "Sunscreen" },
+        { id: "sub-sk-6", name: "Day Cream" },
+        { id: "sub-sk-7", name: "Night Cream" },
+        { id: "sub-sk-8", name: "Body Lotion" },
+        { id: "sub-sk-9", name: "Sheet Mask" },
+        { id: "sub-sk-10", name: "Acne Treatment" },
+        { id: "sub-sk-11", name: "Eye Cream" }
+      ]
+    },
+    {
+      id: "cat-hair",
+      name: "Hair Care",
+      slug: "haircare",
+      subCategories: [
+        { id: "sub-hr-1", name: "Shampoo" },
+        { id: "sub-hr-2", name: "Conditioner" },
+        { id: "sub-hr-3", name: "Hair Oil" },
+        { id: "sub-hr-4", name: "Hair Serum" },
+        { id: "sub-hr-5", name: "Hair Mask" },
+        { id: "sub-hr-6", name: "Hair Fall Defense" },
+        { id: "sub-hr-7", name: "Dandruff Solution" }
+      ]
+    },
+    {
+      id: "cat-personal",
+      name: "Personal Care",
+      slug: "personal-care",
+      subCategories: [
+        { id: "sub-pc-1", name: "Body Wash" },
+        { id: "sub-pc-2", name: "Shower Gel" },
+        { id: "sub-pc-3", name: "Deodorant & Roll-on" },
+        { id: "sub-pc-4", name: "Body Mist" },
+        { id: "sub-pc-5", name: "Hand & Foot Care" },
+        { id: "sub-pc-6", name: "Feminine Hygiene" }
+      ]
+    },
+    {
+      id: "cat-mom-baby",
+      name: "Mom & Baby",
+      slug: "mom-baby",
+      subCategories: [
+        { id: "sub-mb-1", name: "Baby Lotion" },
+        { id: "sub-mb-2", name: "Baby Wash & Shampoo" },
+        { id: "sub-mb-3", name: "Baby Oil" },
+        { id: "sub-mb-4", name: "Diapers & Wipes" },
+        { id: "sub-mb-5", name: "Stretch Mark Cream" }
+      ]
+    },
+    {
+      id: "cat-fragrance",
+      name: "Fragrance",
+      slug: "fragrance",
+      subCategories: [
+        { id: "sub-fr-1", name: "Womens Perfume" },
+        { id: "sub-fr-2", name: "Mens Cologne" },
+        { id: "sub-fr-3", name: "Body Mist" },
+        { id: "sub-fr-4", name: "Attar & Oud" }
+      ]
+    },
+    {
+      id: "cat-undergarments",
+      name: "Undergarments",
+      slug: "undergarments",
+      subCategories: [
+        { id: "sub-ug-1", name: "Bras" },
+        { id: "sub-ug-2", name: "Panties" },
+        { id: "sub-ug-3", name: "Shapewear" }
+      ]
+    },
+    {
+      id: "cat-combo",
+      name: "Combo Deals",
+      slug: "combo",
+      subCategories: [
+        { id: "sub-cb-1", name: "Skin Combos" },
+        { id: "sub-cb-2", name: "Makeup Combos" },
+        { id: "sub-cb-3", name: "Hair Combos" }
+      ]
+    },
+    {
+      id: "cat-clearance",
+      name: "Clearance Sale",
+      slug: "clearance-sale",
+      subCategories: [
+        { id: "sub-cs-1", name: "Makeup Deals" },
+        { id: "sub-cs-2", name: "Skincare Deals" },
+        { id: "sub-cs-3", name: "Haircare Deals" }
+      ]
+    },
+    {
+      id: "cat-men",
+      name: "Men's Care",
+      slug: "men",
+      subCategories: [
+        { id: "sub-mn-1", name: "Mens Face Wash" },
+        { id: "sub-mn-2", name: "Beard Oil & Shaving" },
+        { id: "sub-mn-3", name: "Mens Hair Care" }
+      ]
+    }
+  ];
+
+  const DEFAULT_STORE_BRANDS = [
+    { id: "brand-the-ordinary", name: "The Ordinary" },
+    { id: "brand-cerave", name: "CeraVe" },
+    { id: "brand-cosrx", name: "COSRX" },
+    { id: "brand-beauty-of-joseon", name: "Beauty of Joseon" },
+    { id: "brand-la-roche-posay", name: "La Roche-Posay" },
+    { id: "brand-loreal", name: "L'Oreal Paris" },
+    { id: "brand-neutrogena", name: "Neutrogena" },
+    { id: "brand-innisfree", name: "Innisfree" },
+    { id: "brand-axis-y", name: "AXIS-Y" },
+    { id: "brand-some-by-mi", name: "Some By Mi" },
+    { id: "brand-garnier", name: "Garnier" },
+    { id: "brand-nivea", name: "Nivea" },
+    { id: "brand-dove", name: "Dove" },
+    { id: "brand-simple", name: "Simple" }
+  ];
 
   // Products & Inventory
   const [adminProducts, setAdminProducts] = useState<any[]>([]);
@@ -663,8 +1244,8 @@ export default function ValobasaAdminPanel() {
   const [productCurrentPage, setProductCurrentPage] = useState(1);
   const [isRefreshingProducts, setIsRefreshingProducts] = useState(false);
   const [isProductsLoading, setIsProductsLoading] = useState(false);
-  const [adminCategories, setAdminCategories] = useState<any[]>([]);
-  const [adminBrands, setAdminBrands] = useState<any[]>([]);
+  const [adminCategories, setAdminCategories] = useState<any[]>(DEFAULT_STORE_CATEGORIES);
+  const [adminBrands, setAdminBrands] = useState<any[]>(DEFAULT_STORE_BRANDS);
   const [isBrandsLoading, setIsBrandsLoading] = useState(false);
   const [brandSearchQuery, setBrandSearchQuery] = useState("");
   const [brandCurrentPage, setBrandCurrentPage] = useState(1);
@@ -679,6 +1260,55 @@ export default function ValobasaAdminPanel() {
   const [selectedRestockItem, setSelectedRestockItem] = useState<any | null>(null);
   const [restockForm, setRestockForm] = useState({ quantity: "10", note: "Standard Restock", changeType: "restock" });
   const [isRestocking, setIsRestocking] = useState(false);
+
+  // Combo Builder State
+  const [adminCombos, setAdminCombos] = useState<any[]>([]);
+  const [isCombosLoading, setIsCombosLoading] = useState(false);
+  const [comboSearchQuery, setComboSearchQuery] = useState("");
+  const [comboCategoryFilter, setComboCategoryFilter] = useState("All");
+  const [editingComboId, setEditingComboId] = useState<string | null>(null);
+  const [selectedComboIds, setSelectedComboIds] = useState<string[]>([]);
+  const [comboBannerPreview, setComboBannerPreview] = useState<string>("");
+  const [comboBannerFile, setComboBannerFile] = useState<File | null>(null);
+
+  const [comboForm, setComboForm] = useState<{
+    title: string;
+    slug: string;
+    description: string;
+    categoryId: string;
+    subcategoryId: string;
+    regularPrice: number | string;
+    comboPrice: number | string;
+    isActive: boolean;
+    items: Array<{
+      productId: string;
+      productName: string;
+      variantId?: string | null;
+      variantName?: string | null;
+      shadeName?: string | null;
+      price: number;
+      quantity: number;
+      isFreeGift: boolean;
+      imageUrl: string;
+    }>;
+  }>({
+    title: "",
+    slug: "",
+    description: "",
+    categoryId: "",
+    subcategoryId: "",
+    regularPrice: "",
+    comboPrice: "",
+    isActive: true,
+    items: []
+  });
+
+  // Product & Variant Picker State for Combo Form
+  const [comboPickerProductId, setComboPickerProductId] = useState("");
+  const [comboPickerVariantId, setComboPickerVariantId] = useState("");
+  const [comboPickerQuantity, setComboPickerQuantity] = useState(1);
+  const [comboPickerIsFreeGift, setComboPickerIsFreeGift] = useState(false);
+  const [comboProductSearch, setComboProductSearch] = useState("");
 
   // Manual POS Order State
   const [manualOrderModalOpen, setManualOrderModalOpen] = useState(false);
@@ -706,14 +1336,18 @@ export default function ValobasaAdminPanel() {
   const [manualOrderSelectedProductId, setManualOrderSelectedProductId] = useState("");
   const [manualOrderDeliveryFee, setManualOrderDeliveryFee] = useState("70");
   const [manualOrderDiscount, setManualOrderDiscount] = useState("0");
+  const [manualOrderPaidAmount, setManualOrderPaidAmount] = useState("");
   const [isSubmittingManualOrder, setIsSubmittingManualOrder] = useState(false);
 
   // Product Add Form (Supports up to 4 images)
-  const [productForm, setProductForm] = useState({
+  const [productForm, setProductForm] = useState<any>({
     id: "", name: "", slug: "", description: "", brandId: "", categoryId: "", imageUrl: "", imageUrl2: "", imageUrl3: "", imageUrl4: "",
     price: "", discountPrice: "", costPrice: "", stock: "50", campaignName: "",
     tags: "Vegan, Cruelty-free", preOrder: false, wholesalePrice: "", moq: "1", weight: "",
     metaTitle: "", metaDescription: "", imageAltText: "",
+    sku: "", status: "Active", isFeatured: false, isNewArrival: false, isBestSeller: false,
+    shortDescription: "", skinType: "", benefits: "", ingredients: "", howToUse: "",
+    lowStockThreshold: "5", metaKeywords: "",
     variants: [] as any[]
   });
 
@@ -739,7 +1373,7 @@ export default function ValobasaAdminPanel() {
     META_PIXEL_ID: "921781274061851", META_CAPI_TOKEN: "", GA4_MEASUREMENT_ID: "G-533220314", GTM_CONTAINER_ID: "GTM-W78SB3GC",
     SMS_PROVIDER_URL: "", SMS_API_KEY: "", SMS_SENDER_ID: "", SMS_TEMPLATE_ORDER_PLACED: "",
     SMS_TEMPLATE_ORDER_SHIPPED: "", COURIER_PROVIDER: "Pathao", COURIER_API_SECRET: "",
-    COURIER_CLIENT_ID: "", COURIER_STORE_ID: "", PATHAO_CLIENT_ID: "4zbqVlrdpr", PATHAO_CLIENT_SECRET: "wKrjXWP5g5M1gPl8EffHHv29XuXcsNorJXbC12rA",
+    COURIER_CLIENT_ID: "", COURIER_STORE_ID: "", PATHAO_CLIENT_ID: "", PATHAO_CLIENT_SECRET: "",
     PATHAO_CLIENT_EMAIL: "", PATHAO_CLIENT_PASSWORD: "", PATHAO_STORE_ID: "",
     PATHAO_SENDER_NAME: "GlowGoodly Store", PATHAO_SENDER_PHONE: "01700000000",
     STEADFAST_API_KEY: "", STEADFAST_SECRET_KEY: "", STEADFAST_STORE_ID: "", STEADFAST_SENDER_PHONE: "",
@@ -849,12 +1483,12 @@ export default function ValobasaAdminPanel() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to send notification");
 
-      setPushStatus(`âœ… Notification sent! ${data.fcmResult?.note || ""}`);
+      setPushStatus(`✓ Notification sent! ${data.fcmResult?.note || ""}`);
       setPushForm({ title: "", message: "", imageUrl: "", linkUrl: "/" });
       fetchData();
       triggerGlobalDataSync();
     } catch (err: any) {
-      setPushStatus(`âŒ Error: ${err.message}`);
+      setPushStatus(`❌ Error: ${err.message}`);
     } finally {
       setIsSendingPush(false);
     }
@@ -909,14 +1543,14 @@ export default function ValobasaAdminPanel() {
       });
       const data = await res.json();
       if (res.ok) {
-        setCmsStatus("âœ… Page updated successfully!");
+        setCmsStatus("✓ Page updated successfully!");
         fetchData();
         triggerGlobalDataSync();
       } else {
-        setCmsStatus(`âŒ Error: ${data.error}`);
+        setCmsStatus(`❌ Error: ${data.error}`);
       }
     } catch (err: any) {
-      setCmsStatus(`âŒ Error: ${err.message}`);
+      setCmsStatus(`❌ Error: ${err.message}`);
     }
   };
 
@@ -933,11 +1567,11 @@ export default function ValobasaAdminPanel() {
       let res = await fetch(`${API_BASE}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          email: email.trim(), 
-          password: password.trim(), 
+        body: JSON.stringify({
+          email: email.trim(),
+          password: password.trim(),
           recaptchaToken: effectiveCaptcha,
-          isAdminLogin: true 
+          isAdminLogin: true
         })
       });
       if (!res.ok && typeof window !== "undefined" && window.location.hostname === "localhost") {
@@ -945,17 +1579,17 @@ export default function ValobasaAdminPanel() {
           const fallbackRes = await fetch(`http://localhost:5000/api/auth/login`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ 
-              email: email.trim(), 
-              password: password.trim(), 
+            body: JSON.stringify({
+              email: email.trim(),
+              password: password.trim(),
               recaptchaToken: effectiveCaptcha,
-              isAdminLogin: true 
+              isAdminLogin: true
             })
           });
           if (fallbackRes.ok) {
             res = fallbackRes;
           }
-        } catch (e2) {}
+        } catch (e2) { }
       }
       const data = await res.json();
       if (res.ok && data.token && data.user) {
@@ -976,7 +1610,12 @@ export default function ValobasaAdminPanel() {
           login(data.user, data.token);
         }
         setIsAdmin(true);
-        window.location.reload();
+        setActiveTab("dashboard");
+        fetchAdminOrders();
+        fetchAdminProducts();
+        fetchAdminCategories();
+        fetchAdminBrands();
+        fetchHeroBanners();
       } else {
         setLoginError(data.error || "Invalid admin email or password.");
       }
@@ -987,8 +1626,8 @@ export default function ValobasaAdminPanel() {
           const fallbackRes = await fetch(`http://localhost:5000/api/auth/login`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ 
-              email: email.trim(), 
+            body: JSON.stringify({
+              email: email.trim(),
               password: password.trim(),
               recaptchaToken: effectiveCaptcha,
               isAdminLogin: true
@@ -1006,18 +1645,24 @@ export default function ValobasaAdminPanel() {
               localStorage.setItem("gg_user", JSON.stringify(fbData.user));
               if (login) login(fbData.user, fbData.token);
               setIsAdmin(true);
-              window.location.reload();
+              setActiveTab("dashboard");
+              fetchAdminOrders();
+              fetchAdminProducts();
+              fetchAdminCategories();
+              fetchAdminBrands();
+              fetchHeroBanners();
               return;
             }
           }
-        } catch (e3) {}
+        } catch (e3) { }
       }
       setLoginError(err?.message || "Login failed. Please try again.");
     }
   };
 
-  // Check admin session â€” strict auth guard (no auto-heal bypass)
+  // Check admin session — strict auth guard (no auto-heal bypass)
   useEffect(() => {
+    setMounted(true);
     if (typeof window === "undefined") return;
     const savedToken = localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token");
     const savedUserStr = localStorage.getItem("glowgoodly_user") || localStorage.getItem("gg_user");
@@ -1025,7 +1670,7 @@ export default function ValobasaAdminPanel() {
 
     let savedUser = user;
     if (!savedUser && savedUserStr) {
-      try { savedUser = JSON.parse(savedUserStr); } catch (e) {}
+      try { savedUser = JSON.parse(savedUserStr); } catch (e) { }
     }
 
     const userRole = (savedUser?.role || "").toLowerCase();
@@ -1059,7 +1704,7 @@ export default function ValobasaAdminPanel() {
             setLiveChatUnreadCount(unread);
           }
         }
-      } catch (e) {}
+      } catch (e) { }
     };
     fetchChatCount();
     const interval = setInterval(fetchChatCount, 5000);
@@ -1121,7 +1766,18 @@ export default function ValobasaAdminPanel() {
       }
       if (cData && Array.isArray(cData) && cData.length > 0) {
         setAdminCategories(cData);
-        setSubCategories(cData.filter((c: any) => c.parentId));
+        const subs: any[] = [];
+        cData.forEach((parent: any) => {
+          if (Array.isArray(parent.subCategories)) {
+            parent.subCategories.forEach((s: any) => {
+              subs.push({ ...s, parentId: s.parentId || parent.id });
+            });
+          }
+          if (parent.parentId) {
+            subs.push(parent);
+          }
+        });
+        setSubCategories(subs);
       }
     } catch (e) {
       console.warn("Could not fetch admin categories:", e);
@@ -1130,32 +1786,38 @@ export default function ValobasaAdminPanel() {
 
   const fetchAdminBanners = async (bypass: boolean = false) => {
     try {
-      const url = `${API_BASE}/banners?t=${Date.now()}`;
-      let bnData = await fetchWithCache(url, true);
-      if (!bnData || !Array.isArray(bnData) || bnData.length === 0) {
-        const directRes = await fetch(`${API_BASE}/admin/banners?t=${Date.now()}`).catch(() => null);
-        if (directRes && directRes.ok) bnData = await directRes.json().catch(() => null);
+      const frontendList = getFrontendHomeBanners();
+      const merged = mergeBannersWithMaster(frontendList);
+      setBanners(merged);
+      if (typeof window !== "undefined") {
+        idbGet("gg_frontend_home_banners").then((idbList) => {
+          if (Array.isArray(idbList) && idbList.length > 0) {
+            setBanners(mergeBannersWithMaster(idbList));
+          }
+        });
       }
-      setBanners(mergeBannersWithMaster(bnData && Array.isArray(bnData) ? bnData : []));
     } catch (e) {
-      console.warn("Could not fetch admin banners:", e);
-      setBanners(mergeBannersWithMaster([]));
+      console.warn("Could not load admin banners:", e);
+      setBanners(mergeBannersWithMaster(getFrontendHomeBanners()));
     }
   };
 
   const fetchHeroBanners = async (bypass: boolean = false) => {
     try {
       setLoadingHeroBanners(true);
-      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
-      const res = await fetch(`${API_BASE}/hero-banners?all=true${bypass ? '&bypass=true&t=' + Date.now() : ''}`, {
-        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {}
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setHeroBanners(Array.isArray(data) ? data : []);
+      const frontendHeroList = getFrontendHeroBanners();
+      if (frontendHeroList.length > 0) {
+        setHeroBanners(frontendHeroList);
+      }
+      if (typeof window !== "undefined") {
+        idbGet("gg_frontend_hero_banners").then((idbHero) => {
+          if (Array.isArray(idbHero) && idbHero.length > 0) {
+            setHeroBanners(idbHero);
+          }
+        });
       }
     } catch (e) {
-      console.warn("Could not fetch hero banners:", e);
+      console.warn("Could not load hero banners:", e);
     } finally {
       setLoadingHeroBanners(false);
     }
@@ -1166,7 +1828,7 @@ export default function ValobasaAdminPanel() {
     try {
       let oData = null;
       if (activeToken) {
-        const res = await safeFetch(`${API_BASE}/orders/all` + (bypass ? `?t=${Date.now()}` : ""), { headers: { Authorization: `Bearer ${activeToken}` } });
+        const res = await safeFetch(`${API_BASE}/orders/all` + (bypass ? `?t=${Date.now()}` : ""), { headers: getAuthHeader(activeToken) });
         if (res && res.ok) oData = await res.json();
       }
       if (!oData || !Array.isArray(oData) || oData.length === 0) {
@@ -1258,11 +1920,7 @@ export default function ValobasaAdminPanel() {
         safeJson(careersAppsRes)
       ]);
 
-      if (bnData && Array.isArray(bnData) && bnData.length > 0) {
-        setBanners(mergeBannersWithMaster(bnData));
-      } else {
-        fetchAdminBanners(bypass);
-      }
+      fetchAdminBanners(bypass);
       fetchHeroBanners(bypass);
       if (stfData && Array.isArray(stfData)) setStaffList(stfData);
       if (csData && Array.isArray(csData)) {
@@ -1306,7 +1964,18 @@ export default function ValobasaAdminPanel() {
       }
       if (cData && Array.isArray(cData) && cData.length > 0) {
         setAdminCategories(cData);
-        setSubCategories(cData.filter((c: any) => c.parentId));
+        const subs: any[] = [];
+        cData.forEach((parent: any) => {
+          if (Array.isArray(parent.subCategories)) {
+            parent.subCategories.forEach((s: any) => {
+              subs.push({ ...s, parentId: s.parentId || parent.id });
+            });
+          }
+          if (parent.parentId) {
+            subs.push(parent);
+          }
+        });
+        setSubCategories(subs);
       } else {
         fetchAdminCategories(bypass);
       }
@@ -1344,7 +2013,7 @@ export default function ValobasaAdminPanel() {
     try {
       const res = await fetch(`${API_BASE}/banners/${id}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeader(token)
       });
       if (res.ok) {
         clearAllCache();
@@ -1392,19 +2061,6 @@ export default function ValobasaAdminPanel() {
     }
   }, [isAdmin, token]);
 
-  // Restore persisted tab from URL param or localStorage on refresh
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const urlTab = params.get("tab");
-      const savedTab = localStorage.getItem("glowgoodly_admin_active_tab");
-      const initial = urlTab || savedTab;
-      if (initial && initial !== "dashboard") {
-        navigateTo(initial);
-      }
-    }
-  }, []);
-
   // Top Selling Products (with images from adminProducts)
   const topSellingProducts = useMemo(() => {
     // Build a product image map from adminProducts
@@ -1435,19 +2091,6 @@ export default function ValobasaAdminPanel() {
     });
 
     const list = Array.from(map.values()).sort((a, b) => b.unitsSold - a.unitsSold);
-    if (list.length === 0 && adminProducts.length > 0) {
-      return adminProducts.slice(0, 10).map((p, idx) => ({
-        id: p.id,
-        name: p.name,
-        brandName: p.brand?.name || "GlowGoodly",
-        unitsSold: Math.floor(Math.random() * 80) + 12,
-        totalRevenue: (p.variants?.[0]?.price || 500) * (Math.floor(Math.random() * 80) + 12),
-        image: p.images?.[0]?.url || p.imageUrl || "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80",
-        price: p.variants?.[0]?.price || 500,
-        costPrice: p.variants?.[0]?.costPrice || 0,
-        stock: p.variants?.[0]?.stock || 50
-      })).sort((a, b) => b.unitsSold - a.unitsSold);
-    }
     return list;
   }, [orders, adminProducts]);
 
@@ -1673,8 +2316,13 @@ export default function ValobasaAdminPanel() {
         total: item.total
       }));
 
+      const itemsSubtotal = itemsPayload.reduce((acc: number, i: any) => acc + (i.total || 0), 0);
       const deliveryFee = Math.max(0, parseFloat(manualOrderDeliveryFee) || 0);
       const discount = Math.max(0, parseFloat(manualOrderDiscount) || 0);
+      const grandTotal = Math.max(0, itemsSubtotal + deliveryFee - discount);
+      const paidVal = Math.max(0, parseFloat(manualOrderPaidAmount) || 0);
+      const dueVal = Math.max(0, grandTotal - paidVal);
+      const computedPaymentStatus = (paidVal >= grandTotal && grandTotal > 0) ? "Paid" : (paidVal > 0 ? "Partial Paid" : manualOrderCustomer.paymentStatus);
 
       const res = await fetch(`${API_BASE}/orders`, {
         method: "POST",
@@ -1687,10 +2335,14 @@ export default function ValobasaAdminPanel() {
           zone: manualOrderCustomer.zone,
           deliveryZone: manualOrderCustomer.zone,
           paymentMethod: manualOrderCustomer.paymentMethod,
-          paymentStatus: manualOrderCustomer.paymentStatus,
+          paymentStatus: computedPaymentStatus,
           shippingFee: deliveryFee,
           discount: discount,
-          notes: manualOrderCustomer.notes || "POS / Manual Order by Admin",
+          paidAmount: paidVal,
+          dueAmount: dueVal,
+          notes: manualOrderCustomer.notes
+            ? `${manualOrderCustomer.notes}${paidVal > 0 ? ` [Paid: Tk ${paidVal}, Due: Tk ${dueVal}]` : ''}`
+            : (paidVal > 0 ? `POS Order [Paid: Tk ${paidVal}, Due: Tk ${dueVal}]` : "POS / Manual Order by Admin"),
           isManualOrder: true,
           items: itemsPayload
         })
@@ -1698,9 +2350,13 @@ export default function ValobasaAdminPanel() {
 
       if (res.ok) {
         const data = await res.json();
-        const createdOrder = data.order;
-        alert(`ðŸŽ‰ Order #${createdOrder.orderNumber} created successfully! Stock has been deducted.`);
-        
+        const createdOrder = {
+          ...data.order,
+          paidAmount: paidVal,
+          dueAmount: dueVal
+        };
+        alert(`🎉 Order #${createdOrder.orderNumber} created successfully! Stock has been deducted.`);
+
         // Reset form
         setManualOrderModalOpen(false);
         setManualOrderItems([]);
@@ -1716,6 +2372,7 @@ export default function ValobasaAdminPanel() {
         });
         setManualOrderDeliveryFee("70");
         setManualOrderDiscount("0");
+        setManualOrderPaidAmount("");
 
         // Refresh data in background
         clearAllCache();
@@ -1850,14 +2507,28 @@ export default function ValobasaAdminPanel() {
 
   const fetchCareersAdmin = async () => {
     try {
-      const res = await safeFetch(`${API_BASE}/careers`);
-      if (res && res.ok) {
-        const data = await res.json().catch(() => ({}));
-        if (data.jobs) setCareersJobsList(data.jobs);
-      }
       const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      let fetched = false;
       if (activeToken) {
-        const aRes = await safeFetch(`${API_BASE}/careers/applications`, { headers: { Authorization: `Bearer ${activeToken}` } });
+        const adminRes = await safeFetch(`${API_BASE}/careers/admin/jobs`, { headers: getAuthHeader(activeToken) });
+        if (adminRes && adminRes.ok) {
+          const aJobs = await adminRes.json().catch(() => null);
+          if (Array.isArray(aJobs)) {
+            setCareersJobsList(aJobs);
+            fetched = true;
+          }
+        }
+      }
+      if (!fetched) {
+        const res = await safeFetch(`${API_BASE}/careers`);
+        if (res && res.ok) {
+          const data = await res.json().catch(() => ({}));
+          const list = Array.isArray(data) ? data : (Array.isArray(data?.jobs) ? data.jobs : []);
+          setCareersJobsList(list);
+        }
+      }
+      if (activeToken) {
+        const aRes = await safeFetch(`${API_BASE}/careers/applications`, { headers: getAuthHeader(activeToken) });
         if (aRes && aRes.ok) {
           const aData = await aRes.json().catch(() => []);
           setCareersApplicationsList(Array.isArray(aData) ? aData : []);
@@ -1865,6 +2536,31 @@ export default function ValobasaAdminPanel() {
       }
     } catch (e) {
       console.warn("Could not fetch careers data:", e);
+    }
+  };
+
+  const handleDeleteAllJobOpenings = async () => {
+    if (careersJobsList.length === 0) {
+      alert("No active job postings to delete.");
+      return;
+    }
+    if (!confirm(`Are you sure you want to delete ALL (${careersJobsList.length}) job openings? This cannot be undone.`)) return;
+    setCareersJobsList([]);
+    const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+    try {
+      const res = await fetch(`${API_BASE}/careers/jobs/delete-all`, {
+        method: "POST",
+        headers: getAuthHeader(activeToken)
+      });
+      if (res.ok) {
+        alert("All job openings have been deleted successfully.");
+        fetchCareersAdmin();
+      } else {
+        alert("Failed to delete all jobs on server.");
+        fetchCareersAdmin();
+      }
+    } catch (e) {
+      console.warn("Delete all jobs error:", e);
     }
   };
 
@@ -1878,13 +2574,18 @@ export default function ValobasaAdminPanel() {
       const method = isEdit ? "PUT" : "POST";
       const res = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${activeToken}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
         body: JSON.stringify(jobFormData)
       });
       if (res.ok) {
         alert(isEdit ? "Job opening updated successfully!" : "Job opening published successfully!");
         setShowJobModal(false);
         setIsEditingJob(false);
+        const savedData = { ...jobFormData, id: jobFormData.id || ("job-" + Date.now()) };
+        setCareersJobsList(prev => {
+          if (isEdit) return prev.map(j => j.id === savedData.id ? savedData : j);
+          return [savedData, ...prev];
+        });
         setJobFormData({ id: "", role: "", department: "RETAIL SALES", type: "Full Time", location: "Dhaka Flagship Outlet", salary: "", experience: "", requirements: "", responsibilities: "", isActive: true });
         fetchCareersAdmin();
       } else {
@@ -1898,39 +2599,87 @@ export default function ValobasaAdminPanel() {
 
   const handleDeleteJobOpening = async (id: string, roleName: string) => {
     if (!confirm(`Are you sure you want to delete job opening for '${roleName}'?`)) return;
+    setCareersJobsList(prev => prev.filter(j => j.id !== id));
     const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
     try {
       const res = await fetch(`${API_BASE}/careers/jobs/${id}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${activeToken}` }
+        headers: getAuthHeader(activeToken)
       });
       if (res.ok) {
         alert("Job opening deleted successfully.");
         fetchCareersAdmin();
-      } else {
-        alert("Failed to delete job.");
       }
     } catch (e) {
-      alert("Error deleting job opening.");
+      console.warn("Delete job error:", e);
     }
   };
 
   const handleDeleteApplication = async (id: string, applicantName: string) => {
     if (!confirm(`Are you sure you want to delete application from '${applicantName}'?`)) return;
+    setCareersApplicationsList(prev => prev.filter(a => a.id !== id));
     const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
     try {
       const res = await fetch(`${API_BASE}/careers/applications/${id}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${activeToken}` }
+        headers: getAuthHeader(activeToken)
       });
       if (res.ok) {
         alert("Application deleted successfully.");
         fetchCareersAdmin();
-      } else {
-        alert("Failed to delete application.");
       }
     } catch (e) {
-      alert("Error deleting application.");
+      console.warn("Delete application error:", e);
+    }
+  };
+
+  // Product Reviews Management
+  const fetchAdminReviews = async () => {
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/admin/reviews`, {
+        headers: getAuthHeader(activeToken),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAdminReviews(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.warn("Error fetching reviews:", e);
+    }
+  };
+
+  const handleDeleteReview = async (reviewId: string) => {
+    if (!confirm("Are you sure you want to permanently delete this customer review?")) return;
+    setAdminReviews(prev => prev.filter(r => r.id !== reviewId));
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/admin/reviews/${reviewId}`, {
+        method: "DELETE",
+        headers: getAuthHeader(activeToken),
+      });
+      if (res.ok) {
+        alert("Review deleted successfully!");
+        fetchAdminReviews();
+      }
+    } catch (e) {
+      alert("Error deleting review");
+    }
+  };
+
+  const handleApproveReview = async (reviewId: string) => {
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/admin/reviews/${reviewId}/approve`, {
+        method: "PUT",
+        headers: getAuthHeader(activeToken),
+      });
+      if (res.ok) {
+        alert("Review approved!");
+        setAdminReviews(prev => prev.map(r => r.id === reviewId ? { ...r, isApproved: true } : r));
+      }
+    } catch (e) {
+      alert("Error approving review");
     }
   };
 
@@ -1961,7 +2710,7 @@ export default function ValobasaAdminPanel() {
             try {
               const webp = canvas.toDataURL("image/webp", 0.85);
               if (webp && webp.startsWith("data:image/webp")) return resolve(webp);
-            } catch (_) {}
+            } catch (_) { }
             resolve(canvas.toDataURL("image/jpeg", 0.88));
           } catch (e) {
             resolve(src);
@@ -1984,114 +2733,27 @@ export default function ValobasaAdminPanel() {
 
   const handleDesktopImageUpload = async (fileOrUrl: File | string, currentSlotPage?: string) => {
     setIsResizingBanner(true);
-    setAutoResizeStatus("âš¡ Auto-generating responsive Mobile & Tablet sizes from Desktop image...");
+    setAutoResizeStatus("⚡ Auto-generating responsive Mobile & Tablet sizes from Desktop image...");
     try {
       const pageType = (currentSlotPage || bannerForm.page || "").toLowerCase();
       const titleType = (bannerForm.title || "").toLowerCase();
 
-      // Scale image to exactly targetW wide, canvas height = auto (preserves aspect ratio)
-      // â†’ Zero white space, zero cropping, full image always visible, fills full width
-      const renderCanvas = (img: HTMLImageElement, targetW: number): string => {
-        const scale = targetW / img.width;
-        const scaledW = Math.round(img.width * scale);
-        const scaledH = Math.round(img.height * scale);
-
-        const canvas = document.createElement("canvas");
-        canvas.width = scaledW;
-        canvas.height = scaledH;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return img.src;
-
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(img, 0, 0, scaledW, scaledH);
-
-        // Compress to WebP (or JPEG fallback) â€” drastically reduces 5MB PNGs to ~60-100KB
-        try {
-          const webpData = canvas.toDataURL("image/webp", 0.85);
-          if (webpData && webpData.startsWith("data:image/webp")) {
-            return webpData;
-          }
-        } catch (_) {}
-        return canvas.toDataURL("image/jpeg", 0.88);
-      };
-
-      const processSrc = (src: string) => {
-        return new Promise<{ desktop: string; mobile: string; tablet: string }>((resolve) => {
-          const img = new Image();
-          if (src.startsWith("http")) {
-            img.crossOrigin = "anonymous";
-          }
-          img.onload = () => {
-            try {
-              const isHero = pageType.includes("hero") || pageType.includes("slide") || titleType.includes("hero") || titleType.includes("slide");
-              const isWide = pageType.includes("wide") || pageType.includes("panoramic") || titleType.includes("wide");
-              const isCategoryOrConcern = pageType.includes("category") || pageType.includes("concern") || titleType.includes("category") || titleType.includes("concern");
-
-              let desktop = src;
-              let tablet = src;
-              let mobile = src;
-
-              if (isHero) {
-                // Each version scaled to target width, height auto â€” no white space, no crop
-                desktop = renderCanvas(img, 1920);
-                tablet  = renderCanvas(img, 1024);
-                mobile  = renderCanvas(img, 750);
-              } else if (isWide) {
-                desktop = renderCanvas(img, 1200);
-                tablet  = renderCanvas(img, 1024);
-                mobile  = renderCanvas(img, 750);
-              } else if (isCategoryOrConcern) {
-                desktop = renderCanvas(img, 400);
-                tablet  = renderCanvas(img, 400);
-                mobile  = renderCanvas(img, 400);
-              } else {
-                // Square 1:1 cards (deals, brand offers, bogo, combos, offers, clearance)
-                desktop = renderCanvas(img, 600);
-                tablet  = renderCanvas(img, 600);
-                mobile  = renderCanvas(img, 600);
-              }
-
-              resolve({ desktop, mobile, tablet });
-            } catch (err) {
-              console.warn("Canvas crop fallback:", err);
-              resolve({ desktop: src, mobile: src, tablet: src });
-            }
-          };
-          img.onerror = () => {
-            resolve({ desktop: src, mobile: src, tablet: src });
-          };
-          img.src = src;
-        });
-      };
-
-      let baseSrc = "";
-      if (typeof fileOrUrl === "string") {
-        baseSrc = fileOrUrl;
-      } else {
-        baseSrc = await new Promise<string>((res) => {
-          const reader = new FileReader();
-          reader.onload = (e) => res((e.target?.result as string) || "");
-          reader.onerror = () => res("");
-          reader.readAsDataURL(fileOrUrl);
-        });
-      }
-
-      if (baseSrc) {
-        const sizes = await processSrc(baseSrc);
+      const slot = currentSlotPage || bannerForm.page || "hero";
+      const optimized = await compressBannerImage(fileOrUrl, slot);
+      if (optimized) {
         setBannerForm((prev) => ({
           ...prev,
-          imageUrl: sizes.desktop,
-          mobileImageUrl: sizes.mobile,
-          tabletImageUrl: sizes.tablet
+          imageUrl: optimized,
+          mobileImageUrl: optimized,
+          tabletImageUrl: optimized
         }));
-        setAutoResizeStatus("âœ… Successfully auto-resized & optimized Desktop, Tablet & Mobile images!");
-        setTimeout(() => setAutoResizeStatus(""), 6000);
-        return sizes;
+        setAutoResizeStatus("✓ Image optimized & ready to save!");
+        setTimeout(() => setAutoResizeStatus(""), 4000);
+        return { desktop: optimized, mobile: optimized, tablet: optimized };
       }
     } catch (err) {
       console.error("Auto-resize error:", err);
-      setAutoResizeStatus("⚠️ Error auto-resizing image.");
+      setAutoResizeStatus("⚠️  Error auto-resizing image.");
     } finally {
       setIsResizingBanner(false);
     }
@@ -2135,200 +2797,733 @@ export default function ValobasaAdminPanel() {
     }
     try {
       setIsUploadingHero(true);
-      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
-      
-      const formData = new FormData();
-      formData.append("title", heroBannerForm.title || "GlowGoodly Hero Banner");
-      formData.append("subtitle", heroBannerForm.subtitle || "");
-      formData.append("ctaLink", heroBannerForm.ctaLink || "/shop");
-      formData.append("order", String(heroBannerForm.order || 1));
-      formData.append("isActive", String(heroBannerForm.isActive));
-      formData.append("mediaType", heroBannerForm.mediaType || "image");
-
-      if (heroBannerForm.mediaFile) {
-        formData.append("mediaFile", heroBannerForm.mediaFile);
-      }
-      if (heroBannerForm.mediaPreview && heroBannerForm.mediaPreview.startsWith("data:")) {
-        formData.append("mediaBase64", heroBannerForm.mediaPreview);
-        formData.append("originalFilename", heroBannerForm.mediaFile?.name || "hero-media");
+      let finalMediaUrl = heroBannerForm.mediaPreview;
+      if (heroBannerForm.mediaType === "image" && (heroBannerForm.mediaFile || heroBannerForm.mediaPreview)) {
+        const compressed = await compressHeroImage(heroBannerForm.mediaFile || heroBannerForm.mediaPreview);
+        if (compressed) finalMediaUrl = compressed;
       }
 
-      const res = await fetch(`${API_BASE}/hero-banners`, {
-        method: "POST",
-        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {},
-        body: formData
+      const newSlide = {
+        id: `hero-slide-${Date.now()}`,
+        title: heroBannerForm.title || "GlowGoodly Hero Banner",
+        subtitle: heroBannerForm.subtitle || "",
+        ctaLink: heroBannerForm.ctaLink || "/shop",
+        order: Number(heroBannerForm.order) || (heroBanners.length + 1),
+        isActive: heroBannerForm.isActive !== false,
+        mediaType: heroBannerForm.mediaType || "image",
+        mediaUrl: finalMediaUrl,
+        imageUrl: finalMediaUrl,
+        mobileImageUrl: finalMediaUrl,
+        tabletImageUrl: finalMediaUrl,
+        updatedAt: Date.now()
+      };
+
+      // 1. Remove from deleted IDs
+      if (typeof window !== "undefined") {
+        try {
+          const stored = localStorage.getItem("gg_deleted_banner_ids");
+          if (stored) {
+            const arr: string[] = JSON.parse(stored);
+            localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(arr.filter(x => x !== newSlide.id && x !== newSlide.title)));
+          }
+        } catch (_) { }
+      }
+
+      // 2. Save directly in frontend hero banners store
+      const currentHeroList = getFrontendHeroBanners();
+      const updatedHeroList = [newSlide, ...currentHeroList.filter((b: any) => b && b.id !== newSlide.id)];
+      saveFrontendHeroBanners(updatedHeroList);
+      setHeroBanners(updatedHeroList);
+
+      // 3. Also mirror into frontend home banners store
+      const currentHomeBanners = getFrontendHomeBanners();
+      const heroMasterItem = {
+        id: newSlide.id,
+        title: newSlide.title,
+        imageUrl: newSlide.imageUrl,
+        mobileImageUrl: newSlide.imageUrl,
+        tabletImageUrl: newSlide.imageUrl,
+        linkUrl: newSlide.ctaLink,
+        page: "Hero Slides",
+        isActive: newSlide.isActive,
+        sortOrder: newSlide.order,
+        updatedAt: Date.now()
+      };
+      const updatedHomeBanners = [heroMasterItem, ...currentHomeBanners.filter((b: any) => b && b.id !== newSlide.id)];
+      saveFrontendHomeBanners(updatedHomeBanners);
+      setBanners(mergeBannersWithMaster(updatedHomeBanners));
+
+      setHeroBannerForm({
+        title: "",
+        subtitle: "",
+        ctaLink: "/shop",
+        order: updatedHeroList.length + 1,
+        isActive: true,
+        mediaFile: null,
+        mediaPreview: "",
+        mediaType: "image"
       });
 
-      if (res.ok) {
-        alert("🎉 Hero Banner media uploaded & published successfully!");
-        setHeroBannerForm({
-          title: "",
-          subtitle: "",
-          ctaLink: "/shop",
-          order: heroBanners.length + 2,
-          isActive: true,
-          mediaFile: null,
-          mediaPreview: "",
-          mediaType: "image"
-        });
-        clearAllCache();
-        triggerGlobalDataSync();
-        fetchHeroBanners(true);
-      } else {
-        const d = await res.json().catch(() => ({}));
-        alert(d.error || "Failed to upload hero banner.");
-      }
-    } catch (err) {
-      alert("Error uploading hero banner media.");
+      clearAllCache();
+      triggerGlobalDataSync();
+      alert(`🎉 Hero Banner "${newSlide.title}" uploaded & saved in frontend successfully!\n\nHomepage Hero slider will display this slide immediately.`);
+    } catch (err: any) {
+      alert(`Error uploading hero banner: ${err?.message || err}`);
     } finally {
       setIsUploadingHero(false);
     }
   };
 
-  const handleToggleHeroBanner = async (banner: any) => {
+  const handleToggleHeroBanner = (banner: any) => {
+    if (!banner) return;
     try {
-      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
-      const newStatus = !banner.isActive;
-      const res = await fetch(`${API_BASE}/hero-banners/${banner.id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {})
-        },
-        body: JSON.stringify({ isActive: newStatus })
-      });
-      if (res.ok) {
-        setHeroBanners(prev => prev.map(b => b.id === banner.id ? { ...b, isActive: newStatus } : b));
-        clearAllCache();
-        triggerGlobalDataSync();
-      }
+      const currentStatus = banner.isActive !== false;
+      const newStatus = !currentStatus;
+      const currentList = getFrontendHeroBanners();
+      const updatedList = currentList.map((b: any) => (b && b.id === banner.id) ? { ...b, isActive: newStatus, updatedAt: Date.now() } : b);
+      saveFrontendHeroBanners(updatedList);
+      setHeroBanners(updatedList);
+
+      // Also update home banners master list
+      const currentBanners = getFrontendHomeBanners();
+      const updatedBanners = currentBanners.map((b: any) => (b && b.id === banner.id) ? { ...b, isActive: newStatus, updatedAt: Date.now() } : b);
+      saveFrontendHomeBanners(updatedBanners);
+      setBanners(mergeBannersWithMaster(updatedBanners));
+
+      clearAllCache();
+      triggerGlobalDataSync();
     } catch (e) {
-      alert("Error updating hero banner status.");
+      console.error("Error updating hero banner status:", e);
     }
   };
 
-  const handleDeleteHeroBanner = async (banner: any) => {
-    if (!confirm(`Are you sure you want to permanently delete Hero Banner "${banner.title || 'Untitled'}" and delete its media file from server disk?`)) return;
+  const handleDeleteHeroBanner = (banner: any) => {
+    if (!banner) return;
+    if (!confirm(`Are you sure you want to delete Hero Banner "${banner.title || 'Untitled'}" from frontend?`)) return;
     try {
-      setHeroBanners(prev => prev.filter(b => b.id !== banner.id));
-      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
-      const res = await fetch(`${API_BASE}/hero-banners/${banner.id}`, {
-        method: "DELETE",
-        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : {}
-      });
-      if (res.ok) {
-        alert("Hero banner and media file permanently deleted!");
-        clearAllCache();
-        triggerGlobalDataSync();
-        fetchHeroBanners(true);
-      } else {
-        const err = await res.json().catch(() => ({}));
-        alert(err.error || "Failed to delete hero banner.");
-        fetchHeroBanners(true);
+      const currentList = getFrontendHeroBanners();
+      const updatedList = currentList.filter((b: any) => b && b.id !== banner.id && b.title !== banner.title);
+      saveFrontendHeroBanners(updatedList);
+      setHeroBanners(updatedList);
+
+      // Save deleted ID to gg_deleted_banner_ids
+      if (typeof window !== "undefined") {
+        try {
+          const stored = localStorage.getItem("gg_deleted_banner_ids");
+          const arr: string[] = stored ? JSON.parse(stored) : [];
+          if (!arr.includes(banner.id)) arr.push(banner.id);
+          localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(arr));
+        } catch (_) { }
       }
+
+      // Also remove from gg_frontend_home_banners & banners
+      const currentBanners = getFrontendHomeBanners();
+      const updatedBanners = currentBanners.filter((b: any) => b && b.id !== banner.id && b.title !== banner.title);
+      saveFrontendHomeBanners(updatedBanners);
+      setBanners(mergeBannersWithMaster(updatedBanners));
+
+      clearAllCache();
+      triggerGlobalDataSync();
+      alert(`✓ Hero Banner "${banner.title || 'Untitled'}" deleted successfully from frontend!`);
     } catch (e) {
       alert("Error deleting hero banner.");
-      fetchHeroBanners(true);
     }
   };
 
-  // Banner
-  const handleSaveBanner = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!bannerForm.title || !bannerForm.imageUrl) {
-      alert("Title and Desktop Banner Image are required.");
-      return;
-    }
+  const handleHeroChangePicture = async (banner: any, file: File) => {
+    if (!banner || !file) return;
     try {
-      let method = bannerForm.id ? "PATCH" : "POST";
-      let url = bannerForm.id ? `${API_BASE}/banners/${bannerForm.id}` : `${API_BASE}/banners`;
-      
-      let res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json", ...getAuthHeader() },
-        body: JSON.stringify(bannerForm)
-      });
+      const mime = file.type ? file.type.toLowerCase() : "";
+      const isVideo = mime.startsWith("video/") || file.name.endsWith(".mp4") || file.name.endsWith(".webm");
+      const isGif = mime === "image/gif" || file.name.endsWith(".gif");
+      const mediaType: "image" | "video" | "gif" = isVideo ? "video" : isGif ? "gif" : "image";
 
-      if (!res.ok && bannerForm.id) {
-        // Fallback to PUT alias endpoint
-        res = await fetch(`${API_BASE}/admin/banners/${bannerForm.id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json", ...getAuthHeader() },
-          body: JSON.stringify(bannerForm)
+      let finalMedia = "";
+      if (mediaType === "image") {
+        finalMedia = await compressHeroImage(file);
+      } else {
+        finalMedia = await new Promise<string>((res) => {
+          const reader = new FileReader();
+          reader.onload = (e) => res((e.target?.result as string) || "");
+          reader.readAsDataURL(file);
         });
       }
 
-      if (res.ok) {
-        if (typeof window !== "undefined") {
-          try {
-            const stored = localStorage.getItem("gg_deleted_banner_ids");
-            if (stored) {
-              const arr: string[] = JSON.parse(stored);
-              const filtered = arr.filter(x => x !== bannerForm.id && x !== bannerForm.page);
-              localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(filtered));
-            }
-          } catch (e) {}
+      if (!finalMedia) return;
+
+      const currentList = getFrontendHeroBanners();
+      const idx = currentList.findIndex((b: any) => b && b.id === banner.id);
+      const updatedSlide = {
+        ...(idx >= 0 ? currentList[idx] : banner),
+        id: banner.id,
+        mediaType,
+        mediaUrl: finalMedia,
+        imageUrl: finalMedia,
+        mobileImageUrl: finalMedia,
+        tabletImageUrl: finalMedia,
+        updatedAt: Date.now()
+      };
+      const updatedList = currentList.map((b: any) => (b && b.id === banner.id) ? updatedSlide : b);
+      if (idx < 0) updatedList.unshift(updatedSlide);
+
+      saveFrontendHeroBanners(updatedList);
+      setHeroBanners(updatedList);
+
+      // Also update home banners master list
+      const currentBanners = getFrontendHomeBanners();
+      const updatedBanners = currentBanners.map((b: any) => (b && b.id === banner.id) ? { ...b, imageUrl: finalMedia, mobileImageUrl: finalMedia, tabletImageUrl: finalMedia, updatedAt: Date.now() } : b);
+      saveFrontendHomeBanners(updatedBanners);
+      setBanners(mergeBannersWithMaster(updatedBanners));
+
+      clearAllCache();
+      triggerGlobalDataSync();
+      alert(`✓ Picture updated for Hero Banner "${banner.title}" in frontend!\nHomepage hero slider will show new image immediately.`);
+    } catch (err: any) {
+      alert(`Error changing hero picture: ${err?.message || err}`);
+    }
+  };
+
+  const handleHeroChangeLink = (banner: any) => {
+    if (!banner) return;
+    const newL = prompt(`Enter new destination URL / link for Hero Banner "${banner.title}":`, banner.ctaLink || banner.linkUrl || "/shop");
+    if (newL !== null && newL.trim()) {
+      const updatedUrl = newL.trim();
+      const currentList = getFrontendHeroBanners();
+      const updatedList = currentList.map((b: any) => (b && b.id === banner.id) ? { ...b, ctaLink: updatedUrl, linkUrl: updatedUrl, updatedAt: Date.now() } : b);
+      saveFrontendHeroBanners(updatedList);
+      setHeroBanners(updatedList);
+
+      const currentBanners = getFrontendHomeBanners();
+      const updatedBanners = currentBanners.map((b: any) => (b && b.id === banner.id) ? { ...b, linkUrl: updatedUrl, updatedAt: Date.now() } : b);
+      saveFrontendHomeBanners(updatedBanners);
+      setBanners(mergeBannersWithMaster(updatedBanners));
+
+      clearAllCache();
+      triggerGlobalDataSync();
+      alert(`✓ Link updated for Hero Banner "${banner.title}" in frontend!\n🔗 New URL: ${updatedUrl}`);
+    }
+  };
+
+  const renderHeroBannerSection = () => {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "24px", marginBottom: "10px" }}>
+        {/* Header Box with Recommended Dimensions */}
+        <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 2px 10px rgba(0,0,0,0.04)", borderLeft: "5px solid #8b5cf6" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span style={{ fontSize: "24px" }}>🎬</span>
+                <h1 style={{ fontSize: "22px", fontWeight: "900", color: "#0f172a", margin: 0 }}>
+                  Homepage Hero Banner (1920×600) — Upload & Manage Slides
+                </h1>
+                <span style={{ backgroundColor: "#ede9fe", color: "#7c3aed", fontSize: "11.5px", fontWeight: "800", padding: "3px 10px", borderRadius: "12px" }}>
+                  1920 × 600 px
+                </span>
+                <span style={{ backgroundColor: "#dcfce7", color: "#166534", fontSize: "11px", fontWeight: "800", padding: "3px 8px", borderRadius: "6px" }}>
+                  ⚡ 100% Frontend Persistent
+                </span>
+              </div>
+              <p style={{ color: "#64748b", fontSize: "13.5px", margin: "6px 0 0 0", maxWidth: "840px" }}>
+                Upload, replace, and change pictures for Homepage Hero slides. Supports <strong>High-Resolution Images (.jpg, .png, .webp)</strong>, <strong>Animated GIFs (.gif)</strong>, and <strong>HD Videos (.mp4, .webm)</strong>. Changes take effect immediately on the homepage without server network errors.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const refreshed = getFrontendHeroBanners();
+                setHeroBanners(refreshed);
+                alert("✓ Hero banners reloaded from frontend storage!");
+              }}
+              style={{ backgroundColor: "#f8fafc", color: "#475569", border: "1.5px solid #cbd5e1", padding: "8px 16px", borderRadius: "8px", fontWeight: "700", fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
+            >
+              🔄 Refresh Hero Slides
+            </button>
+          </div>
+
+          {/* Dimension Badges */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px", marginTop: "18px" }}>
+            <div style={{ backgroundColor: "#f5f3ff", border: "1px solid #ddd6fe", padding: "12px 16px", borderRadius: "8px" }}>
+              <div style={{ fontSize: "11px", fontWeight: "800", color: "#7c3aed", textTransform: "uppercase" }}>📐 Recommended Dimensions</div>
+              <div style={{ fontSize: "15px", fontWeight: "900", color: "#4c1d95", marginTop: "3px" }}>1920 × 600 px (16:5)</div>
+              <div style={{ fontSize: "11.5px", color: "#6d28d9", marginTop: "2px" }}>Auto-centers on Mobile (750x750) & Tablets</div>
+            </div>
+            <div style={{ backgroundColor: "#eff6ff", border: "1px solid #bfdbfe", padding: "12px 16px", borderRadius: "8px" }}>
+              <div style={{ fontSize: "11px", fontWeight: "800", color: "#2563eb", textTransform: "uppercase" }}>🎥 Video Specifications</div>
+              <div style={{ fontSize: "15px", fontWeight: "900", color: "#1e3a8a", marginTop: "3px" }}>MP4 / WEBM (AutoPlay)</div>
+              <div style={{ fontSize: "11.5px", color: "#1d4ed8", marginTop: "2px" }}>Seamless muted video loop on homepage</div>
+            </div>
+            <div style={{ backgroundColor: "#ecfdf5", border: "1px solid #a7f3d0", padding: "12px 16px", borderRadius: "8px" }}>
+              <div style={{ fontSize: "11px", fontWeight: "800", color: "#059669", textTransform: "uppercase" }}>🖼️ Images & Animated GIFs</div>
+              <div style={{ fontSize: "15px", fontWeight: "900", color: "#064e3b", marginTop: "3px" }}>JPG / PNG / WEBP / GIF</div>
+              <div style={{ fontSize: "11.5px", color: "#047857", marginTop: "2px" }}>Instant auto-crop & compression</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Upload New Hero Banner Form */}
+        <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 2px 10px rgba(0,0,0,0.04)" }}>
+          <h2 style={{ fontSize: "17px", fontWeight: "800", color: "#0f172a", margin: "0 0 16px 0", display: "flex", alignItems: "center", gap: "8px" }}>
+            <span>➕</span> Upload New Hero Banner Media
+          </h2>
+
+          <form onSubmit={handleUploadHeroBanner} style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+            {/* File Dropzone & Live Preview */}
+            <div style={{ border: "2px dashed #cbd5e1", borderRadius: "12px", padding: "24px", backgroundColor: "#f8fafc", textAlign: "center" }}>
+              {heroBannerForm.mediaPreview ? (
+                <div>
+                  <div style={{ width: "100%", maxWidth: "800px", margin: "0 auto", borderRadius: "10px", overflow: "hidden", boxShadow: "0 4px 15px rgba(0,0,0,0.15)", backgroundColor: "#0f172a", position: "relative" }}>
+                    {heroBannerForm.mediaType === "video" ? (
+                      <video
+                        src={heroBannerForm.mediaPreview}
+                        controls
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                        style={{ width: "100%", height: "250px", objectFit: "cover", display: "block" }}
+                      />
+                    ) : (
+                      <img
+                        src={heroBannerForm.mediaPreview}
+                        alt="Live Preview"
+                        style={{ width: "100%", height: "250px", objectFit: "cover", display: "block" }}
+                      />
+                    )}
+                    <div style={{ position: "absolute", top: "12px", right: "12px", backgroundColor: "rgba(0,0,0,0.75)", color: "#ffffff", fontSize: "11.5px", fontWeight: "800", padding: "4px 10px", borderRadius: "6px", backdropFilter: "blur(4px)" }}>
+                      {heroBannerForm.mediaType === "video" ? "🎥 VIDEO PREVIEW" : heroBannerForm.mediaType === "gif" ? "⚡ ANIMATED GIF" : "🖼️ IMAGE PREVIEW"}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "center", gap: "12px", marginTop: "14px" }}>
+                    <label style={{ backgroundColor: "#8b5cf6", color: "#ffffff", padding: "8px 16px", borderRadius: "6px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer" }}>
+                      Change File
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
+                        onChange={handleHeroFileChange}
+                        style={{ display: "none" }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setHeroBannerForm(prev => ({ ...prev, mediaFile: null, mediaPreview: "", mediaType: "image" }))}
+                      style={{ backgroundColor: "#fee2e2", color: "#dc2626", border: "none", padding: "8px 14px", borderRadius: "6px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer" }}
+                    >
+                      Remove File
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <div style={{ fontSize: "36px", marginBottom: "8px" }}>🎬</div>
+                  <h3 style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b", margin: "0 0 6px 0" }}>
+                    Choose or Drag & Drop Hero Banner Media
+                  </h3>
+                  <p style={{ fontSize: "12.5px", color: "#64748b", margin: "0 0 16px 0" }}>
+                    Select an image (1920×600), animated GIF, or MP4/WEBM video file from your computer
+                  </p>
+                  <label style={{ backgroundColor: "#8b5cf6", color: "#ffffff", padding: "10px 22px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", cursor: "pointer", display: "inline-block", boxShadow: "0 4px 12px rgba(139,92,246,0.3)" }}>
+                    📁 Select Media File from Computer
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
+                      onChange={handleHeroFileChange}
+                      style={{ display: "none" }}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* Form Details Grid */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
+              <div>
+                <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "5px" }}>
+                  Hero Banner Title / Alt Text *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={heroBannerForm.title}
+                  onChange={(e) => setHeroBannerForm({ ...heroBannerForm, title: e.target.value })}
+                  placeholder="e.g. Grand Summer Glow Festival 2026"
+                  style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13.5px" }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "5px" }}>
+                  Subtitle / Tagline (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={heroBannerForm.subtitle}
+                  onChange={(e) => setHeroBannerForm({ ...heroBannerForm, subtitle: e.target.value })}
+                  placeholder="e.g. Up to 40% OFF on all 100% Authentic Korean Skincare"
+                  style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13.5px" }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "5px" }}>
+                  Click-through Link URL (CTA) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={heroBannerForm.ctaLink}
+                  onChange={(e) => setHeroBannerForm({ ...heroBannerForm, ctaLink: e.target.value })}
+                  placeholder="e.g. /shop or /shop?deal=summer or https://..."
+                  style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13.5px" }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "5px" }}>
+                  Display Order / Sequence Number
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="99"
+                  value={heroBannerForm.order}
+                  onChange={(e) => setHeroBannerForm({ ...heroBannerForm, order: parseInt(e.target.value, 10) || 1 })}
+                  style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13.5px" }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px", borderTop: "1px solid #f1f5f9" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "13px", fontWeight: "700", color: "#334155" }}>
+                <input
+                  type="checkbox"
+                  checked={heroBannerForm.isActive}
+                  onChange={(e) => setHeroBannerForm({ ...heroBannerForm, isActive: e.target.checked })}
+                  style={{ width: "18px", height: "18px", accentColor: "#8b5cf6" }}
+                />
+                Active (Display immediately in Homepage Hero Slider)
+              </label>
+
+              <button
+                type="submit"
+                disabled={isUploadingHero}
+                style={{
+                  backgroundColor: isUploadingHero ? "#a78bfa" : "#8b5cf6",
+                  color: "#ffffff",
+                  border: "none",
+                  padding: "12px 28px",
+                  borderRadius: "8px",
+                  fontWeight: "800",
+                  fontSize: "14px",
+                  cursor: isUploadingHero ? "not-allowed" : "pointer",
+                  boxShadow: "0 4px 14px rgba(139,92,246,0.35)",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px"
+                }}
+              >
+                {isUploadingHero ? "⏳ Uploading & Processing Media..." : "🚀 Upload & Publish Hero Banner"}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* Published Hero Banners Gallery */}
+        <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 2px 10px rgba(0,0,0,0.04)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+            <div>
+              <h2 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>
+                Live Hero Banners Catalog ({heroBanners.filter(Boolean).length})
+              </h2>
+              <p style={{ fontSize: "12.5px", color: "#64748b", margin: "2px 0 0 0" }}>
+                These slides rotate on the homepage at 1920×600 aspect ratio. You can change picture, change redirect link, pause, or delete any slide directly.
+              </p>
+            </div>
+          </div>
+
+          {heroBanners.filter(Boolean).length === 0 ? (
+            <div style={{ padding: "50px 20px", textAlign: "center", border: "1.5px dashed #e2e8f0", borderRadius: "10px", color: "#64748b" }}>
+              <div style={{ fontSize: "36px", marginBottom: "8px" }}>🎬</div>
+              <div style={{ fontWeight: "800", fontSize: "15px", color: "#1e293b" }}>No Hero Banners Published Yet</div>
+              <p style={{ fontSize: "13px", maxWidth: "420px", margin: "6px auto 0 auto" }}>
+                Upload your first 1920×600 video, GIF, or image above to appear on the homepage hero slider.
+              </p>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: "20px" }}>
+              {heroBanners.filter(Boolean).map((banner: any, idx: number) => {
+                const isVid = banner?.mediaType === "video" || banner?.mediaUrl?.includes(".mp4") || banner?.mediaUrl?.includes(".webm");
+                const isGif = banner?.mediaType === "gif" || banner?.mediaUrl?.includes(".gif");
+                const fullMediaUrl = banner?.mediaUrl || banner?.imageUrl || banner?.img || "";
+                const isActive = banner?.isActive !== false;
+
+                return (
+                  <div key={banner?.id || idx} style={{ border: `1.5px solid ${isActive ? "#cbd5e1" : "#fca5a5"}`, borderRadius: "12px", overflow: "hidden", backgroundColor: "#ffffff", boxShadow: "0 2px 8px rgba(0,0,0,0.05)", display: "flex", flexDirection: "column" }}>
+                    {/* Media Header */}
+                    <div style={{ position: "relative", width: "100%", height: "160px", backgroundColor: "#0f172a" }}>
+                      {isVid ? (
+                        <video
+                          src={fullMediaUrl}
+                          controls
+                          muted
+                          loop
+                          playsInline
+                          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                        />
+                      ) : (
+                        <img
+                          src={fullMediaUrl}
+                          alt={banner?.title || "Hero Slide"}
+                          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/images/sliders/slider-1.png"; }}
+                        />
+                      )}
+                      <div style={{ position: "absolute", top: "10px", right: "10px", display: "flex", gap: "6px" }}>
+                        <span style={{ backgroundColor: isVid ? "#7c3aed" : isGif ? "#d97706" : "#059669", color: "#ffffff", fontSize: "10.5px", fontWeight: "900", padding: "3px 8px", borderRadius: "6px", textTransform: "uppercase" }}>
+                          {isVid ? "🎥 VIDEO" : isGif ? "⚡ GIF" : "🖼️ IMAGE"}
+                        </span>
+                        <span style={{ backgroundColor: isActive ? "#16a34a" : "#dc2626", color: "#ffffff", fontSize: "10.5px", fontWeight: "900", padding: "3px 8px", borderRadius: "6px" }}>
+                          {isActive ? "ACTIVE" : "PAUSED"}
+                        </span>
+                      </div>
+                      <div style={{ position: "absolute", bottom: "10px", left: "10px", backgroundColor: "rgba(0,0,0,0.75)", color: "#ffffff", fontSize: "11px", fontWeight: "800", padding: "2px 8px", borderRadius: "4px" }}>
+                        Order: #{banner?.order || (idx + 1)}
+                      </div>
+                    </div>
+
+                    {/* Content & Action Buttons */}
+                    <div style={{ padding: "16px", display: "flex", flexDirection: "column", gap: "8px", flex: 1 }}>
+                      <div style={{ fontWeight: "800", fontSize: "15px", color: "#0f172a" }}>
+                        {banner?.title || "Untitled Hero Slide"}
+                      </div>
+                      {banner?.subtitle && (
+                        <div style={{ fontSize: "12.5px", color: "#64748b" }}>
+                          {banner.subtitle}
+                        </div>
+                      )}
+                      <div style={{ fontSize: "12px", color: "#2563eb", fontWeight: "700", wordBreak: "break-all", marginTop: "auto" }}>
+                        🔗 Redirect Link: {banner?.ctaLink || banner?.linkUrl || "/shop"}
+                      </div>
+
+                      {/* Interactive Frontend Actions Toolbar */}
+                      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "10px", borderTop: "1px solid #f1f5f9", paddingTop: "12px" }}>
+                        <label style={{ backgroundColor: "#fdf2f8", color: "#be185d", border: "1px solid #fbcfe8", padding: "6px 10px", borderRadius: "6px", fontWeight: "800", fontSize: "11.5px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                          📷 Change Picture
+                          <input
+                            type="file"
+                            accept="image/*,video/mp4,video/webm"
+                            style={{ display: "none" }}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handleHeroChangePicture(banner, file);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleHeroChangeLink(banner)}
+                          style={{ backgroundColor: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe", padding: "6px 10px", borderRadius: "6px", fontWeight: "800", fontSize: "11.5px", cursor: "pointer" }}
+                        >
+                          🔗 Change Link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleHeroBanner(banner)}
+                          style={{
+                            backgroundColor: isActive ? "#fef3c7" : "#dcfce7",
+                            color: isActive ? "#92400e" : "#166534",
+                            border: "none",
+                            padding: "6px 10px",
+                            borderRadius: "6px",
+                            fontSize: "11.5px",
+                            fontWeight: "800",
+                            cursor: "pointer"
+                          }}
+                        >
+                          {isActive ? "⏸️ Pause" : "▶️ Activate"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteHeroBanner(banner)}
+                          style={{
+                            backgroundColor: "#fee2e2",
+                            color: "#dc2626",
+                            border: "none",
+                            padding: "6px 10px",
+                            borderRadius: "6px",
+                            fontSize: "11.5px",
+                            fontWeight: "800",
+                            cursor: "pointer",
+                            marginLeft: "auto"
+                          }}
+                        >
+                          🗑️ Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  // Banner - 100% Frontend Persistence
+  const handleSaveBanner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bannerForm.title || !bannerForm.imageUrl) {
+      alert("Title and Banner Image are required. Please enter a title and select/paste an image.");
+      return;
+    }
+    try {
+      const pageToSave = bannerForm.page || "Homepage";
+      let idToSave = bannerForm.id;
+      if (!idToSave) {
+        if (pageToSave === "Hero Slides") {
+          idToSave = `hero-slide-${Date.now()}`;
+        } else {
+          const matched = MASTER_HOMEPAGE_BANNERS.find(m => m.page.toLowerCase().trim() === pageToSave.toLowerCase().trim());
+          idToSave = matched ? matched.id : `banner-custom-${Date.now()}`;
         }
-        clearAllCache(); // Force website to reload fresh data
-        triggerGlobalDataSync();
-        alert("Banner saved successfully!");
-        setBannerForm({ id: "", title: "", imageUrl: "", mobileImageUrl: "", tabletImageUrl: "", linkUrl: "", bgColor: "#1a1a2e", page: "Homepage", isActive: true, sortOrder: "0" });
-        navigateTo("home-banner-list");
-        fetchData(true);
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        alert(`Failed to save banner: ${errData.error || "Server response error"}`);
       }
+
+      const newBanner = {
+        id: idToSave,
+        title: bannerForm.title,
+        imageUrl: bannerForm.imageUrl,
+        mobileImageUrl: bannerForm.mobileImageUrl || bannerForm.imageUrl,
+        tabletImageUrl: bannerForm.tabletImageUrl || bannerForm.imageUrl,
+        linkUrl: bannerForm.linkUrl || "/shop",
+        bgColor: bannerForm.bgColor || "#1a1a2e",
+        page: pageToSave,
+        isActive: bannerForm.isActive !== false,
+        sortOrder: Number(bannerForm.sortOrder) || 1,
+        updatedAt: Date.now()
+      };
+
+      // 1. Remove from deleted IDs
+      if (typeof window !== "undefined") {
+        try {
+          const stored = localStorage.getItem("gg_deleted_banner_ids");
+          if (stored) {
+            const arr: string[] = JSON.parse(stored);
+            const filtered = arr.filter(x => x !== idToSave && x !== pageToSave && x !== newBanner.title);
+            localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(filtered));
+          }
+        } catch (e) { }
+      }
+
+      // 2. If it is a Hero slide, also update hero banners storage
+      if (pageToSave === "Hero Slides" || idToSave.startsWith("hero-slide-")) {
+        const heroList = getFrontendHeroBanners();
+        const updatedHero = [newBanner, ...heroList.filter((b: any) => b && b.id !== idToSave)];
+        saveFrontendHeroBanners(updatedHero);
+        setHeroBanners(updatedHero);
+      }
+
+      // 3. Save directly in frontend home banners store (strict ID replacement, no overwriting other slots)
+      const currentList = getFrontendHomeBanners();
+      const updatedList = currentList.filter((b: any) => b.id !== idToSave);
+      updatedList.push(newBanner);
+      saveFrontendHomeBanners(updatedList);
+
+      // 4. Update banners state
+      const merged = mergeBannersWithMaster(updatedList);
+      setBanners(merged);
+
+      clearAllCache();
+      triggerGlobalDataSync();
+      alert(`✓ Banner "${newBanner.title}" saved in frontend!\nHomepage will show this banner immediately.`);
+      setBannerForm({ id: "", title: "", imageUrl: "", mobileImageUrl: "", tabletImageUrl: "", linkUrl: "", bgColor: "#1a1a2e", page: "Homepage", isActive: true, sortOrder: "0" });
+      setEditingBannerModal(false);
+      navigateTo("home-banner-list");
     } catch (e: any) {
-      alert(`Error saving banner: ${e.message || e}`);
+      alert(`Error saving banner in frontend: ${e.message || e}`);
     }
   };
 
   const handleDeleteBanner = async (id: string) => {
-    if (!confirm("Are you sure you want to permanently delete this banner?")) return;
+    if (!confirm("Are you sure you want to delete this banner image?")) return;
     try {
       const bannerToDelete = banners.find((b) => b.id === id);
       const pageKey = bannerToDelete?.page;
+      const isMasterSlot = MASTER_HOMEPAGE_BANNERS.some((m) => m.id === id || m.page === pageKey) || id.startsWith("hero-slide-");
+
+      const aliasKeys = [id];
+      if (id.startsWith("cat-card-")) aliasKeys.push(id.replace("cat-card-", "cat-"));
+      if (id.startsWith("cat-") && !id.startsWith("cat-card-")) aliasKeys.push(id.replace("cat-", "cat-card-"));
+      if (pageKey) aliasKeys.push(pageKey);
+      if (bannerToDelete?.title) aliasKeys.push(bannerToDelete.title);
 
       if (typeof window !== "undefined") {
         try {
           const stored = localStorage.getItem("gg_deleted_banner_ids");
           const arr: string[] = stored ? JSON.parse(stored) : [];
-          if (!arr.includes(id)) arr.push(id);
-          if (pageKey && !arr.includes(pageKey)) arr.push(pageKey);
+          aliasKeys.forEach(k => {
+            if (k && k !== "Hero Slides" && !arr.includes(k)) arr.push(k);
+          });
           localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(arr));
-        } catch (e) {}
+        } catch (e) { }
       }
 
-      setBanners((prev) => prev.filter((b) => b.id !== id && (pageKey ? b.page !== pageKey : true)));
-      await fetch(`${API_BASE}/banners/${id}`, { method: "DELETE", headers: getAuthHeader() }).catch(() => {});
-      await fetch(`${API_BASE}/admin/banners/${id}`, { method: "DELETE", headers: getAuthHeader() }).catch(() => {});
+      const currentList = getFrontendHomeBanners();
+      let updatedList: any[];
+      if (isMasterSlot) {
+        updatedList = currentList.map((b: any) => {
+          if (aliasKeys.includes(b.id) || (pageKey && b.page === pageKey)) {
+            return { ...b, imageUrl: "", mobileImageUrl: "", tabletImageUrl: "" };
+          }
+          return b;
+        });
+        if (!updatedList.some((b: any) => aliasKeys.includes(b.id))) {
+          updatedList.push({ id, page: pageKey, title: bannerToDelete?.title || id, imageUrl: "", mobileImageUrl: "", tabletImageUrl: "" });
+        }
+      } else {
+        updatedList = currentList.filter((b: any) => !aliasKeys.includes(b.id) && (!pageKey || b.page !== pageKey));
+      }
+
+      saveFrontendHomeBanners(updatedList);
+      setBanners(mergeBannersWithMaster(updatedList));
+
+      // Clear loaded dimensions for this id
+      setLoadedDimensions(prev => {
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
+
       clearAllCache();
       triggerGlobalDataSync();
-      fetchData(true);
-      alert("Banner deleted permanently from database!");
-    } catch (e) { alert("Error deleting banner."); }
+      alert(`✓ Banner image deleted for "${bannerToDelete?.title || id}"! Homepage will not show this picture.`);
+    } catch (e) {
+      alert("Error deleting banner.");
+    }
   };
 
   const handleDeleteAllBanners = async () => {
     if (!confirm("Are you sure you want to delete ALL banners? No banner images will remain.")) return;
     try {
       const bannerList = [...banners];
-      setBanners([]);
+      const allIds = bannerList.flatMap((b: any) => [b.id, b.page].filter(Boolean));
       if (typeof window !== "undefined") {
         try {
-          const allIds = bannerList.flatMap((b: any) => [b.id, b.page].filter(Boolean));
           localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(allIds));
-        } catch (e) {}
+          localStorage.removeItem("gg_frontend_home_banners");
+          localStorage.removeItem("gg_frontend_hero_banners");
+          localStorage.removeItem("gg_admin_banners_cache");
+          window.dispatchEvent(new Event("gg_home_banners_updated"));
+          window.dispatchEvent(new Event("storage"));
+        } catch (e) { }
       }
-      await Promise.all(bannerList.map((b: any) => 
-        fetch(`${API_BASE}/admin/banners/${b.id}`, { method: "DELETE", headers: getAuthHeader() }).catch(() => {})
-      ));
-      await fetch(`${API_BASE}/admin/banners/all`, { method: "DELETE", headers: getAuthHeader() }).catch(() => {});
+      setBanners([]);
+      setHeroBanners([]);
       clearAllCache();
       triggerGlobalDataSync();
-      fetchData(true);
-      alert("All banners deleted permanently from database!");
+      alert("✓ All banners deleted from frontend!");
     } catch (e) {
       alert("Error deleting all banners.");
     }
@@ -2388,11 +3583,17 @@ export default function ValobasaAdminPanel() {
       const isEditing = Boolean(productForm.id);
       const method = isEditing ? "PUT" : "POST";
       const url = isEditing ? `${API_BASE}/products/${productForm.id}` : `${API_BASE}/products`;
-      
+
       const res = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json", ...getAuthHeader() },
-        body: JSON.stringify(productForm)
+        headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
+        body: JSON.stringify({
+          ...productForm,
+          subcategoryId: productForm.categoryId,
+          status: "Active",
+          isActive: true,
+          inStock: true
+        })
       });
       if (res.ok) {
         if (typeof window !== "undefined") {
@@ -2403,7 +3604,7 @@ export default function ValobasaAdminPanel() {
               const filtered = arr.filter(x => x !== bannerForm.id && x !== bannerForm.page);
               localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(filtered));
             }
-          } catch (e) {}
+          } catch (e) { }
         }
         clearAllCache(); // Force website to reload fresh data
         triggerGlobalDataSync();
@@ -2441,6 +3642,248 @@ export default function ValobasaAdminPanel() {
     }
   };
 
+  // ─── COMBO BUILDER HANDLERS ──────────────────────────────────────
+  const fetchAdminCombos = async () => {
+    setIsCombosLoading(true);
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+      const res = await fetch(`${API_BASE}/combos?all=true&t=${Date.now()}`, {
+        headers: getAuthHeader(activeToken),
+        cache: "no-store"
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAdminCombos(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.error("Failed to fetch combos:", e);
+    } finally {
+      setIsCombosLoading(false);
+    }
+  };
+
+  const handleAddComboItem = () => {
+    if (!comboPickerProductId) {
+      alert("Please select a product first");
+      return;
+    }
+    const product = adminProducts.find(p => p.id === comboPickerProductId);
+    if (!product) return;
+
+    let variantName = "Standard";
+    let shadeName: string | null = null;
+    let price = Number(product.discountPrice || product.price || 0);
+
+    if (comboPickerVariantId && Array.isArray(product.variants)) {
+      const variant = product.variants.find((v: any) => v.id === comboPickerVariantId);
+      if (variant) {
+        variantName = variant.name || variant.shade || "Standard";
+        shadeName = variant.shade || variant.shadeColor || variant.name || null;
+        price = Number(variant.discountPrice || variant.price || price);
+      }
+    }
+
+    if (comboPickerIsFreeGift) {
+      price = 0;
+    }
+
+    const newItem = {
+      productId: product.id,
+      productName: product.name,
+      variantId: comboPickerVariantId || null,
+      variantName,
+      shadeName,
+      price,
+      quantity: Number(comboPickerQuantity) || 1,
+      isFreeGift: comboPickerIsFreeGift,
+      imageUrl: product.imageUrl || product.images?.[0]?.url || "/placeholder-product.svg"
+    };
+
+    const updatedItems = [...comboForm.items, newItem];
+    const autoRegularPrice = updatedItems.reduce((acc, it) => acc + (it.isFreeGift ? 0 : (it.price * it.quantity)), 0);
+
+    setComboForm(prev => ({
+      ...prev,
+      items: updatedItems,
+      regularPrice: prev.regularPrice ? prev.regularPrice : autoRegularPrice
+    }));
+
+    setComboPickerProductId("");
+    setComboPickerVariantId("");
+    setComboPickerQuantity(1);
+    setComboPickerIsFreeGift(false);
+  };
+
+  const handleRemoveComboItem = (index: number) => {
+    const updatedItems = comboForm.items.filter((_, i) => i !== index);
+    const autoRegularPrice = updatedItems.reduce((acc, it) => acc + (it.isFreeGift ? 0 : (it.price * it.quantity)), 0);
+    setComboForm(prev => ({
+      ...prev,
+      items: updatedItems,
+      regularPrice: autoRegularPrice
+    }));
+  };
+
+  const handleSaveCombo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!comboForm.title.trim()) {
+      alert("Please enter a combo title");
+      return;
+    }
+    if (comboForm.items.length === 0) {
+      alert("Please add at least 1 product to the combo");
+      return;
+    }
+
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+
+      const formData = new FormData();
+      formData.append("title", comboForm.title.trim());
+      formData.append("slug", comboForm.slug.trim() || comboForm.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"));
+      formData.append("description", comboForm.description || "");
+      formData.append("categoryId", comboForm.categoryId || "");
+      formData.append("subcategoryId", comboForm.subcategoryId || "");
+      formData.append("regularPrice", String(comboForm.regularPrice || 0));
+      formData.append("comboPrice", String(comboForm.comboPrice || 0));
+      formData.append("isActive", String(comboForm.isActive));
+      formData.append("items", JSON.stringify(comboForm.items));
+
+      if (comboBannerFile) {
+        formData.append("bannerImage", comboBannerFile);
+      } else if (comboBannerPreview) {
+        formData.append("bannerImage", comboBannerPreview);
+      }
+
+      const isEditing = Boolean(editingComboId);
+      const url = isEditing ? `${API_BASE}/admin/combos/${editingComboId}` : `${API_BASE}/admin/combos`;
+      const method = isEditing ? "PUT" : "POST";
+
+      const res = await fetch(url, {
+        method,
+        headers: getAuthHeader(activeToken),
+        body: formData
+      });
+
+      if (res.ok) {
+        alert(isEditing ? "Combo updated successfully!" : "Combo created successfully!");
+        setComboForm({
+          title: "",
+          slug: "",
+          description: "",
+          categoryId: "",
+          subcategoryId: "",
+          regularPrice: "",
+          comboPrice: "",
+          isActive: true,
+          items: []
+        });
+        setEditingComboId(null);
+        setComboBannerPreview("");
+        setComboBannerFile(null);
+        clearAllCache();
+        triggerGlobalDataSync();
+        fetchAdminCombos();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || "Failed to save combo");
+      }
+    } catch (err: any) {
+      alert(`Error saving combo: ${err.message || err}`);
+    }
+  };
+
+  const handleEditCombo = (c: any) => {
+    setEditingComboId(c.id);
+    setComboBannerPreview(c.bannerImage || "");
+    setComboBannerFile(null);
+    setComboForm({
+      title: c.title || "",
+      slug: c.slug || "",
+      description: c.description || "",
+      categoryId: c.categoryId || "",
+      subcategoryId: c.subcategoryId || "",
+      regularPrice: c.regularPrice || "",
+      comboPrice: c.comboPrice || "",
+      isActive: c.isActive !== false,
+      items: (c.items || []).map((it: any) => ({
+        productId: it.productId,
+        productName: it.product?.name || "Product",
+        variantId: it.variantId || null,
+        variantName: it.shadeName || "Standard",
+        shadeName: it.shadeName || null,
+        price: it.isFreeGift ? 0 : (it.product?.price || 0),
+        quantity: it.quantity || 1,
+        isFreeGift: Boolean(it.isFreeGift),
+        imageUrl: it.product?.images?.[0]?.url || it.product?.imageUrl || "/placeholder-product.svg"
+      }))
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleDeleteCombo = async (id: string) => {
+    if (!confirm("Are you sure you want to delete this combo?")) return;
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+      const res = await fetch(`${API_BASE}/admin/combos/${id}`, {
+        method: "DELETE",
+        headers: getAuthHeader(activeToken)
+      });
+      if (res.ok) {
+        alert("Combo deleted successfully");
+        clearAllCache();
+        triggerGlobalDataSync();
+        fetchAdminCombos();
+      } else {
+        alert("Failed to delete combo");
+      }
+    } catch (err) {
+      alert("Error deleting combo");
+    }
+  };
+
+  const handleBulkDeleteCombos = async () => {
+    if (selectedComboIds.length === 0) return;
+    if (!confirm(`Delete ${selectedComboIds.length} selected combos?`)) return;
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+      const res = await fetch(`${API_BASE}/admin/combos/bulk-delete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
+        body: JSON.stringify({ ids: selectedComboIds })
+      });
+      if (res.ok) {
+        alert(`Successfully deleted ${selectedComboIds.length} combos`);
+        setSelectedComboIds([]);
+        clearAllCache();
+        triggerGlobalDataSync();
+        fetchAdminCombos();
+      } else {
+        alert("Failed to bulk delete combos");
+      }
+    } catch (err) {
+      alert("Error bulk deleting combos");
+    }
+  };
+
+  const handleToggleComboActive = async (c: any) => {
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+      const res = await fetch(`${API_BASE}/admin/combos/${c.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
+        body: JSON.stringify({ isActive: !c.isActive })
+      });
+      if (res.ok) {
+        clearAllCache();
+        triggerGlobalDataSync();
+        fetchAdminCombos();
+      }
+    } catch (err) {
+      console.warn("Toggle active error:", err);
+    }
+  };
+
   // Brand Upload
   const handleBrandUpload = async (brandId: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2453,7 +3896,7 @@ export default function ValobasaAdminPanel() {
       try {
         const res = await fetch(`${API_BASE}/admin/brands/${brandId}`, {
           method: "PATCH",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
           body: JSON.stringify({ logoUrl })
         });
         if (res.ok) {
@@ -2476,19 +3919,19 @@ export default function ValobasaAdminPanel() {
       const activeAuthToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
       const res = await fetch(`${API_BASE}/settings/bulk`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${activeAuthToken}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeAuthToken) },
         body: JSON.stringify(settings)
       });
       if (res.ok) {
         clearAllCache();
         triggerGlobalDataSync();
-        setSettingsMessage("âœ… Settings saved successfully.");
+        setSettingsMessage("✓ Settings saved successfully.");
       } else {
         const errJson = await res.json().catch(() => ({}));
-        setSettingsMessage(`âŒ ${errJson.error || "Failed to save settings."}`);
+        setSettingsMessage(`❌ ${errJson.error || "Failed to save settings."}`);
       }
-    } catch (e: any) { 
-      setSettingsMessage(`âŒ Error saving settings: ${e?.message || e}`); 
+    } catch (e: any) {
+      setSettingsMessage(`❌ Error saving settings: ${e?.message || e}`);
     }
   };
 
@@ -2501,8 +3944,8 @@ export default function ValobasaAdminPanel() {
     try {
       const res = await fetch(`${API_BASE}/orders/${orderId}/send-${provider.toLowerCase()}`, {
         method: "POST",
-        headers: { 
-          Authorization: `Bearer ${token}`,
+        headers: {
+          ...getAuthHeader(token),
           "Content-Type": "application/json"
         }
       });
@@ -2514,8 +3957,8 @@ export default function ValobasaAdminPanel() {
       } else {
         alert(data.error || `Failed to dispatch order via ${provider}. Please check courier credentials.`);
       }
-    } catch (e: any) { 
-      alert(e.message || "Error dispatching order."); 
+    } catch (e: any) {
+      alert(e.message || "Error dispatching order.");
     } finally {
       setSendingCourierOrderId(null);
     }
@@ -2587,6 +4030,10 @@ export default function ValobasaAdminPanel() {
   <div class="row" style="font-size:15px;font-weight:bold;">
     <span>NET PAYABLE:</span><span>Tk ${o.total}</span>
   </div>
+  ${o.paidAmount !== undefined && o.paidAmount > 0 ? `
+  <div class="row" style="font-weight:bold;color:green;"><span>PAID AMOUNT:</span><span>Tk ${o.paidAmount}</span></div>
+  <div class="row" style="font-weight:bold;color:${(o.dueAmount || 0) > 0 ? 'red' : 'green'};"><span>DUE AMOUNT:</span><span>Tk ${o.dueAmount || 0}</span></div>
+  ` : ""}
   <div class="double"></div>
   <div class="center" style="margin-top:10px;font-size:10.5px;">
     <div>THANK YOU FOR SHOPPING!</div>
@@ -2728,6 +4175,7 @@ export default function ValobasaAdminPanel() {
   const timeframeStats = useMemo(() => {
     const totalAllOrders = orders.reduce((sum: number, o: any) => sum + (o.total || o.totalAmount || 0), 0);
     const orderCountTotal = orders.length;
+    const totalDamageLoss = damagedProductsLog.reduce((sum, item) => sum + (parseFloat(item.lossAmount) || 0), 0);
 
     if (salesTimeframe === "daily") {
       const todayStr = new Date().toISOString().slice(0, 10);
@@ -2757,7 +4205,8 @@ export default function ValobasaAdminPanel() {
         label: "Today's Performance (Daily)",
         ordersCount: countFinal,
         revenue: rev,
-        netProfit: Math.round(rev * 0.3),
+        totalDamageLoss,
+        netProfit: Math.max(0, Math.round(rev * 0.3) - totalDamageLoss),
         profitPercent: countFinal > 0 ? "30.0%" : "0%",
         walletAmount: 0,
         chartData: hourlyData,
@@ -2795,7 +4244,8 @@ export default function ValobasaAdminPanel() {
         label: "Weekly Sales Performance (Last 7 Days)",
         ordersCount: weekOrders.length,
         revenue: rev,
-        netProfit: Math.round(rev * 0.3),
+        totalDamageLoss,
+        netProfit: Math.max(0, Math.round(rev * 0.3) - totalDamageLoss),
         profitPercent: weekOrders.length > 0 ? "30.0%" : "0%",
         walletAmount: 0,
         chartData: weekData,
@@ -2823,7 +4273,8 @@ export default function ValobasaAdminPanel() {
         label: "Monthly Performance (This Month)",
         ordersCount: monthOrders.length,
         revenue: rev,
-        netProfit: Math.round(rev * 0.3),
+        totalDamageLoss,
+        netProfit: Math.max(0, Math.round(rev * 0.3) - totalDamageLoss),
         profitPercent: monthOrders.length > 0 ? "30.0%" : "0%",
         walletAmount: 0,
         chartData: monthData,
@@ -2851,18 +4302,28 @@ export default function ValobasaAdminPanel() {
         label: "Yearly Overview (This Year)",
         ordersCount: yearOrders.length,
         revenue: rev,
-        netProfit: Math.round(rev * 0.3),
+        totalDamageLoss,
+        netProfit: Math.max(0, Math.round(rev * 0.3) - totalDamageLoss),
         profitPercent: yearOrders.length > 0 ? "30.0%" : "0%",
         walletAmount: 0,
         chartData: yearData,
         chartTitle: "Yearly Sales Performance"
       };
     }
-  }, [salesTimeframe, orders]);
+  }, [salesTimeframe, orders, damagedProductsLog]);
 
   const salesChartData = timeframeStats.chartData;
 
   const banglaQrPayload = `00020101021126580009BD.BANK0113${settings.BANGLA_QR_MERCHANT_ID || "01700000000"}5204599953030505802BD59${(settings.BANGLA_QR_MERCHANT_NAME || "GLOWGOODLY").length.toString().padStart(2, "0")}${settings.BANGLA_QR_MERCHANT_NAME || "GLOWGOODLY"}60${(settings.BANGLA_QR_CITY || "DHAKA").length.toString().padStart(2, "0")}${settings.BANGLA_QR_CITY || "DHAKA"}6304`;
+
+  // SSR Hydration Guard: Render matching neutral skeleton until client-side hydration mounts
+  if (!mounted) {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: "#f4f5fa" }}>
+        <div style={{ width: "36px", height: "36px", border: "3px solid #e2e8f0", borderTopColor: "#e63b7a", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+      </div>
+    );
+  }
 
   // Login Screen
   if (!isAdmin) {
@@ -2870,12 +4331,12 @@ export default function ValobasaAdminPanel() {
       <main style={{ padding: "100px 20px", display: "flex", justifyContent: "center", minHeight: "100vh", backgroundColor: "#f4f5fa" }}>
         <form onSubmit={handleLogin} style={{ width: "100%", maxWidth: "420px", backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "32px", boxShadow: "0 10px 25px rgba(0,0,0,0.06)", display: "flex", flexDirection: "column", gap: "16px", height: "fit-content" }}>
           <div style={{ textAlign: "center", marginBottom: "4px", display: "flex", flexDirection: "column", alignItems: "center" }}>
-            <img 
-              src="/images/logo.png" 
-              alt="GlowGoodly" 
+            <img
+              src="/images/logo.png"
+              alt="GlowGoodly"
               width={56}
               height={56}
-              style={{ width: "56px", height: "56px", objectFit: "contain", marginBottom: "8px" }} 
+              style={{ width: "56px", height: "56px", objectFit: "contain", marginBottom: "8px" }}
               onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/user-glow-logo.png"; }}
             />
             <h1 style={{ fontSize: "22px", fontWeight: "800", color: "#e63b7a", margin: 0 }}>GlowGoodly Admin Access</h1>
@@ -2920,9 +4381,9 @@ export default function ValobasaAdminPanel() {
 
           {/* Cloudflare Turnstile Human Verification Box */}
           <div style={{ display: "flex", justifyContent: "center", margin: "4px 0" }}>
-            <CloudflareTurnstile 
-              onVerify={(token) => { setCaptchaToken(token); setLoginError(""); }} 
-              onExpire={() => setCaptchaToken("")} 
+            <CloudflareTurnstile
+              onVerify={(token) => { setCaptchaToken(token); setLoginError(""); }}
+              onExpire={() => setCaptchaToken("")}
             />
           </div>
 
@@ -2955,9 +4416,13 @@ export default function ValobasaAdminPanel() {
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden", backgroundColor: "#f3f4f6", fontFamily: "'Montserrat', sans-serif" }}>
 
-      {/* Modern Montserrat Font Import */}
+      {/* Modern Montserrat Font Import & Flat Solid UI Styles */}
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap');
+        *, *::before, *::after {
+          box-shadow: none !important;
+          text-shadow: none !important;
+        }
         .admin-sidebar { font-family: 'Montserrat', sans-serif; }
         .admin-menu-item {
           transition: all 0.2s ease;
@@ -2972,7 +4437,7 @@ export default function ValobasaAdminPanel() {
           color: #fff !important;
           border-left-color: #ffffff !important;
           font-weight: 700;
-          box-shadow: 0 4px 12px rgba(230, 59, 122, 0.35);
+          box-shadow: none !important;
         }
         @media print {
           body * { visibility: hidden !important; }
@@ -3001,12 +4466,12 @@ export default function ValobasaAdminPanel() {
       {/* Dark Sidebar */}
       <div className="admin-sidebar" style={{ width: "240px", backgroundColor: "#1e1e2d", color: "#a2a3b7", display: "flex", flexDirection: "column", flexShrink: 0 }}>
         <div style={{ padding: "20px", display: "flex", alignItems: "center", gap: "10px", borderBottom: "1px solid #2b2b40" }}>
-          <img 
-            src="/images/logo.png" 
-            alt="Logo" 
+          <img
+            src="/images/logo.png"
+            alt="Logo"
             width={34}
             height={34}
-            style={{ width: "34px", height: "34px", objectFit: "contain", borderRadius: "8px", backgroundColor: "#fff", padding: "2px" }} 
+            style={{ width: "34px", height: "34px", objectFit: "contain", borderRadius: "8px", backgroundColor: "#fff", padding: "2px" }}
             onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/user-glow-logo.png"; }}
           />
           <span style={{ fontSize: "16px", fontWeight: "bold", color: "#fff" }}>GlowGoodly Admin</span>
@@ -3033,31 +4498,23 @@ export default function ValobasaAdminPanel() {
             <Box size={18} /><span>Inventory</span>
           </div>
 
-          {/* Home Slides Accordion */}
+          {/* Home Slides Accordion (Drawer default closed) */}
           <div>
-            <div 
-              onClick={() => {
-                setHomeSlidesOpen(!homeSlidesOpen);
-                navigateTo("home-slides");
-              }} 
-              className={`admin-menu-item ${(activeTab === "home-slides" || activeTab === "home-banner-list" || activeTab === "add-home-banner" || activeTab === "hero-banners") ? "active" : ""}`} 
+            <div
+              onClick={() => setHomeSlidesOpen(!homeSlidesOpen)}
+              className={`admin-menu-item ${(activeTab === "home-slides" || activeTab === "home-banner-list" || activeTab === "add-home-banner" || activeTab === "hero-banners") ? "active" : ""}`}
               style={{ padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", color: (activeTab === "home-slides" || activeTab === "home-banner-list" || activeTab === "add-home-banner" || activeTab === "hero-banners") ? "#fff" : "inherit" }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "12px" }}><ImageIcon size={18} /><span>Home Slides & Hero</span></div>
               <ChevronDown size={14} style={{ transform: homeSlidesOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
             </div>
             {homeSlidesOpen && (
-              <div style={{ backgroundColor: "rgba(0,0,0,0.2)", padding: "5px 0" }}>
+              <div style={{ backgroundColor: "#141422", padding: "5px 0" }}>
                 <div onClick={() => navigateTo("hero-banners")} className={`admin-menu-item ${activeTab === "hero-banners" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "hero-banners" ? "#e63b7a" : "inherit", fontWeight: activeTab === "hero-banners" ? "bold" : "normal" }}>🎬 Hero Banner (1920x600)</div>
                 <div onClick={() => navigateTo("home-banner-list")} className={`admin-menu-item ${(activeTab === "home-banner-list" || activeTab === "home-slides") ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: (activeTab === "home-banner-list" || activeTab === "home-slides") ? "#fff" : "inherit" }}>Home Banners List</div>
                 <div onClick={() => navigateTo("add-home-banner")} className={`admin-menu-item ${activeTab === "add-home-banner" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "add-home-banner" ? "#fff" : "inherit" }}>Add Home Banner</div>
               </div>
             )}
-          </div>
-
-          {/* Push Notifications Menu Item */}
-          <div onClick={() => navigateTo("push-notifications")} className={`admin-menu-item ${activeTab === "push-notifications" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "push-notifications" ? "#fff" : "inherit" }}>
-            <Bell size={18} /><span>Push Notifications</span>
           </div>
 
           {/* Socket.io Promo Broadcast Menu Item */}
@@ -3102,21 +4559,18 @@ export default function ValobasaAdminPanel() {
             </div>
           )}
 
-          {/* Categories Accordion */}
+          {/* Categories Accordion (Drawer default closed) */}
           <div>
-            <div 
-              onClick={() => {
-                setCategoryOpen(!categoryOpen);
-                navigateTo("category-list");
-              }} 
-              className={`admin-menu-item ${(activeTab === "categories" || activeTab === "category-list" || activeTab === "add-category" || activeTab === "sub-category-list" || activeTab === "add-sub-category") ? "active" : ""}`} 
+            <div
+              onClick={() => setCategoryOpen(!categoryOpen)}
+              className={`admin-menu-item ${(activeTab === "categories" || activeTab === "category-list" || activeTab === "add-category" || activeTab === "sub-category-list" || activeTab === "add-sub-category") ? "active" : ""}`}
               style={{ padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", color: (activeTab === "categories" || activeTab === "category-list" || activeTab === "add-category" || activeTab === "sub-category-list" || activeTab === "add-sub-category") ? "#fff" : "inherit" }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "12px" }}><Layers size={18} /><span>Categories</span></div>
               <ChevronDown size={14} style={{ transform: categoryOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
             </div>
             {categoryOpen && (
-              <div style={{ backgroundColor: "rgba(0,0,0,0.2)", padding: "5px 0" }}>
+              <div style={{ backgroundColor: "#141422", padding: "5px 0" }}>
                 <div onClick={() => navigateTo("category-list")} className={`admin-menu-item ${(activeTab === "category-list" || activeTab === "categories") ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: (activeTab === "category-list" || activeTab === "categories") ? "#fff" : "inherit" }}>Category List</div>
                 <div onClick={() => navigateTo("add-category")} className={`admin-menu-item ${activeTab === "add-category" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "add-category" ? "#fff" : "inherit" }}>Add A Category</div>
                 <div onClick={() => navigateTo("sub-category-list")} className={`admin-menu-item ${activeTab === "sub-category-list" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "sub-category-list" ? "#fff" : "inherit" }}>Sub Category List</div>
@@ -3127,6 +4581,13 @@ export default function ValobasaAdminPanel() {
 
           <div onClick={() => navigateTo("products")} className={`admin-menu-item ${activeTab === "products" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "products" ? "#fff" : "inherit" }}>
             <Package size={18} /><span>Products</span>
+          </div>
+
+          {/* Combo Builder Menu Item */}
+          <div onClick={() => navigateTo("combo-builder")} className={`admin-menu-item ${activeTab === "combo-builder" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "combo-builder" ? "#fff" : "inherit" }}>
+            <Gift size={18} color="#e63b7a" />
+            <span>Combo Builder</span>
+            <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "10px", fontWeight: "900", padding: "1px 6px", borderRadius: "8px", marginLeft: "auto" }}>NEW</span>
           </div>
 
           <div onClick={() => navigateTo("brands")} className={`admin-menu-item ${activeTab === "brands" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "brands" ? "#fff" : "inherit" }}>
@@ -3145,25 +4606,20 @@ export default function ValobasaAdminPanel() {
             <Briefcase size={18} /><span>Careers & Hiring</span>
           </div>
 
-          {/* Push & Offer Notifications */}
-          <div onClick={() => navigateTo("push-notifications")} className={`admin-menu-item ${activeTab === "push-notifications" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "push-notifications" ? "#fff" : "inherit" }}>
-            <Bell size={18} /><span>Push Notifications</span>
-          </div>
-
           <div onClick={() => navigateTo("top-customers")} className={`admin-menu-item ${activeTab === "top-customers" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "top-customers" ? "#fff" : "inherit" }}>
             <Award size={18} /><span>Top Customers</span>
           </div>
 
-          <div 
+          <div
             onClick={() => {
               navigateTo("live-chat");
               setLiveChatUnreadCount(0);
-            }} 
-            className={`admin-menu-item ${activeTab === "live-chat" ? "active" : ""}`} 
-            style={{ padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", color: activeTab === "live-chat" ? "#fff" : "inherit" }}
+            }}
+            className={`admin-menu-item ${(activeTab === "live-chat" || activeTab === "customer-support") ? "active" : ""}`}
+            style={{ padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", color: (activeTab === "live-chat" || activeTab === "customer-support") ? "#fff" : "inherit" }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <MessageSquare size={18} /><span>Live Chat</span>
+              <MessageSquare size={18} /><span>Customer Support</span>
             </div>
             {liveChatUnreadCount > 0 && (
               <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "10.5px", fontWeight: "900", padding: "2px 7px", borderRadius: "10px" }}>
@@ -3221,6 +4677,29 @@ export default function ValobasaAdminPanel() {
             <span style={{ fontWeight: "700", color: "#1e293b", textTransform: "uppercase", fontSize: "13px" }}>
               GlowGoodly Admin / <span style={{ color: "#e63b7a" }}>{activeTab.replace(/-/g, " ")}</span>
             </span>
+            <button
+              type="button"
+              onClick={handlePurgeLiteSpeedCache}
+              disabled={isPurgingLiteSpeed}
+              title="Purge LiteSpeed Web Server Cache so all changes reflect immediately across the entire website"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                backgroundColor: isPurgingLiteSpeed ? "#94a3b8" : "#0284c7",
+                color: "#ffffff",
+                border: "none",
+                padding: "6px 14px",
+                borderRadius: "6px",
+                fontWeight: "800",
+                fontSize: "12px",
+                cursor: isPurgingLiteSpeed ? "not-allowed" : "pointer",
+                boxShadow: "0 2px 6px rgba(2, 132, 199, 0.25)"
+              }}
+            >
+              <RefreshCw size={14} className={isPurgingLiteSpeed ? "animate-spin" : ""} />
+              {isPurgingLiteSpeed ? "Purging LiteSpeed..." : "⚡ Clean LiteSpeed Cache"}
+            </button>
           </div>
           <div
             onClick={() => {
@@ -3264,34 +4743,34 @@ export default function ValobasaAdminPanel() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
                 <div>
                   <h2 style={{ fontSize: "20px", fontWeight: "900", color: "#1e293b", margin: 0 }}>
-                    🚀 Landing Page Creator & Builder
+                    🚀 Promotional Landing Page Builder
                   </h2>
                   <p style={{ fontSize: "13.5px", color: "#64748b", margin: "4px 0 0 0" }}>
-                    Upload product images and video to create and edit custom unlinked landing pages and campaign offers.
+                    Upload product media to create and customize dedicated promotional landing pages for advertising campaigns.
                   </p>
                 </div>
 
                 <div style={{ display: "flex", gap: "10px" }}>
-                  <button 
+                  <button
                     type="button"
                     onClick={() => {
-                      const pageTitle = prompt("Enter new landing page title (e.g. Valentine Combo Deal):");
+                      const pageTitle = prompt("Enter new landing page name (e.g. Valentine Combo Deal):");
                       if (!pageTitle) return;
                       const defaultSlug = pageTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                      const slug = prompt("Set URL Slug (e.g. valentine-combo):", defaultSlug);
+                      const slug = prompt("Enter URL slug (e.g. valentine-combo):", defaultSlug);
                       if (!slug) return;
 
                       const newPage = {
                         slug,
                         title: pageTitle,
-                        subtitle: "Limited time discount! 100% authentic products with fast cash on delivery.",
+                        subtitle: "Limited time discount! Order now with fast Cash on Delivery.",
                         videoUrl: "",
                         productTitle: pageTitle,
                         productPrice: "1250",
                         originalPrice: "1850",
                         productImages: "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=800&auto=format&fit=crop&q=80",
-                        description: "Our special offer combo package includes premium ingredients necessary for skin nourishment and natural glow.",
-                        bulletPoints: "100% Authentic Products|Fast Glowing Results|No Harmful Side Effects|Nationwide Cash on Delivery",
+                        description: "Our special combo package includes essential premium ingredients for skincare.",
+                        bulletPoints: "100% Authentic Products|Promotes Radiant & Healthy Skin|No Side Effects|Cash on Delivery Nationwide",
                         insideDhakaShipping: "70",
                         subAreaShipping: "100",
                         outsideDhakaShipping: "130",
@@ -3299,17 +4778,17 @@ export default function ValobasaAdminPanel() {
                       };
 
                       setSeasonalOfferForm(newPage);
-                      alert(`New landing page "${pageTitle}" created! Fill in images, video, and details in the form below and click save.`);
+                      alert(`Landing page '${pageTitle}' created! Update images, video, and details below and click Save.`);
                     }}
                     style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 18px", borderRadius: "8px", fontWeight: "800", fontSize: "13.5px", cursor: "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}
                   >
                     ➕ Create New Landing Page
                   </button>
 
-                  <a 
-                    href={seasonalOfferForm.slug === "seasonal-offer" ? "/seasonal-offer" : `/landing/${seasonalOfferForm.slug || "seasonal-offer"}`} 
-                    target="_blank" 
-                    rel="noopener noreferrer" 
+                  <a
+                    href={seasonalOfferForm.slug === "seasonal-offer" ? "/seasonal-offer" : `/landing/${seasonalOfferForm.slug || "seasonal-offer"}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     style={{ background: "#0f172a", color: "#fff", padding: "10px 16px", borderRadius: "8px", textDecoration: "none", fontWeight: "700", fontSize: "13.5px", display: "flex", alignItems: "center", gap: "6px" }}
                   >
                     <ExternalLink size={16} />
@@ -3318,7 +4797,7 @@ export default function ValobasaAdminPanel() {
                 </div>
               </div>
 
-              <form 
+              <form
                 onSubmit={async (e) => {
                   e.preventDefault();
                   try {
@@ -3328,9 +4807,9 @@ export default function ValobasaAdminPanel() {
                     };
                     const res = await fetch(`${API_BASE}/settings/seasonal-offer`, {
                       method: "POST",
-                      headers: { 
+                      headers: {
                         "Content-Type": "application/json",
-                        Authorization: `Bearer ${token}` 
+                        Authorization: `Bearer ${token}`
                       },
                       body: JSON.stringify(payload)
                     });
@@ -3339,7 +4818,7 @@ export default function ValobasaAdminPanel() {
                       triggerGlobalDataSync();
                       alert("Landing page settings saved and updated successfully!");
                     } else {
-                      alert("Failed to update landing page settings!");
+                      alert("Failed to update landing page!");
                     }
                   } catch (err) {
                     alert("Error saving landing page settings");
@@ -3372,7 +4851,7 @@ export default function ValobasaAdminPanel() {
                 <div style={{ gridColumn: "1 / -1", background: "#ffffff", padding: "16px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                     <label style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
-                      🎬 Video File or Link Upload
+                      🎥 Upload Video File or Paste URL
                     </label>
                     <span style={{ fontSize: "11.5px", background: "#eff6ff", color: "#2563eb", padding: "3px 8px", borderRadius: "4px", fontWeight: "700" }}>
                       Recommended: 1600x900 px (Landscape) / 1080x1920 px (Vertical) | Max: 50MB (MP4/WEBM)
@@ -3389,14 +4868,14 @@ export default function ValobasaAdminPanel() {
                           const file = e.target.files?.[0];
                           if (file) {
                             if (file.size > 50 * 1024 * 1024) {
-                              alert("Video file size must be within 50MB.");
+                              alert("Video file size cannot exceed 50MB.");
                               return;
                             }
                             const reader = new FileReader();
                             reader.onload = (uploadEvt) => {
                               if (uploadEvt.target?.result) {
                                 setSeasonalOfferForm({ ...seasonalOfferForm, videoUrl: uploadEvt.target.result as string });
-                                alert("Video upload completed successfully!");
+                                alert("Video uploaded successfully!");
                               }
                             };
                             reader.readAsDataURL(file);
@@ -3423,7 +4902,7 @@ export default function ValobasaAdminPanel() {
                 <div style={{ gridColumn: "1 / -1", background: "#ffffff", padding: "16px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                     <label style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
-                      📷 Product Photo / Image Upload
+                      📷 Upload Product Photos
                     </label>
                     <span style={{ fontSize: "11.5px", background: "#f0fdf4", color: "#16a34a", padding: "3px 8px", borderRadius: "4px", fontWeight: "700" }}>
                       Recommended Size: 800x800 px (Square) | Max: 5MB (JPG/PNG/WEBP)
@@ -3440,14 +4919,14 @@ export default function ValobasaAdminPanel() {
                           const file = e.target.files?.[0];
                           if (file) {
                             if (file.size > 5 * 1024 * 1024) {
-                              alert("Image file size must be within 5MB.");
+                              alert("Image size cannot exceed 5MB.");
                               return;
                             }
                             const reader = new FileReader();
                             reader.onload = (uploadEvt) => {
                               if (uploadEvt.target?.result) {
                                 setSeasonalOfferForm({ ...seasonalOfferForm, productImages: uploadEvt.target.result as string });
-                                alert("Image upload completed successfully!");
+                                alert("Image uploaded successfully!");
                               }
                             };
                             reader.readAsDataURL(file);
@@ -3470,7 +4949,7 @@ export default function ValobasaAdminPanel() {
                 </div>
 
                 <div>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Name (Product Title) *</label>
+                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Title *</label>
                   <input
                     type="text"
                     required
@@ -3481,7 +4960,7 @@ export default function ValobasaAdminPanel() {
                 </div>
 
                 <div>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Offer Price (Tk) *</label>
+                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Offer Price (BDT) *</label>
                   <input
                     type="number"
                     required
@@ -3492,7 +4971,7 @@ export default function ValobasaAdminPanel() {
                 </div>
 
                 <div>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Regular / Original Price (Tk)</label>
+                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Regular / Previous Price (BDT)</label>
                   <input
                     type="number"
                     value={seasonalOfferForm.originalPrice}
@@ -3502,7 +4981,7 @@ export default function ValobasaAdminPanel() {
                 </div>
 
                 <div>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Inside Dhaka Delivery Charge (Tk)</label>
+                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Inside Dhaka Delivery Charge (BDT)</label>
                   <input
                     type="number"
                     value={seasonalOfferForm.insideDhakaShipping}
@@ -3512,7 +4991,7 @@ export default function ValobasaAdminPanel() {
                 </div>
 
                 <div>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Outside Dhaka Delivery Charge (Tk)</label>
+                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Outside Dhaka Delivery Charge (BDT)</label>
                   <input
                     type="number"
                     value={seasonalOfferForm.outsideDhakaShipping}
@@ -3522,7 +5001,7 @@ export default function ValobasaAdminPanel() {
                 </div>
 
                 <div style={{ gridColumn: "1 / -1" }}>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Highlights / Key Points (Separate with pipe '|')</label>
+                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Highlights / Key Features (Separate with pipe '|')</label>
                   <input
                     type="text"
                     value={seasonalOfferForm.bulletPoints}
@@ -3532,7 +5011,7 @@ export default function ValobasaAdminPanel() {
                 </div>
 
                 <div style={{ gridColumn: "1 / -1" }}>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Description (Details)</label>
+                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Description</label>
                   <textarea
                     rows={3}
                     value={seasonalOfferForm.description}
@@ -3543,18 +5022,18 @@ export default function ValobasaAdminPanel() {
 
                 <div style={{ gridColumn: "1 / -1", display: "flex", gap: "12px", marginTop: "10px" }}>
                   <button type="submit" style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "12px 28px", borderRadius: "6px", fontWeight: "800", cursor: "pointer", fontSize: "15px" }}>
-                    Save Landing Page Settings
+                    Save Landing Page
                   </button>
-                  
-                  <button 
-                    type="button" 
+
+                  <button
+                    type="button"
                     onClick={() => {
                       navigator.clipboard.writeText(`${window.location.origin}/seasonal-offer`);
-                      alert("Secret landing page link copied! (Ready to use in ad campaigns)");
+                      alert("Landing page link copied to clipboard! (Ready for ad campaigns)");
                     }}
                     style={{ backgroundColor: "#0f172a", color: "#fff", border: "none", padding: "12px 20px", borderRadius: "6px", fontWeight: "700", cursor: "pointer", fontSize: "14px" }}
                   >
-                    🔗 Copy Secret Page Link
+                    🔗 Copy Landing Page Link
                   </button>
                 </div>
               </form>
@@ -3566,17 +5045,12 @@ export default function ValobasaAdminPanel() {
             <SocketIoPromoBroadcaster token={token || null} />
           )}
 
-          {/* PUSH & OFFER NOTIFICATIONS BROADCASTER */}
-          {(activeTab === "push-notifications" || activeTab === "notifications") && (
-            <AdminPushNotifications token={token || null} />
-          )}
-
           {/* AVAILABLE OFFERS & MARKETING CODES MANAGER */}
           {(activeTab === "offers-coupons" || activeTab === "available-offers") && (
             <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
               <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
                 <h2 style={{ fontSize: "18px", fontWeight: "900", color: "#1e293b", margin: "0 0 6px 0" }}>
-                  ðŸŽ Product Page Available Offers & Marketing Codes
+                  🎁 Product Page Available Offers & Marketing Codes
                 </h2>
                 <p style={{ fontSize: "12.5px", color: "#64748b", margin: "0 0 20px 0" }}>
                   Add or edit offers shown in the Single Product Page's "Available Offers" box. Cards dynamically scale and adjust padding automatically based on text length.
@@ -3605,7 +5079,7 @@ export default function ValobasaAdminPanel() {
                 >
                   <div style={{ gridColumn: "1 / -1" }}>
                     <h3 style={{ fontSize: "14px", fontWeight: "800", color: "#0f172a", margin: 0 }}>
-                      {offerForm.id ? "âœï¸ Edit Offer Card" : "➕ Add New Available Offer"}
+                      {offerForm.id ? "✏️ Edit Offer Card" : "+ Add New Available Offer"}
                     </h3>
                   </div>
 
@@ -3614,7 +5088,7 @@ export default function ValobasaAdminPanel() {
                     <input
                       type="text"
                       required
-                      placeholder="e.g. 🚚 Free Shipping Offer or Special Discount"
+                      placeholder="e.g. Free Shipping Offer or Special Discount"
                       value={offerForm.title}
                       onChange={(e) => setOfferForm({ ...offerForm, title: e.target.value })}
                       style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }}
@@ -3633,27 +5107,27 @@ export default function ValobasaAdminPanel() {
                     />
                   </div>
 
-                  {/* 💰 Minimum Order Amount & Discount Amount */}
+                  {/* Min Order Amount & Discount Amount */}
                   <div>
                     <label style={{ fontSize: "12px", fontWeight: "800", color: "#0f172a", display: "block", marginBottom: "4px" }}>
-                      💰 Minimum Order Amount / Min Spend (Tk)
+                      💰 Min Order Amount (BDT)
                     </label>
                     <input
                       type="number"
                       min="0"
-                      placeholder="e.g. 1000 (Minimum Order Amount)"
+                      placeholder="e.g. 1000 (Minimum order value)"
                       value={offerForm.minOrderAmount}
                       onChange={(e) => setOfferForm({ ...offerForm, minOrderAmount: e.target.value })}
                       style={{ width: "100%", padding: "10px", border: "1.5px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", fontWeight: "600" }}
                     />
                     <span style={{ fontSize: "11px", color: "#64748b", marginTop: "3px", display: "block" }}>
-                      Minimum purchase amount required to activate this discount offer (e.g. 1000)
+                      Minimum cart value to activate this promo (e.g. 1000)
                     </span>
                   </div>
 
                   <div>
                     <label style={{ fontSize: "12px", fontWeight: "800", color: "#0f172a", display: "block", marginBottom: "4px" }}>
-                      🏷️ Discount Amount
+                      🏷️ Discount Amount (BDT / %)
                     </label>
                     <div style={{ display: "flex", gap: "8px" }}>
                       <input
@@ -3669,12 +5143,12 @@ export default function ValobasaAdminPanel() {
                         onChange={(e) => setOfferForm({ ...offerForm, discountType: e.target.value })}
                         style={{ width: "120px", padding: "10px", border: "1.5px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px", fontWeight: "700", backgroundColor: "#ffffff" }}
                       >
-                        <option value="fixed">Fixed Amount (Tk)</option>
+                        <option value="fixed">Fixed Tk Amount</option>
                         <option value="percentage">Percentage (%)</option>
                       </select>
                     </div>
                     <span style={{ fontSize: "11px", color: "#64748b", marginTop: "3px", display: "block" }}>
-                      Discount amount or percentage to deduct from the order total (e.g. 100)
+                      Discount amount deducted from order (e.g. 100 or 10%)
                     </span>
                   </div>
 
@@ -3683,7 +5157,7 @@ export default function ValobasaAdminPanel() {
                     <textarea
                       rows={2}
                       placeholder={offerForm.minOrderAmount && offerForm.discountAmount
-                        ? `e.g. Tk ${offerForm.minOrderAmount} or more to receive Tk ${offerForm.discountAmount} instant discount!`
+                        ? `e.g. Orders over Tk ${offerForm.minOrderAmount} get Tk ${offerForm.discountAmount} discount!`
                         : "e.g. Get Free Standard Delivery nationwide on orders over Tk 699 Taka!"
                       }
                       value={offerForm.subtitle}
@@ -3726,11 +5200,11 @@ export default function ValobasaAdminPanel() {
                           )}
                         </div>
 
-                        {/* Amount Rule: Minimum Order and Discount */}
+                        {/* Amount Rule: Min Order & Discount */}
                         {(off.minOrderAmount || off.discountAmount) && (
                           <div style={{ marginTop: "8px", display: "inline-flex", alignItems: "center", gap: "8px", backgroundColor: "#fff1f2", border: "1px dashed #f43f5e", padding: "5px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", color: "#e11d48", flexWrap: "wrap" }}>
                             <span>💰 Min Order: Tk {off.minOrderAmount || "0"}</span>
-                            <span>â€¢</span>
+                            <span>•</span>
                             <span>🏷️ Discount: {off.discountType === "percentage" ? `${off.discountAmount}%` : `Tk ${off.discountAmount}`}</span>
                           </div>
                         )}
@@ -3755,7 +5229,7 @@ export default function ValobasaAdminPanel() {
                           })}
                           style={{ padding: "5px 14px", backgroundColor: "#ffffff", border: "1px solid #fbcfe8", color: "#be185d", borderRadius: "6px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}
                         >
-                          âœï¸ Edit
+                          ✏️ Edit
                         </button>
                         <button
                           onClick={() => {
@@ -3880,7 +5354,7 @@ export default function ValobasaAdminPanel() {
                             <tr key={item.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                               <td style={{ padding: "10px", fontWeight: "700", color: "#64748b" }}>#{item.sortOrder || 0}</td>
                               <td style={{ padding: "10px", fontWeight: "800", color: "#0f172a" }}>
-                                {item.parentId ? `â””â”€ ${item.title}` : item.title}
+                                {item.parentId ? `└── ${item.title}` : item.title}
                               </td>
                               <td style={{ padding: "10px", color: "#2563eb", fontWeight: "600" }}>{item.url}</td>
                               <td style={{ padding: "10px" }}>
@@ -3938,7 +5412,7 @@ export default function ValobasaAdminPanel() {
 
 
                 {cmsStatus && (
-                  <div style={{ marginBottom: "15px", padding: "10px 14px", borderRadius: "8px", fontSize: "13px", fontWeight: "700", backgroundColor: cmsStatus.includes("âœ…") ? "#f0fdf4" : "#eff6ff", color: cmsStatus.includes("âœ…") ? "#166534" : "#1e40af" }}>
+                  <div style={{ marginBottom: "15px", padding: "10px 14px", borderRadius: "8px", fontSize: "13px", fontWeight: "700", backgroundColor: cmsStatus.includes("✓") ? "#f0fdf4" : "#eff6ff", color: cmsStatus.includes("✓") ? "#166534" : "#1e40af" }}>
                     {cmsStatus}
                   </div>
                 )}
@@ -4009,21 +5483,21 @@ export default function ValobasaAdminPanel() {
                       <button type="button" onClick={() => setCmsPageForm({ ...cmsPageForm, contentHtml: cmsPageForm.contentHtml + " <h3>Sub-heading</h3>\n" })} style={{ padding: "4px 10px", fontSize: "12px", fontWeight: "800", backgroundColor: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "4px", cursor: "pointer", color: "#0f172a" }}>H3 Subheading</button>
                       <button type="button" onClick={() => setCmsPageForm({ ...cmsPageForm, contentHtml: cmsPageForm.contentHtml + " <p><strong>Bold Text Here</strong></p>\n" })} style={{ padding: "4px 10px", fontSize: "12px", fontWeight: "800", backgroundColor: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "4px", cursor: "pointer" }}><b>B</b> Bold</button>
                       <button type="button" onClick={() => setCmsPageForm({ ...cmsPageForm, contentHtml: cmsPageForm.contentHtml + " <p><em>Italic Text Here</em></p>\n" })} style={{ padding: "4px 10px", fontSize: "12px", fontWeight: "800", backgroundColor: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "4px", cursor: "pointer" }}><i>I</i> Italic</button>
-                      <button type="button" onClick={() => setCmsPageForm({ ...cmsPageForm, contentHtml: cmsPageForm.contentHtml + " <ul>\n  <li>Item 1</li>\n  <li>Item 2</li>\n  <li>Item 3</li>\n</ul>\n" })} style={{ padding: "4px 10px", fontSize: "12px", fontWeight: "800", backgroundColor: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "4px", cursor: "pointer" }}>â€¢ Bullet List</button>
+                      <button type="button" onClick={() => setCmsPageForm({ ...cmsPageForm, contentHtml: cmsPageForm.contentHtml + " <ul>\n  <li>Item 1</li>\n  <li>Item 2</li>\n  <li>Item 3</li>\n</ul>\n" })} style={{ padding: "4px 10px", fontSize: "12px", fontWeight: "800", backgroundColor: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "4px", cursor: "pointer" }}>• Bullet List</button>
                       <button type="button" onClick={() => setCmsPageForm({ ...cmsPageForm, contentHtml: cmsPageForm.contentHtml + " <ol>\n  <li>First step</li>\n  <li>Second step</li>\n</ol>\n" })} style={{ padding: "4px 10px", fontSize: "12px", fontWeight: "800", backgroundColor: "#ffffff", border: "1px solid #cbd5e1", borderRadius: "4px", cursor: "pointer" }}>1. Numbered List</button>
                       <button type="button" onClick={() => {
                         const imgUrl = prompt("Enter Image URL (or banner link):", "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=800");
                         if (imgUrl) {
                           setCmsPageForm({ ...cmsPageForm, contentHtml: cmsPageForm.contentHtml + `\n<img src="${imgUrl}" alt="Banner" style="max-width: 100%; border-radius: 10px; margin: 15px 0; box-shadow: 0 4px 12px rgba(0,0,0,0.08);" />\n` });
                         }
-                      }} style={{ padding: "4px 12px", fontSize: "12px", fontWeight: "800", backgroundColor: "#e0e7ff", color: "#3730a3", border: "1px solid #c7d2fe", borderRadius: "4px", cursor: "pointer" }}>ðŸ“· Insert Image</button>
+                      }} style={{ padding: "4px 12px", fontSize: "12px", fontWeight: "800", backgroundColor: "#e0e7ff", color: "#3730a3", border: "1px solid #c7d2fe", borderRadius: "4px", cursor: "pointer" }}>📋· Insert Image</button>
                       <button type="button" onClick={() => {
                         const url = prompt("Enter Link URL:", "https://glowgoodly.com/shop");
                         const text = prompt("Enter Link Text:", "Click Here to Shop");
                         if (url && text) {
                           setCmsPageForm({ ...cmsPageForm, contentHtml: cmsPageForm.contentHtml + ` <a href="${url}" style="color: #e63b7a; font-weight: 700; text-decoration: underline;">${text}</a> ` });
                         }
-                      }} style={{ padding: "4px 12px", fontSize: "12px", fontWeight: "800", backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a", borderRadius: "4px", cursor: "pointer" }}>ðŸ”— Insert Link</button>
+                      }} style={{ padding: "4px 12px", fontSize: "12px", fontWeight: "800", backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a", borderRadius: "4px", cursor: "pointer" }}>🔗 Insert Link</button>
                     </div>
 
                     <textarea
@@ -4046,7 +5520,7 @@ export default function ValobasaAdminPanel() {
 
                   <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "10px" }}>
                     <button type="submit" style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "12px 30px", borderRadius: "8px", fontWeight: "800", fontSize: "14px", cursor: "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}>
-                      Save & Publish Page Live ðŸš€
+                      Save & Publish Page Live 🚀
                     </button>
                   </div>
                 </form>
@@ -4054,119 +5528,191 @@ export default function ValobasaAdminPanel() {
             </div>
           )}
 
-          {/* 0.3 CUSTOMER MESSAGES & SUPPORT TICKETS */}
+          {/* 0.3 CUSTOMER MESSAGES & PRODUCT REVIEWS */}
           {activeTab === "customer-messages" && (
             <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-              <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+              <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "8px", border: "1px solid #e2e8f0", borderTop: "4px solid #e63b7a" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
                   <div>
-                    <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>Customer Messages & Contact Tickets</h2>
-                    <p style={{ color: "#64748b", fontSize: "13px", margin: "2px 0 0 0" }}>View customer inquiries from Contact Us form and send direct support replies.</p>
+                    <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>Customer Inquiries & Product Reviews</h2>
+                    <p style={{ color: "#64748b", fontSize: "13px", margin: "2px 0 0 0" }}>View customer messages from Contact Us and manage or delete product ratings & reviews.</p>
+                  </div>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      onClick={() => setCustomerMessagesTab("contact")}
+                      style={{ padding: "8px 16px", borderRadius: "6px", border: "none", fontWeight: "800", fontSize: "13px", cursor: "pointer", backgroundColor: customerMessagesTab === "contact" ? "#e63b7a" : "#f1f5f9", color: customerMessagesTab === "contact" ? "#fff" : "#475569" }}
+                    >
+                      📩 Contact Messages ({contactMessages.length})
+                    </button>
+                    <button
+                      onClick={() => {
+                        setCustomerMessagesTab("reviews");
+                        fetchAdminReviews();
+                      }}
+                      style={{ padding: "8px 16px", borderRadius: "6px", border: "none", fontWeight: "800", fontSize: "13px", cursor: "pointer", backgroundColor: customerMessagesTab === "reviews" ? "#e63b7a" : "#f1f5f9", color: customerMessagesTab === "reviews" ? "#fff" : "#475569" }}
+                    >
+                      ⭐ Product Reviews ({adminReviews.length})
+                    </button>
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: "20px" }}>
-                  {/* Left Column: Messages List */}
-                  <div style={{ borderRight: "1px solid #e2e8f0", paddingRight: "16px", display: "flex", flexDirection: "column", gap: "10px", maxHeight: "600px", overflowY: "auto" }}>
-                    {contactMessages.length === 0 ? (
-                      <div style={{ padding: "30px", textAlign: "center", color: "#94a3b8", fontSize: "13px" }}>No customer messages received yet.</div>
+                {customerMessagesTab === "reviews" ? (
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                      <span style={{ fontSize: "13px", fontWeight: "700", color: "#475569" }}>All Customer Submitted Reviews</span>
+                      <button onClick={fetchAdminReviews} style={{ padding: "6px 14px", border: "1px solid #cbd5e1", borderRadius: "6px", backgroundColor: "#f8fafc", fontSize: "12px", fontWeight: "700", cursor: "pointer" }}>🔄 Refresh Reviews</button>
+                    </div>
+                    {adminReviews.length === 0 ? (
+                      <div style={{ textAlign: "center", padding: "50px 20px", color: "#94a3b8" }}>
+                        <div style={{ fontSize: "36px", marginBottom: "8px" }}>⭐</div>
+                        <div style={{ fontSize: "15px", fontWeight: "700", color: "#1e293b" }}>No Product Reviews Yet</div>
+                        <div style={{ fontSize: "12px", color: "#94a3b8", marginTop: "4px" }}>Customer reviews submitted on product pages will appear here for review and deletion.</div>
+                      </div>
                     ) : (
-                      contactMessages.map((msg: any) => (
-                        <div
-                          key={msg.id}
-                          onClick={() => setSelectedMessage(msg)}
-                          style={{
-                            padding: "14px",
-                            borderRadius: "10px",
-                            border: "1px solid",
-                            borderColor: selectedMessage?.id === msg.id ? "#e63b7a" : "#e2e8f0",
-                            backgroundColor: selectedMessage?.id === msg.id ? "#fff5f8" : "#f8fafc",
-                            cursor: "pointer",
-                            transition: "all 0.15s ease"
-                          }}
-                        >
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                            <span style={{ fontWeight: "800", fontSize: "13.5px", color: "#0f172a" }}>{msg.name}</span>
-                            <span style={{ fontSize: "10px", fontWeight: "700", padding: "2px 8px", borderRadius: "10px", backgroundColor: msg.status === "Replied" ? "#dcfce7" : "#fee2e2", color: msg.status === "Replied" ? "#166534" : "#991b1b" }}>
-                              {msg.status || "Unread"}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: "12px", color: "#64748b", fontWeight: "600" }}>ðŸ“ž {msg.phone || msg.email || "N/A"}</div>
-                          <div style={{ fontSize: "12.5px", color: "#334155", fontWeight: "500", marginTop: "6px", overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
-                            "{msg.message}"
-                          </div>
-                          <div style={{ fontSize: "10px", color: "#94a3b8", marginTop: "6px", textAlign: "right" }}>
-                            {new Date(msg.createdAt).toLocaleString()}
-                          </div>
-                        </div>
-                      ))
+                      <table className="admin-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                        <thead>
+                          <tr style={{ backgroundColor: "#f8fafc", textAlign: "left" }}>
+                            <th style={{ padding: "10px" }}>#</th>
+                            <th style={{ padding: "10px" }}>Product</th>
+                            <th style={{ padding: "10px" }}>Customer</th>
+                            <th style={{ padding: "10px", textAlign: "center" }}>Rating</th>
+                            <th style={{ padding: "10px" }}>Review Comment</th>
+                            <th style={{ padding: "10px" }}>Date</th>
+                            <th style={{ padding: "10px", textAlign: "center" }}>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {adminReviews.map((rev, idx) => (
+                            <tr key={rev.id || idx} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                              <td style={{ padding: "10px", fontWeight: "700", color: "#64748b" }}>{idx + 1}</td>
+                              <td style={{ padding: "10px", fontWeight: "800", color: "#0f172a" }}>{rev.productTitle || rev.productName || rev.productId || "Product"}</td>
+                              <td style={{ padding: "10px", fontWeight: "600", color: "#334155" }}>{rev.customerName || rev.userName || "Verified Customer"}</td>
+                              <td style={{ padding: "10px", textAlign: "center", fontWeight: "800", color: "#f59e0b" }}>
+                                {"★".repeat(Number(rev.rating) || 5)} ({rev.rating || 5}/5)
+                              </td>
+                              <td style={{ padding: "10px", color: "#1e293b", maxWidth: "320px", wordBreak: "break-word" }}>
+                                "{rev.comment || rev.reviewText || rev.message || ""}"
+                              </td>
+                              <td style={{ padding: "10px", fontSize: "11px", color: "#64748b" }}>
+                                {rev.createdAt ? new Date(rev.createdAt).toLocaleDateString() : "Recent"}
+                              </td>
+                              <td style={{ padding: "10px", textAlign: "center" }}>
+                                <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
+                                  {!rev.isApproved && (
+                                    <button onClick={() => handleApproveReview(rev.id)} style={{ backgroundColor: "#dcfce7", color: "#166534", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>Approve</button>
+                                  )}
+                                  <button onClick={() => handleDeleteReview(rev.id)} style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>Delete Review</button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     )}
                   </div>
-
-                  {/* Right Column: Message Detail & Reply Box */}
-                  <div>
-                    {selectedMessage ? (
-                      <div style={{ backgroundColor: "#f8fafc", padding: "20px", borderRadius: "10px", border: "1px solid #e2e8f0", display: "flex", flexDirection: "column", gap: "16px" }}>
-                        <div style={{ borderBottom: "1.5px solid #cbd5e1", paddingBottom: "12px" }}>
-                          <h3 style={{ fontSize: "16px", fontWeight: "800", color: "#0f172a", margin: "0 0 6px 0" }}>{selectedMessage.name}</h3>
-                          <div style={{ fontSize: "12.5px", color: "#475569", fontWeight: "600", display: "flex", gap: "14px" }}>
-                            <span>ðŸ“ž {selectedMessage.phone || "N/A"}</span>
-                            <span>âœ‰ï¸ {selectedMessage.email || "N/A"}</span>
-                          </div>
-                          <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "4px" }}>Received: {new Date(selectedMessage.createdAt).toLocaleString()}</div>
-                        </div>
-
-                        {/* Customer Message Body */}
-                        <div>
-                          <div style={{ fontSize: "11px", fontWeight: "800", color: "#64748b", textTransform: "uppercase", marginBottom: "4px" }}>Customer Inquiry:</div>
-                          <div style={{ backgroundColor: "#ffffff", padding: "14px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", color: "#1e293b", lineHeight: "1.6" }}>
-                            {selectedMessage.message}
-                          </div>
-                        </div>
-
-                        {/* Existing Replies List */}
-                        {selectedMessage.replies && selectedMessage.replies.length > 0 && (
-                          <div>
-                            <div style={{ fontSize: "11px", fontWeight: "800", color: "#166534", textTransform: "uppercase", marginBottom: "6px" }}>Admin Replies:</div>
-                            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                              {selectedMessage.replies.map((r: any) => (
-                                <div key={r.id} style={{ backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", padding: "10px 14px", borderRadius: "8px", fontSize: "12.5px" }}>
-                                  <div style={{ fontWeight: "800", color: "#166534", fontSize: "11.5px" }}>{r.sender} Â· <span style={{ fontWeight: "500", color: "#64748b" }}>{new Date(r.createdAt).toLocaleString()}</span></div>
-                                  <div style={{ color: "#0f172a", marginTop: "4px" }}>{r.message}</div>
-                                </div>
-                              ))}
+                ) : (
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr", gap: "20px" }}>
+                    {/* Left Column: Messages List */}
+                    <div style={{ borderRight: "1px solid #e2e8f0", paddingRight: "16px", display: "flex", flexDirection: "column", gap: "10px", maxHeight: "600px", overflowY: "auto" }}>
+                      {contactMessages.length === 0 ? (
+                        <div style={{ padding: "30px", textAlign: "center", color: "#94a3b8", fontSize: "13px" }}>No customer messages received yet.</div>
+                      ) : (
+                        contactMessages.map((msg: any) => (
+                          <div
+                            key={msg.id}
+                            onClick={() => setSelectedMessage(msg)}
+                            style={{
+                              padding: "14px",
+                              borderRadius: "10px",
+                              border: "1px solid",
+                              borderColor: selectedMessage?.id === msg.id ? "#e63b7a" : "#e2e8f0",
+                              backgroundColor: selectedMessage?.id === msg.id ? "#fff5f8" : "#f8fafc",
+                              cursor: "pointer",
+                              transition: "all 0.15s ease"
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                              <span style={{ fontWeight: "800", fontSize: "13.5px", color: "#0f172a" }}>{msg.name}</span>
+                              <span style={{ fontSize: "10px", fontWeight: "700", padding: "2px 8px", borderRadius: "10px", backgroundColor: msg.status === "Replied" ? "#dcfce7" : "#fee2e2", color: msg.status === "Replied" ? "#166534" : "#991b1b" }}>
+                                {msg.status || "Unread"}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: "12px", color: "#64748b", fontWeight: "600" }}>📞 {msg.phone || msg.email || "N/A"}</div>
+                            <div style={{ fontSize: "12.5px", color: "#334155", fontWeight: "500", marginTop: "6px", overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+                              "{msg.message}"
+                            </div>
+                            <div style={{ fontSize: "10px", color: "#94a3b8", marginTop: "6px", textAlign: "right" }}>
+                              {new Date(msg.createdAt).toLocaleString()}
                             </div>
                           </div>
-                        )}
+                        ))
+                      )}
+                    </div>
 
-                        {/* Reply Form */}
-                        <form onSubmit={handleSendAdminReply} style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px" }}>
-                          <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>Send Reply Message to Customer</label>
-                          <textarea
-                            rows={4}
-                            required
-                            placeholder="Type your response to the customer..."
-                            value={ticketReplyText}
-                            onChange={(e) => setTicketReplyText(e.target.value)}
+                    {/* Right Column: Message Detail & Reply Box */}
+                    <div>
+                      {selectedMessage ? (
+                        <div style={{ backgroundColor: "#f8fafc", padding: "20px", borderRadius: "10px", border: "1px solid #e2e8f0", display: "flex", flexDirection: "column", gap: "16px" }}>
+                          <div style={{ borderBottom: "1.5px solid #cbd5e1", paddingBottom: "12px" }}>
+                            <h3 style={{ fontSize: "16px", fontWeight: "800", color: "#0f172a", margin: "0 0 6px 0" }}>{selectedMessage.name}</h3>
+                            <div style={{ fontSize: "12.5px", color: "#475569", fontWeight: "600", display: "flex", gap: "14px" }}>
+                              <span>📞 {selectedMessage.phone || "N/A"}</span>
+                              <span>✉️ {selectedMessage.email || "N/A"}</span>
+                            </div>
+                            <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "4px" }}>Received: {new Date(selectedMessage.createdAt).toLocaleString()}</div>
+                          </div>
 
-                            style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px", outline: "none" }}
-                          />
-                  <button
-                            type="submit"
-                            disabled={replySending}
-                            style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 20px", borderRadius: "6px", fontWeight: "800", fontSize: "13px", cursor: "pointer", alignSelf: "flex-end", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}
-                          >
-                            {replySending ? "Sending..." : "Send Reply Message âœ‰ï¸"}
-                          </button>
-                        </form>
-                      </div>
-                    ) : (
-                      <div style={{ padding: "50px", textAlign: "center", color: "#94a3b8", backgroundColor: "#f8fafc", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
-                        Click on any message on the left to view details and send a reply.
-                      </div>
-                    )}
+                          {/* Customer Message Body */}
+                          <div>
+                            <div style={{ fontSize: "11px", fontWeight: "800", color: "#64748b", textTransform: "uppercase", marginBottom: "4px" }}>Customer Inquiry:</div>
+                            <div style={{ backgroundColor: "#ffffff", padding: "14px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", color: "#1e293b", lineHeight: "1.6" }}>
+                              {selectedMessage.message}
+                            </div>
+                          </div>
+
+                          {/* Existing Replies List */}
+                          {selectedMessage.replies && selectedMessage.replies.length > 0 && (
+                            <div>
+                              <div style={{ fontSize: "11px", fontWeight: "800", color: "#166534", textTransform: "uppercase", marginBottom: "6px" }}>Admin Replies:</div>
+                              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                                {selectedMessage.replies.map((r: any) => (
+                                  <div key={r.id} style={{ backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", padding: "10px 14px", borderRadius: "8px", fontSize: "12.5px" }}>
+                                    <div style={{ fontWeight: "800", color: "#166534", fontSize: "11.5px" }}>{r.sender} · <span style={{ fontWeight: "500", color: "#64748b" }}>{new Date(r.createdAt).toLocaleString()}</span></div>
+                                    <div style={{ color: "#0f172a", marginTop: "4px" }}>{r.message}</div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Reply Form */}
+                          <form onSubmit={handleSendAdminReply} style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "10px" }}>
+                            <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>Send Reply Message to Customer</label>
+                            <textarea
+                              rows={4}
+                              required
+                              placeholder="Type your response to the customer..."
+                              value={ticketReplyText}
+                              onChange={(e) => setTicketReplyText(e.target.value)}
+                              style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px", outline: "none" }}
+                            />
+                            <button
+                              type="submit"
+                              disabled={replySending}
+                              style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 20px", borderRadius: "6px", fontWeight: "800", fontSize: "13px", cursor: "pointer", alignSelf: "flex-end" }}
+                            >
+                              {replySending ? "Sending..." : "Send Reply Message ✉️"}
+                            </button>
+                          </form>
+                        </div>
+                      ) : (
+                        <div style={{ padding: "50px", textAlign: "center", color: "#94a3b8", backgroundColor: "#f8fafc", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                          Click on any message on the left to view details and send a reply.
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             </div>
           )}
@@ -4232,7 +5778,7 @@ export default function ValobasaAdminPanel() {
                   <div style={{ backgroundColor: "#ffffff", padding: "28px", borderRadius: "14px", width: "100%", maxWidth: "550px", boxShadow: "0 20px 50px rgba(0,0,0,0.2)" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #cbd5e1", paddingBottom: "12px", marginBottom: "18px" }}>
                       <h3 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>Customer Profile Details</h3>
-                      <button onClick={() => setSelectedCustomerModal(null)} style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b" }}>âœ•</button>
+                      <button onClick={() => setSelectedCustomerModal(null)} style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b" }}>✕</button>
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "13.5px" }}>
                       <div><strong style={{ color: "#475569" }}>Full Name:</strong> <span style={{ color: "#0f172a", fontWeight: "700" }}>{selectedCustomerModal.name}</span></div>
@@ -4261,8 +5807,8 @@ export default function ValobasaAdminPanel() {
               {
                 id: "Hero Slides",
                 name: "🎬 Hero Slides Carousel (Main Top Slider)",
-                desktopSize: "1920 × 500 px (or 1400 × 380 px)",
-                mobileSize: "750 × 750 px (Square 1:1)",
+                desktopSize: "1920 x 600 px (3.2:1 Ratio)",
+                mobileSize: "750 x 750 px (Square 1:1)",
                 defaultTitle: "Hero Slide Collection",
                 defaultLink: "/shop",
                 hint: "Featured in the main rotating hero slider at the very top of the homepage."
@@ -4270,116 +5816,125 @@ export default function ValobasaAdminPanel() {
               {
                 id: "Homepage Wide Banner",
                 name: "📢 Homepage Wide Banner (Middle Horizontal Promo)",
-                desktopSize: "1200 × 300 px (Panoramic Wide)",
-                mobileSize: "750 × 350 px",
+                desktopSize: "1200 x 300 px (4:1 Ratio)",
+                mobileSize: "750 x 350 px",
                 defaultTitle: "Homepage Wide Banner",
                 defaultLink: "/shop?tab=offers",
                 hint: "Displays right above the Makeup section across full container width."
               },
               {
+                id: "Promo Banner",
+                name: "💎 Promotional Banner (Lux Royale Horizontal Ad)",
+                desktopSize: "1200 x 140 px (8.5:1 Ratio)",
+                mobileSize: "750 x 150 px",
+                defaultTitle: "Promotional Banner (Lux Royale)",
+                defaultLink: "/shop",
+                hint: "Displays right above the Just Arrived section."
+              },
+              {
                 id: "Deal Card 1",
-                name: "ðŸ”¥ Deals You Cannot Miss - Card 1 (Ombre 30% Off)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🔥 Deals You Cannot Miss - Card 1 (Ombre 30% Off)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "Deal Card 1 - Ombre 30% Off",
                 defaultLink: "/shop?deal=ombre",
                 hint: "1st card in DEALS YOU CANNOT MISS 4-card grid."
               },
               {
                 id: "Deal Card 2",
-                name: "ðŸ”¥ Deals You Cannot Miss - Card 2 (Marico Free Delivery)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🔥 Deals You Cannot Miss - Card 2 (Marico Free Delivery)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "Deal Card 2 - Marico Free Delivery",
                 defaultLink: "/shop?deal=marico",
                 hint: "2nd card in DEALS YOU CANNOT MISS 4-card grid."
               },
               {
                 id: "Deal Card 3",
-                name: "ðŸ”¥ Deals You Cannot Miss - Card 3 (PNS Campaign)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🔥 Deals You Cannot Miss - Card 3 (PNS Campaign)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "Deal Card 3 - PNS Campaign",
                 defaultLink: "/shop?deal=pns",
                 hint: "3rd card in DEALS YOU CANNOT MISS 4-card grid."
               },
               {
                 id: "Deal Card 4",
-                name: "ðŸ”¥ Deals You Cannot Miss - Card 4 (Senora Deal)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🔥 Deals You Cannot Miss - Card 4 (Senora Deal)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "Deal Card 4 - Senora Deal",
                 defaultLink: "/shop?deal=senora",
                 hint: "4th card in DEALS YOU CANNOT MISS 4-card grid."
               },
               {
                 id: "Brand Offer 1",
-                name: "ðŸ·ï¸ Top Brands & Offers - Card 1 (The Ordinary / Skin Care)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🏷️ Top Brands & Offers - Card 1 (The Ordinary / Skin Care)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "Brand Offer 1: The Ordinary Collection",
                 defaultLink: "/shop?brand=the-ordinary",
                 hint: "1st card in TOP BRANDS & OFFERS 4-grid."
               },
               {
                 id: "Brand Offer 2",
-                name: "ðŸ·ï¸ Top Brands & Offers - Card 2 (Skin Cafe / Combos)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🏷️ Top Brands & Offers - Card 2 (Skin Cafe / Combos)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "Brand Offer 2: Skin Cafe Combos",
                 defaultLink: "/shop?brand=skin-cafe",
                 hint: "2nd card in TOP BRANDS & OFFERS 4-grid."
               },
               {
                 id: "Brand Offer 5",
-                name: "ðŸ·ï¸ Top Brands & Offers - Card 3 (Accessories & Tools)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🏷️ Top Brands & Offers - Card 3 (Accessories & Tools)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "Brand Offer 5: Beauty Tools & Accessories",
                 defaultLink: "/shop?category=personal-care",
                 hint: "3rd card in TOP BRANDS & OFFERS 4-grid."
               },
               {
                 id: "Brand Offer 6",
-                name: "ðŸ·ï¸ Top Brands & Offers - Card 4 (BOGO Deals)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🏷️ Top Brands & Offers - Card 4 (BOGO Deals)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "Brand Offer 6: Buy 1 Get 1 Deals",
                 defaultLink: "/shop?campaign=BOGO",
                 hint: "4th card in TOP BRANDS & OFFERS 4-grid."
               },
               {
                 id: "BOGO",
-                name: "ðŸŽ Limited Time Offers - Card 1 (BOGO)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🎁 Limited Time Offers - Card 1 (BOGO)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "BOGO Offer",
                 defaultLink: "/shop?campaign=BOGO",
                 hint: "1st card in LIMITED TIME OFFERS 4-card grid."
               },
               {
                 id: "COMBO",
-                name: "ðŸ“¦ Limited Time Offers - Card 2 (COMBO)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "📦 Limited Time Offers - Card 2 (COMBO)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "COMBO Offer",
                 defaultLink: "/shop?campaign=COMBO",
                 hint: "2nd card in LIMITED TIME OFFERS 4-card grid."
               },
               {
                 id: "OFFERS",
-                name: "ðŸ”¥ Limited Time Offers - Card 3 (EXCLUSIVE OFFERS)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🔥 Limited Time Offers - Card 3 (EXCLUSIVE OFFERS)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "OFFERS Mega Savings",
                 defaultLink: "/shop?campaign=EXCLUSIVE",
                 hint: "3rd card in LIMITED TIME OFFERS 4-card grid."
               },
               {
                 id: "Clearance SALE",
-                name: "âš¡ Limited Time Offers - Card 4 (Clearance SALE)",
-                desktopSize: "600 × 600 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "⚡ Limited Time Offers - Card 4 (Clearance SALE)",
+                desktopSize: "600 x 600 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "Clearance SALE Deals",
                 defaultLink: "/shop?campaign=CLEARANCE",
                 hint: "4th card in LIMITED TIME OFFERS 4-card grid."
@@ -4387,72 +5942,72 @@ export default function ValobasaAdminPanel() {
               // Category Cards (8 Cards)
               {
                 id: "Category: Makeup",
-                name: "ðŸ›ï¸ Category Card: Makeup",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🛍️ Category Card: Makeup",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Category Card: Makeup",
                 defaultLink: "/shop?category=makeup",
                 hint: "Card in SHOP BEAUTY PRODUCTS BY CATEGORY section."
               },
               {
                 id: "Category: Skin",
-                name: "ðŸ›ï¸ Category Card: Skin Care",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🛍️ Category Card: Skin Care",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Category Card: Skin",
                 defaultLink: "/shop?category=skincare",
                 hint: "Card in SHOP BEAUTY PRODUCTS BY CATEGORY section."
               },
               {
                 id: "Category: Hair",
-                name: "ðŸ›ï¸ Category Card: Hair Care",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🛍️ Category Card: Hair Care",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Category Card: Hair",
                 defaultLink: "/shop?category=haircare",
                 hint: "Card in SHOP BEAUTY PRODUCTS BY CATEGORY section."
               },
               {
                 id: "Category: Personal Care",
-                name: "ðŸ›ï¸ Category Card: Personal Care",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🛍️ Category Card: Personal Care",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Category Card: Personal Care",
                 defaultLink: "/shop?category=personal-care",
                 hint: "Card in SHOP BEAUTY PRODUCTS BY CATEGORY section."
               },
               {
                 id: "Category: Mom & Baby",
-                name: "ðŸ›ï¸ Category Card: Mom & Baby",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🛍️ Category Card: Mom & Baby",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Category Card: Mom & Baby",
                 defaultLink: "/shop?category=mom-baby",
                 hint: "Card in SHOP BEAUTY PRODUCTS BY CATEGORY section."
               },
               {
                 id: "Category: Fragrance",
-                name: "ðŸ›ï¸ Category Card: Fragrance",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🛍️ Category Card: Fragrance",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Category Card: Fragrance",
                 defaultLink: "/shop?category=fragrance",
                 hint: "Card in SHOP BEAUTY PRODUCTS BY CATEGORY section."
               },
               {
                 id: "Category: Undergarments",
-                name: "ðŸ›ï¸ Category Card: Undergarments",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🛍️ Category Card: Undergarments",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Category Card: Undergarments",
                 defaultLink: "/shop?category=undergarments",
                 hint: "Card in SHOP BEAUTY PRODUCTS BY CATEGORY section."
               },
               {
                 id: "Category: Combo",
-                name: "ðŸ›ï¸ Category Card: Combo",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🛍️ Category Card: Combo",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Category Card: Combo",
                 defaultLink: "/shop?category=combo",
                 hint: "Card in SHOP BEAUTY PRODUCTS BY CATEGORY section."
@@ -4460,99 +6015,99 @@ export default function ValobasaAdminPanel() {
               // Concern Cards (10 Cards)
               {
                 id: "Concern: Acne",
-                name: "ðŸŒ¿ Concern Card: Acne Treatment",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🌿 Concern Card: Acne Treatment",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Concern Card: Acne Treatment",
                 defaultLink: "/shop?category=skincare&sub=Acne%20Treatment",
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
                 id: "Concern: Anti Aging",
-                name: "ðŸŒ¿ Concern Card: Anti Aging Treatment",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🌿 Concern Card: Anti Aging Treatment",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Concern Card: Anti Aging Treatment",
                 defaultLink: "/shop?category=skincare&sub=Anti%20Aging",
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
                 id: "Concern: Dandruff",
-                name: "ðŸŒ¿ Concern Card: Dandruff Solution",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🌿 Concern Card: Dandruff Solution",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Concern Card: Dandruff Solution",
                 defaultLink: "/shop?category=haircare&sub=Dandruff",
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
                 id: "Concern: Dry Skin",
-                name: "ðŸŒ¿ Concern Card: Dry Skin Treatment",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🌿 Concern Card: Dry Skin Treatment",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Concern Card: Dry Skin Treatment",
                 defaultLink: "/shop?category=skincare&sub=Dry%20Skin",
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
                 id: "Concern: Hair Fall",
-                name: "ðŸŒ¿ Concern Card: Hair Fall Treatment",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🌿 Concern Card: Hair Fall Treatment",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Concern Card: Hair Fall Treatment",
                 defaultLink: "/shop?category=haircare&sub=Hair%20Fall",
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
                 id: "Concern: Oil Control",
-                name: "ðŸŒ¿ Concern Card: Oil Control Treatment",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🌿 Concern Card: Oil Control Treatment",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Concern Card: Oil Control Treatment",
                 defaultLink: "/shop?category=skincare",
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
                 id: "Concern: Pore Care",
-                name: "ðŸŒ¿ Concern Card: Pore Care",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🌿 Concern Card: Pore Care",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Concern Card: Pore Care",
                 defaultLink: "/shop?category=skincare&sub=Pore%20Care",
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
                 id: "Concern: Spot Treatment",
-                name: "ðŸŒ¿ Concern Card: Spot Treatment",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🌿 Concern Card: Spot Treatment",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Concern Card: Spot Treatment",
                 defaultLink: "/shop?category=skincare",
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
                 id: "Concern: Hair Thinning",
-                name: "ðŸŒ¿ Concern Card: Hair Thinning Solution",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🌿 Concern Card: Hair Thinning Solution",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Concern Card: Hair Thinning Solution",
                 defaultLink: "/shop?category=haircare",
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
                 id: "Concern: Sun Burn",
-                name: "ðŸŒ¿ Concern Card: Sun Burn Treatment",
-                desktopSize: "400 × 400 px (Square 1:1)",
-                mobileSize: "400 × 400 px",
+                name: "🌿 Concern Card: Sun Burn Treatment",
+                desktopSize: "400 x 400 px (Square 1:1)",
+                mobileSize: "400 x 400 px",
                 defaultTitle: "Concern Card: Sun Burn Treatment",
                 defaultLink: "/shop?category=skincare",
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
                 id: "Popup Promo Banner",
-                name: "ðŸ”” Floating / Entry Popup Promo Banner",
-                desktopSize: "800 × 800 px (Square 1:1)",
-                mobileSize: "600 × 600 px",
+                name: "🔍” Floating / Entry Popup Promo Banner",
+                desktopSize: "800 x 800 px (Square 1:1)",
+                mobileSize: "600 x 600 px",
                 defaultTitle: "Special Discount Popup",
                 defaultLink: "/shop",
                 hint: "Displays as a promotional modal or announcement popup."
@@ -4574,7 +6129,7 @@ export default function ValobasaAdminPanel() {
               <div style={{ backgroundColor: "#ffffff", padding: "28px", borderRadius: "14px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", borderBottom: "1px solid #f1f5f9", paddingBottom: "14px" }}>
                   <div>
-                    <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: "0 0 4px 0" }}>➕ Add & Publish Homepage Banners</h2>
+                    <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: "0 0 4px 0" }}>+ Add & Publish Homepage Banners</h2>
                     <p style={{ color: "#64748b", fontSize: "13px", margin: 0 }}>Create, upload, and publish any banner on the homepage (Hero Slider, Wide Promo, Brand Offers, BOGO, Combos, etc.).</p>
                   </div>
                   <button
@@ -4582,12 +6137,12 @@ export default function ValobasaAdminPanel() {
                     onClick={() => navigateTo("home-banner-list")}
                     style={{ backgroundColor: "#f8fafc", color: "#475569", border: "1px solid #cbd5e1", padding: "8px 16px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
                   >
-                    View All Banners List â†’
+                    View All Banners List →
                   </button>
                 </div>
 
                 <form onSubmit={handleSaveBanner} style={{ display: "flex", flexDirection: "column", gap: "18px", maxWidth: "720px" }}>
-                  
+
                   {/* Slot Selector */}
                   <div style={{ backgroundColor: "#fff0f5", padding: "16px", borderRadius: "10px", border: "1.5px solid #fbcfe8" }}>
                     <label style={{ display: "block", fontSize: "13px", fontWeight: "800", color: "#be185d", marginBottom: "6px" }}>
@@ -4614,14 +6169,14 @@ export default function ValobasaAdminPanel() {
 
                     <div style={{ marginTop: "10px", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap", fontSize: "11.5px" }}>
                       <span style={{ backgroundColor: "#ffffff", color: "#be185d", padding: "3px 10px", borderRadius: "6px", border: "1px solid #fbcfe8", fontWeight: "800" }}>
-                        🖥️ï¸ Desktop Size: {currentSlot.desktopSize}
+                        🖥️ Desktop Size: {currentSlot.desktopSize}
                       </span>
                       <span style={{ backgroundColor: "#ffffff", color: "#be185d", padding: "3px 10px", borderRadius: "6px", border: "1px solid #fbcfe8", fontWeight: "800" }}>
                         📱 Mobile Size: {currentSlot.mobileSize}
                       </span>
                     </div>
                     <div style={{ marginTop: "6px", fontSize: "12px", color: "#9d174d", fontWeight: "600" }}>
-                      ðŸ’¡ {currentSlot.hint}
+                      💡 {currentSlot.hint}
                     </div>
                   </div>
 
@@ -4643,7 +6198,7 @@ export default function ValobasaAdminPanel() {
                   {/* Redirect Link and Presets */}
                   <div>
                     <label style={{ display: "block", fontSize: "12.5px", fontWeight: "800", color: "#0f172a", marginBottom: "4px" }}>
-                      ðŸ”— Banner Click Redirect URL *
+                      🔗 Banner Click Redirect URL *
                     </label>
                     <input
                       type="text"
@@ -4682,7 +6237,7 @@ export default function ValobasaAdminPanel() {
                   <div style={{ backgroundColor: "#f8fafc", padding: "16px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                       <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>
-                        🖥️ï¸ DESKTOP BANNER IMAGE (Recommended: {currentSlot.desktopSize}) *
+                        🖥️ DESKTOP BANNER IMAGE (Recommended: {currentSlot.desktopSize}) *
                       </label>
                       <span style={{ fontSize: "11px", backgroundColor: "#e0f2fe", color: "#0369a1", padding: "2px 8px", borderRadius: "4px", fontWeight: "800" }}>
                         Desktop View (Primary)
@@ -4692,7 +6247,6 @@ export default function ValobasaAdminPanel() {
                     <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
                       <input
                         type="text"
-                        required
                         value={bannerForm.imageUrl}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -4743,7 +6297,7 @@ export default function ValobasaAdminPanel() {
                           onClick={() => handleDesktopImageUpload(bannerForm.imageUrl, currentSlot.id)}
                           style={{ backgroundColor: "#0284c7", color: "#ffffff", border: "none", padding: "8px 14px", borderRadius: "8px", fontSize: "12px", fontWeight: "700", cursor: "pointer", whiteSpace: "nowrap" }}
                         >
-                          âš¡ Auto-Generate Mobile & Tab
+                          ⚡ Auto-Generate Mobile & Tab
                         </button>
                       )}
                     </div>
@@ -4762,7 +6316,7 @@ export default function ValobasaAdminPanel() {
                         style={{ fontSize: "12px" }}
                       />
                       {isResizingBanner && (
-                        <span style={{ fontSize: "12px", color: "#0284c7", fontWeight: "700" }}>â³ Resizing for mobile & tab...</span>
+                        <span style={{ fontSize: "12px", color: "#0284c7", fontWeight: "700" }}>⏳ Resizing for mobile & tab...</span>
                       )}
                     </div>
 
@@ -4773,12 +6327,12 @@ export default function ValobasaAdminPanel() {
                     )}
 
                     <p style={{ margin: "4px 0 0 0", fontSize: "11px", color: "#64748b" }}>
-                      ðŸ’¡ <strong>Smart Auto-Resize:</strong> Desktop size image upload dile system automatic Mobile ({currentSlot.mobileSize}) and Tablet size format generate kore nicher box gulo fill kore dibe.
+                      💡 <strong>Smart Auto-Resize:</strong> Desktop size image upload dile system automatic Mobile ({currentSlot.mobileSize}) and Tablet size format generate kore nicher box gulo fill kore dibe.
                     </p>
 
                     {bannerForm.imageUrl && (
                       <div style={{ marginTop: "10px" }}>
-                        <div style={{ fontSize: "11px", color: "#64748b", fontWeight: "700", marginBottom: "4px" }}>🖥️ï¸ Desktop Preview:</div>
+                        <div style={{ fontSize: "11px", color: "#64748b", fontWeight: "700", marginBottom: "4px" }}>🖥️ Desktop Preview:</div>
                         <img src={bannerForm.imageUrl} alt="Desktop Preview" style={{ maxHeight: "120px", maxWidth: "100%", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
                       </div>
                     )}
@@ -4883,7 +6437,7 @@ export default function ValobasaAdminPanel() {
                           onChange={(e) => setBannerForm({ ...bannerForm, isActive: e.target.checked })}
                           style={{ width: "18px", height: "18px", accentColor: "#e63b7a" }}
                         />
-                        {bannerForm.isActive ? "ðŸŸ¢ Active (Visible on site)" : "ðŸ”´ Inactive (Hidden)"}
+                        {bannerForm.isActive ? "🟢 Active (Visible on site)" : "🔴 Inactive (Hidden)"}
                       </label>
                     </div>
                   </div>
@@ -4892,383 +6446,45 @@ export default function ValobasaAdminPanel() {
                     type="submit"
                     style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "14px", borderRadius: "8px", fontWeight: "800", fontSize: "14.5px", cursor: "pointer", marginTop: "10px", boxShadow: "0 4px 14px rgba(230,59,122,0.35)", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}
                   >
-                    ðŸ’¾ Save & Publish Banner to Homepage
+                    💾 Save & Publish Banner to Homepage
                   </button>
                 </form>
               </div>
             );
           })()}
 
-          {/* DYNAMIC HERO BANNER MEDIA MANAGER (1920x600 Video / GIF / Image) */}
-          {activeTab === "hero-banners" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-              {/* Header Box with Recommended Dimensions */}
-              <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 2px 10px rgba(0,0,0,0.04)", borderLeft: "5px solid #8b5cf6" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <span style={{ fontSize: "24px" }}>🎬</span>
-                      <h1 style={{ fontSize: "22px", fontWeight: "900", color: "#0f172a", margin: 0 }}>
-                        Homepage Hero Banner Manager
-                      </h1>
-                      <span style={{ backgroundColor: "#ede9fe", color: "#7c3aed", fontSize: "11.5px", fontWeight: "800", padding: "3px 10px", borderRadius: "12px" }}>
-                        1920 × 600 px
-                      </span>
-                    </div>
-                    <p style={{ color: "#64748b", fontSize: "13.5px", margin: "6px 0 0 0", maxWidth: "800px" }}>
-                      Upload dynamic hero media files including <strong>HD Videos (.mp4, .webm)</strong>, <strong>Animated GIFs (.gif)</strong>, and <strong>High-Resolution Images (.jpg, .png, .webp)</strong>. 
-                      Every file automatically fits the exact 1920×600 banner size using responsive cover rendering.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => fetchHeroBanners(true)}
-                    style={{ backgroundColor: "#f8fafc", color: "#475569", border: "1.5px solid #cbd5e1", padding: "8px 16px", borderRadius: "8px", fontWeight: "700", fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
-                  >
-                    🔄 Refresh Hero Banners
-                  </button>
-                </div>
-
-                {/* Dimension & Specification Badges */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px", marginTop: "18px" }}>
-                  <div style={{ backgroundColor: "#f5f3ff", border: "1px solid #ddd6fe", padding: "12px 16px", borderRadius: "8px" }}>
-                    <div style={{ fontSize: "11px", fontWeight: "800", color: "#7c3aed", textTransform: "uppercase" }}>📐 Recommended Dimensions</div>
-                    <div style={{ fontSize: "15px", fontWeight: "900", color: "#4c1d95", marginTop: "3px" }}>1920 × 600 px (16:5)</div>
-                    <div style={{ fontSize: "11.5px", color: "#6d28d9", marginTop: "2px" }}>Auto-centers on Mobile & Tablets</div>
-                  </div>
-                  <div style={{ backgroundColor: "#eff6ff", border: "1px solid #bfdbfe", padding: "12px 16px", borderRadius: "8px" }}>
-                    <div style={{ fontSize: "11px", fontWeight: "800", color: "#2563eb", textTransform: "uppercase" }}>🎥 Video Specifications</div>
-                    <div style={{ fontSize: "15px", fontWeight: "900", color: "#1e3a8a", marginTop: "3px" }}>MP4 / WEBM (Max 25MB)</div>
-                    <div style={{ fontSize: "11.5px", color: "#1d4ed8", marginTop: "2px" }}>AutoPlays seamlessly (muted loop)</div>
-                  </div>
-                  <div style={{ backgroundColor: "#ecfdf5", border: "1px solid #a7f3d0", padding: "12px 16px", borderRadius: "8px" }}>
-                    <div style={{ fontSize: "11px", fontWeight: "800", color: "#059669", textTransform: "uppercase" }}>🖼️ Images & Animated Files</div>
-                    <div style={{ fontSize: "15px", fontWeight: "900", color: "#064e3b", marginTop: "3px" }}>JPG / PNG / WEBP / GIF</div>
-                    <div style={{ fontSize: "11.5px", color: "#047857", marginTop: "2px" }}>Images up to 5MB, GIFs up to 25MB</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Upload New Hero Banner Form */}
-              <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 2px 10px rgba(0,0,0,0.04)" }}>
-                <h2 style={{ fontSize: "17px", fontWeight: "800", color: "#0f172a", margin: "0 0 16px 0", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <span>➕</span> Upload New Hero Banner Media
-                </h2>
-
-                <form onSubmit={handleUploadHeroBanner} style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-                  {/* File Dropzone & Live Preview */}
-                  <div style={{ border: "2px dashed #cbd5e1", borderRadius: "12px", padding: "24px", backgroundColor: "#f8fafc", textAlign: "center" }}>
-                    {heroBannerForm.mediaPreview ? (
-                      <div>
-                        <div style={{ width: "100%", maxWidth: "800px", margin: "0 auto", borderRadius: "10px", overflow: "hidden", boxShadow: "0 4px 15px rgba(0,0,0,0.15)", backgroundColor: "#0f172a", position: "relative" }}>
-                          {heroBannerForm.mediaType === "video" ? (
-                            <video
-                              src={heroBannerForm.mediaPreview}
-                              controls
-                              autoPlay
-                              muted
-                              loop
-                              playsInline
-                              style={{ width: "100%", height: "250px", objectFit: "cover", display: "block" }}
-                            />
-                          ) : (
-                            <img
-                              src={heroBannerForm.mediaPreview}
-                              alt="Live Preview"
-                              style={{ width: "100%", height: "250px", objectFit: "cover", display: "block" }}
-                            />
-                          )}
-                          <div style={{ position: "absolute", top: "12px", right: "12px", backgroundColor: "rgba(0,0,0,0.75)", color: "#ffffff", fontSize: "11.5px", fontWeight: "800", padding: "4px 10px", borderRadius: "6px", backdropFilter: "blur(4px)" }}>
-                            {heroBannerForm.mediaType === "video" ? "🎥 VIDEO PREVIEW" : heroBannerForm.mediaType === "gif" ? "⚡ ANIMATED GIF" : "🖼️ IMAGE PREVIEW"}
-                          </div>
-                        </div>
-
-                        <div style={{ display: "flex", justifyContent: "center", gap: "12px", marginTop: "14px" }}>
-                          <label style={{ backgroundColor: "#8b5cf6", color: "#ffffff", padding: "8px 16px", borderRadius: "6px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer" }}>
-                            Change File
-                            <input
-                              type="file"
-                              accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
-                              onChange={handleHeroFileChange}
-                              style={{ display: "none" }}
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setHeroBannerForm(prev => ({ ...prev, mediaFile: null, mediaPreview: "", mediaType: "image" }))}
-                            style={{ backgroundColor: "#fee2e2", color: "#dc2626", border: "none", padding: "8px 14px", borderRadius: "6px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer" }}
-                          >
-                            Remove File
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div>
-                        <div style={{ fontSize: "36px", marginBottom: "8px" }}>🎬</div>
-                        <h3 style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b", margin: "0 0 6px 0" }}>
-                          Choose or Drag & Drop Hero Banner Media
-                        </h3>
-                        <p style={{ fontSize: "12.5px", color: "#64748b", margin: "0 0 16px 0" }}>
-                          Select an image (1920×600), animated GIF, or MP4/WEBM video file from your computer
-                        </p>
-                        <label style={{ backgroundColor: "#8b5cf6", color: "#ffffff", padding: "10px 22px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", cursor: "pointer", display: "inline-block", boxShadow: "0 4px 12px rgba(139,92,246,0.3)" }}>
-                          📁 Select Media File from Computer
-                          <input
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
-                            onChange={handleHeroFileChange}
-                            style={{ display: "none" }}
-                          />
-                        </label>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Form Details Grid */}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
-                    <div>
-                      <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "5px" }}>
-                        Hero Banner Title / Alt Text *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={heroBannerForm.title}
-                        onChange={(e) => setHeroBannerForm({ ...heroBannerForm, title: e.target.value })}
-                        placeholder="e.g. Grand Summer Glow Festival 2026"
-                        style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13.5px" }}
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "5px" }}>
-                        Subtitle / Tagline (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={heroBannerForm.subtitle}
-                        onChange={(e) => setHeroBannerForm({ ...heroBannerForm, subtitle: e.target.value })}
-                        placeholder="e.g. Up to 40% OFF on all 100% Authentic Korean Skincare"
-                        style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13.5px" }}
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "5px" }}>
-                        Click-through Link URL (CTA) *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={heroBannerForm.ctaLink}
-                        onChange={(e) => setHeroBannerForm({ ...heroBannerForm, ctaLink: e.target.value })}
-                        placeholder="e.g. /shop or /shop?deal=summer or https://..."
-                        style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13.5px" }}
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "5px" }}>
-                        Display Order / Sequence Number
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="99"
-                        value={heroBannerForm.order}
-                        onChange={(e) => setHeroBannerForm({ ...heroBannerForm, order: parseInt(e.target.value, 10) || 1 })}
-                        style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13.5px" }}
-                      />
-                    </div>
-                  </div>
-
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px", borderTop: "1px solid #f1f5f9" }}>
-                    <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "13px", fontWeight: "700", color: "#334155" }}>
-                      <input
-                        type="checkbox"
-                        checked={heroBannerForm.isActive}
-                        onChange={(e) => setHeroBannerForm({ ...heroBannerForm, isActive: e.target.checked })}
-                        style={{ width: "18px", height: "18px", accentColor: "#8b5cf6" }}
-                      />
-                      Active (Display immediately in Homepage Hero Slider)
-                    </label>
-
-                    <button
-                      type="submit"
-                      disabled={isUploadingHero}
-                      style={{
-                        backgroundColor: isUploadingHero ? "#a78bfa" : "#8b5cf6",
-                        color: "#ffffff",
-                        border: "none",
-                        padding: "12px 28px",
-                        borderRadius: "8px",
-                        fontWeight: "800",
-                        fontSize: "14px",
-                        cursor: isUploadingHero ? "not-allowed" : "pointer",
-                        boxShadow: "0 4px 14px rgba(139,92,246,0.35)",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px"
-                      }}
-                    >
-                      {isUploadingHero ? "⏳ Uploading & Processing Media..." : "🚀 Upload & Publish Hero Banner"}
-                    </button>
-                  </div>
-                </form>
-              </div>
-
-              {/* Published Hero Banners Gallery */}
-              <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 2px 10px rgba(0,0,0,0.04)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-                  <div>
-                    <h2 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>
-                      Live Hero Banners Catalog ({heroBanners.length})
-                    </h2>
-                    <p style={{ fontSize: "12.5px", color: "#64748b", margin: "2px 0 0 0" }}>
-                      Banners currently active will rotate smoothly on the homepage at 1920×600 aspect ratio.
-                    </p>
-                  </div>
-                </div>
-
-                {loadingHeroBanners ? (
-                  <div style={{ padding: "40px", textAlign: "center", color: "#64748b" }}>Loading hero banners...</div>
-                ) : heroBanners.length === 0 ? (
-                  <div style={{ padding: "50px 20px", textAlign: "center", border: "1.5px dashed #e2e8f0", borderRadius: "10px", color: "#64748b" }}>
-                    <div style={{ fontSize: "36px", marginBottom: "8px" }}>🎬</div>
-                    <div style={{ fontWeight: "800", fontSize: "15px", color: "#1e293b" }}>No Dynamic Hero Banners Uploaded Yet</div>
-                    <p style={{ fontSize: "13px", maxWidth: "420px", margin: "6px auto 0 auto" }}>
-                      Upload your first 1920×600 video, GIF, or image above to replace the default hero slides.
-                    </p>
-                  </div>
-                ) : (
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: "20px" }}>
-                    {heroBanners.map((banner: any, idx: number) => {
-                      const isVid = banner.mediaType === "video" || banner.mediaUrl?.includes(".mp4") || banner.mediaUrl?.includes(".webm");
-                      const isGif = banner.mediaType === "gif" || banner.mediaUrl?.includes(".gif");
-                      const fullMediaUrl = banner.mediaUrl?.startsWith("http") || banner.mediaUrl?.startsWith("data:") 
-                        ? banner.mediaUrl 
-                        : (banner.mediaUrl?.startsWith("/") ? `${API_BASE.replace(/\/api\/?$/, "")}${banner.mediaUrl}` : `${API_BASE.replace(/\/api\/?$/, "")}/${banner.mediaUrl}`);
-
-                      return (
-                        <div key={banner.id || idx} style={{ border: "1px solid #e2e8f0", borderRadius: "12px", overflow: "hidden", backgroundColor: "#ffffff", boxShadow: "0 2px 8px rgba(0,0,0,0.05)", display: "flex", flexDirection: "column" }}>
-                          {/* Media Header */}
-                          <div style={{ position: "relative", width: "100%", height: "160px", backgroundColor: "#0f172a" }}>
-                            {isVid ? (
-                              <video
-                                src={fullMediaUrl}
-                                controls
-                                muted
-                                loop
-                                playsInline
-                                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                              />
-                            ) : (
-                              <img
-                                src={fullMediaUrl}
-                                alt={banner.title}
-                                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                                onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/placeholder-product.svg"; }}
-                              />
-                            )}
-                            <div style={{ position: "absolute", top: "10px", right: "10px", display: "flex", gap: "6px" }}>
-                              <span style={{ backgroundColor: isVid ? "#7c3aed" : isGif ? "#d97706" : "#059669", color: "#ffffff", fontSize: "10.5px", fontWeight: "900", padding: "3px 8px", borderRadius: "6px", textTransform: "uppercase" }}>
-                                {isVid ? "🎥 VIDEO" : isGif ? "⚡ GIF" : "🖼️ IMAGE"}
-                              </span>
-                              <span style={{ backgroundColor: banner.isActive ? "#16a34a" : "#64748b", color: "#ffffff", fontSize: "10.5px", fontWeight: "900", padding: "3px 8px", borderRadius: "6px" }}>
-                                {banner.isActive ? "ACTIVE" : "INACTIVE"}
-                              </span>
-                            </div>
-                            <div style={{ position: "absolute", bottom: "10px", left: "10px", backgroundColor: "rgba(0,0,0,0.7)", color: "#ffffff", fontSize: "11px", fontWeight: "800", padding: "2px 8px", borderRadius: "4px" }}>
-                              Order: #{banner.order || (idx + 1)}
-                            </div>
-                          </div>
-
-                          {/* Content & Actions */}
-                          <div style={{ padding: "16px", display: "flex", flexDirection: "column", gap: "8px", flex: 1 }}>
-                            <div style={{ fontWeight: "800", fontSize: "15px", color: "#0f172a" }}>
-                              {banner.title || "Untitled Banner"}
-                            </div>
-                            {banner.subtitle && (
-                              <div style={{ fontSize: "12.5px", color: "#64748b" }}>
-                                {banner.subtitle}
-                              </div>
-                            )}
-                            <div style={{ fontSize: "11.5px", color: "#2563eb", wordBreak: "break-all", marginTop: "auto" }}>
-                              🔗 {banner.ctaLink || "/shop"}
-                            </div>
-
-                            <div style={{ display: "flex", gap: "8px", marginTop: "12px", borderTop: "1px solid #f1f5f9", paddingTop: "12px" }}>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleHeroBanner(banner)}
-                                style={{
-                                  flex: 1,
-                                  backgroundColor: banner.isActive ? "#f1f5f9" : "#dcfce7",
-                                  color: banner.isActive ? "#475569" : "#166534",
-                                  border: "none",
-                                  padding: "8px 12px",
-                                  borderRadius: "6px",
-                                  fontSize: "12px",
-                                  fontWeight: "700",
-                                  cursor: "pointer"
-                                }}
-                              >
-                                {banner.isActive ? "Pause Banner" : "Activate Banner"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteHeroBanner(banner)}
-                                style={{
-                                  backgroundColor: "#fee2e2",
-                                  color: "#dc2626",
-                                  border: "none",
-                                  padding: "8px 12px",
-                                  borderRadius: "6px",
-                                  fontSize: "12px",
-                                  fontWeight: "700",
-                                  cursor: "pointer"
-                                }}
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+          {/* DYNAMIC HERO BANNER SECTION (1920x600 Video / GIF / Image) - 100% Frontend Persistent */}
+          {activeTab === "hero-banners" && renderHeroBannerSection()}
 
           {/* 0.6 HOME BANNERS & CARD IMAGES MASTER LIST SUB-VIEW */}
           {(activeTab === "home-banner-list" || activeTab === "home-slides") && (
             <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
 
-              {/* â•â•â•â•â•â•â•â•â•â•â• CATEGORY & CONCERN QUICK UPLOAD & LINK MANAGER SECTION â•â•â•â•â•â•â•â•â•â•â• */}
+              {/* ═══════════ CATEGORY & CONCERN QUICK UPLOAD & LINK MANAGER SECTION ═══════════ */}
               {(() => {
                 const CARD_SLOTS = [
-                  { id: "Category: Makeup", label: "Makeup", emoji: "ðŸ’„", section: "ðŸ›ï¸ SHOP BY CATEGORY", defaultLink: "/shop?category=makeup" },
-                  { id: "Category: Skin", label: "Skin Care", emoji: "ðŸŒ¸", section: "ðŸ›ï¸ SHOP BY CATEGORY", defaultLink: "/shop?category=skincare" },
-                  { id: "Category: Hair", label: "Hair Care", emoji: "ðŸ’‡", section: "ðŸ›ï¸ SHOP BY CATEGORY", defaultLink: "/shop?category=haircare" },
-                  { id: "Category: Personal Care", label: "Personal Care", emoji: "ðŸ§´", section: "ðŸ›ï¸ SHOP BY CATEGORY", defaultLink: "/shop?category=personal-care" },
-                  { id: "Category: Mom & Baby", label: "Mom & Baby", emoji: "ðŸ‘¶", section: "ðŸ›ï¸ SHOP BY CATEGORY", defaultLink: "/shop?category=mom-baby" },
-                  { id: "Category: Fragrance", label: "Fragrance", emoji: "ðŸŒº", section: "ðŸ›ï¸ SHOP BY CATEGORY", defaultLink: "/shop?category=fragrance" },
-                  { id: "Category: Undergarments", label: "Undergarments", emoji: "ðŸ‘—", section: "ðŸ›ï¸ SHOP BY CATEGORY", defaultLink: "/shop?category=undergarments" },
-                  { id: "Category: Combo", label: "Combo", emoji: "ðŸ“¦", section: "ðŸ›ï¸ SHOP BY CATEGORY", defaultLink: "/shop?category=combo" },
-                  { id: "Concern: Acne", label: "Acne Treatment", emoji: "ðŸŒ¿", section: "ðŸ©º SHOP BY CONCERN", defaultLink: "/shop?category=skincare&sub=Acne%20Treatment" },
-                  { id: "Concern: Anti Aging", label: "Anti Aging", emoji: "âœ¨", section: "ðŸ©º SHOP BY CONCERN", defaultLink: "/shop?category=skincare&sub=Anti%20Aging" },
-                  { id: "Concern: Dandruff", label: "Dandruff", emoji: "ðŸ’§", section: "ðŸ©º SHOP BY CONCERN", defaultLink: "/shop?category=haircare&sub=Dandruff" },
-                  { id: "Concern: Dry Skin", label: "Dry Skin", emoji: "ðŸ§´", section: "ðŸ©º SHOP BY CONCERN", defaultLink: "/shop?category=skincare&sub=Dry%20Skin" },
-                  { id: "Concern: Hair Fall", label: "Hair Fall", emoji: "ðŸ’‡â€â™€ï¸", section: "ðŸ©º SHOP BY CONCERN", defaultLink: "/shop?category=haircare&sub=Hair%20Fall" },
-                  { id: "Concern: Oil Control", label: "Oil Control", emoji: "ðŸƒ", section: "ðŸ©º SHOP BY CONCERN", defaultLink: "/shop?category=skincare" },
-                  { id: "Concern: Pore Care", label: "Pore Care", emoji: "ðŸ«§", section: "ðŸ©º SHOP BY CONCERN", defaultLink: "/shop?category=skincare&sub=Pore%20Care" },
-                  { id: "Concern: Spot Treatment", label: "Spot Treatment", emoji: "🎯", section: "ðŸ©º SHOP BY CONCERN", defaultLink: "/shop?category=skincare" },
-                  { id: "Concern: Hair Thinning", label: "Hair Thinning", emoji: "ðŸŒ¾", section: "ðŸ©º SHOP BY CONCERN", defaultLink: "/shop?category=haircare" },
-                  { id: "Concern: Sun Burn", label: "Sun Burn", emoji: "â˜€ï¸", section: "ðŸ©º SHOP BY CONCERN", defaultLink: "/shop?category=skincare" },
+                  { id: "cat-card-cosmetics", label: "Cosmetics", emoji: "✨", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Cosmetics", defaultLink: "/shop?category=cosmetics" },
+                  { id: "cat-card-makeup", label: "Makeup / Cosmetics", emoji: "💄", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Makeup", defaultLink: "/shop?category=makeup" },
+                  { id: "cat-card-skin", label: "Skin Care", emoji: "🌸", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Skin", defaultLink: "/shop?category=skincare" },
+                  { id: "cat-card-hair", label: "Hair Care", emoji: "💇", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Hair", defaultLink: "/shop?category=haircare" },
+                  { id: "cat-card-personal-care", label: "Bath & Body / Personal Care", emoji: "🛁", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Personal Care", defaultLink: "/shop?category=personal-care" },
+                  { id: "cat-card-mom-baby", label: "Mom & Baby", emoji: "👶", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Mom & Baby", defaultLink: "/shop?category=mom-baby" },
+                  { id: "cat-card-fragrance", label: "Fragrance / Perfume", emoji: "🌺", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Fragrance", defaultLink: "/shop?category=fragrance" },
+                  { id: "cat-card-undergarments", label: "Undergarments", emoji: "👗", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Undergarments", defaultLink: "/shop?category=undergarments" },
+                  { id: "cat-card-combo", label: "Combo & Special Offers", emoji: "🎁", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Combo", defaultLink: "/shop?category=combo" },
+                  { id: "concern-card-acne", label: "Acne Treatment", emoji: "🌿", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Acne", defaultLink: "/shop?category=skincare&sub=Acne%20Treatment" },
+                  { id: "concern-card-anti-aging", label: "Anti Aging", emoji: "✨", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Anti Aging", defaultLink: "/shop?category=skincare&sub=Anti%20Aging" },
+                  { id: "concern-card-dandruff", label: "Dandruff", emoji: "💧", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Dandruff", defaultLink: "/shop?category=haircare&sub=Dandruff" },
+                  { id: "concern-card-dry-skin", label: "Dry Skin", emoji: "🧾", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Dry Skin", defaultLink: "/shop?category=skincare&sub=Dry%20Skin" },
+                  { id: "concern-card-hair-fall", label: "Hair Fall", emoji: "💇‍♀️", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Hair Fall", defaultLink: "/shop?category=haircare&sub=Hair%20Fall" },
+                  { id: "concern-card-oil-control", label: "Oil Control", emoji: "🏃", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Oil Control", defaultLink: "/shop?category=skincare" },
+                  { id: "concern-card-pore-care", label: "Pore Care", emoji: "🧴", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Pore Care", defaultLink: "/shop?category=skincare&sub=Pore%20Care" },
+                  { id: "concern-card-spot-treatment", label: "Spot Treatment", emoji: "🎯", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Spot Treatment", defaultLink: "/shop?category=skincare" },
+                  { id: "concern-card-hair-thinning", label: "Hair Thinning", emoji: "🌾", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Hair Thinning", defaultLink: "/shop?category=haircare" },
+                  { id: "concern-card-sun-burn", label: "Sun Burn", emoji: "☀️", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Sun Burn", defaultLink: "/shop?category=skincare" },
                 ];
 
-                const handleCardImageUpload = async (slotId: string, slotLabel: string, file: File, defaultSlotLink?: string) => {
+                const handleCardImageUpload = async (slotId: string, slotLabel: string, file: File, canonicalPage?: string, defaultSlotLink?: string) => {
                   const reader = new FileReader();
                   reader.onload = async (ev) => {
                     const dataUrl = ev.target?.result as string;
@@ -5286,124 +6502,145 @@ export default function ValobasaAdminPanel() {
                         ctx.fillRect(0, 0, 400, 400);
                         ctx.drawImage(img, Math.round((400 - sw) / 2), Math.round((400 - sh) / 2), sw, sh);
                       }
-                      const resized = canvas.toDataURL("image/jpeg", 0.88);
-                      // Find existing banner for this slot
+                      const resized = canvas.toDataURL("image/jpeg", 0.85);
+                      const pageName = canonicalPage || `Category: ${slotLabel}`;
                       const slotSlug = slotLabel.toLowerCase().replace(/\s+/g, "-");
+
                       const existing = banners.find((b: any) => {
+                        if (!b) return false;
                         const p = (b.page || "").toLowerCase().trim();
                         const id = (b.id || "").toLowerCase().trim();
-                        const s = slotId.toLowerCase().trim();
-                        return p === s || id === s || id === `cat-card-${slotSlug}` || id === `concern-card-${slotSlug}`;
+                        return id === slotId.toLowerCase() || p === pageName.toLowerCase() || p === slotId.toLowerCase();
                       });
+
                       const targetLink = (cardLinks[slotId] !== undefined ? cardLinks[slotId] : (existing?.linkUrl || defaultSlotLink || `/shop?category=${encodeURIComponent(slotSlug)}`)).trim();
+
                       const payload = {
+                        id: slotId,
                         title: slotLabel + " Card",
                         imageUrl: resized,
                         mobileImageUrl: resized,
                         tabletImageUrl: resized,
                         linkUrl: targetLink,
-                        page: slotId,
+                        page: pageName,
                         isActive: true,
                         sortOrder: existing?.sortOrder || 99,
-                        bgColor: "#ffffff"
+                        bgColor: "#ffffff",
+                        section: slotId.startsWith("cat-") ? "🛍️ Category Cards" : "🌿 Concern Cards",
+                        desktopSize: "400 x 400 px (1:1 Square)",
+                        updatedAt: Date.now()
                       };
-                      try {
-                        let res;
-                        if (existing?.id) {
-                          res = await fetch(`${API_BASE}/banners/${existing.id}`, { method: "PATCH", headers: { "Content-Type": "application/json", ...getAuthHeader() }, body: JSON.stringify(payload) });
-                          if (!res.ok) res = await fetch(`${API_BASE}/admin/banners/${existing.id}`, { method: "PUT", headers: { "Content-Type": "application/json", ...getAuthHeader() }, body: JSON.stringify(payload) });
-                        } else {
-                          res = await fetch(`${API_BASE}/banners`, { method: "POST", headers: { "Content-Type": "application/json", ...getAuthHeader() }, body: JSON.stringify(payload) });
-                        }
-                        if (res.ok) {
-                          clearAllCache();
-                          triggerGlobalDataSync();
-                          fetchData(true);
-                          alert(`âœ… "${slotLabel}" image updated! Homepage will show new image.`);
-                        } else {
-                          alert("âŒ Failed to save. Please try again.");
-                        }
-                      } catch (err) {
-                        alert("âŒ Network error. Please check connection.");
+
+                      // 1. Unmark from deleted IDs
+                      const aliasKeys = [slotId, slotId.replace("cat-card-", "cat-"), pageName, slotLabel];
+                      if (typeof window !== "undefined") {
+                        try {
+                          const stored = localStorage.getItem("gg_deleted_banner_ids");
+                          if (stored) {
+                            const arr: string[] = JSON.parse(stored);
+                            const filtered = arr.filter(x => !aliasKeys.includes(x));
+                            localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(filtered));
+                          }
+                        } catch (e) { }
                       }
+
+                      // 2. Save directly to frontend localStorage
+                      const currentList = getFrontendHomeBanners();
+                      const updatedList = currentList.filter((b: any) => !aliasKeys.includes(b.id) && !aliasKeys.includes(b.page));
+                      updatedList.push(payload);
+                      saveFrontendHomeBanners(updatedList);
+
+                      // 3. Update banners state
+                      setBanners(mergeBannersWithMaster(updatedList));
+
+                      clearAllCache();
+                      triggerGlobalDataSync();
+                      alert(`✓ "${slotLabel}" image updated!\nHomepage category card will show this new image immediately.`);
                     };
                     img.src = dataUrl;
                   };
                   reader.readAsDataURL(file);
                 };
 
+                const handleCardImageDelete = async (slotId: string, slotLabel: string, canonicalPage?: string) => {
+                  if (!confirm(`Are you sure you want to remove the picture for "${slotLabel}"?`)) return;
+                  const pageName = canonicalPage || `Category: ${slotLabel}`;
+                  const aliasKeys = [slotId, slotId.replace("cat-card-", "cat-"), pageName, slotLabel];
+
+                  // 1. Mark in deleted IDs
+                  if (typeof window !== "undefined") {
+                    try {
+                      const stored = localStorage.getItem("gg_deleted_banner_ids");
+                      const arr: string[] = stored ? JSON.parse(stored) : [];
+                      aliasKeys.forEach(k => {
+                        if (!arr.includes(k)) arr.push(k);
+                      });
+                      localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(arr));
+                    } catch (_) {}
+                  }
+
+                  // 2. Remove image from stored banners
+                  const currentList = getFrontendHomeBanners();
+                  const updatedList = currentList.filter((b: any) => !aliasKeys.includes(b.id) && !aliasKeys.includes(b.page));
+                  saveFrontendHomeBanners(updatedList);
+                  setBanners(mergeBannersWithMaster(updatedList));
+
+                  clearAllCache();
+                  triggerGlobalDataSync();
+                  alert(`✓ Picture removed for "${slotLabel}"!`);
+                };
+
                 const handleUpdateCardLink = async (slotId: string, slotLabel: string, targetLink: string, defaultSlotLink: string) => {
                   const linkToSave = (targetLink || defaultSlotLink || "/shop").trim();
                   setSavingCardLinkId(slotId);
                   try {
-                    const slotSlug = slotLabel.toLowerCase().replace(/\s+/g, "-");
-                    const existing = banners.find((b: any) => {
-                      const p = (b.page || "").toLowerCase().trim();
-                      const id = (b.id || "").toLowerCase().trim();
-                      const s = slotId.toLowerCase().trim();
-                      return p === s || id === s || id === `cat-card-${slotSlug}` || id === `concern-card-${slotSlug}`;
+                    // 1. Save in cardLinks state & localStorage
+                    setCardLinks(prev => {
+                      const updated = { ...prev, [slotId]: linkToSave };
+                      if (typeof window !== "undefined") {
+                        try { localStorage.setItem("gg_card_links", JSON.stringify(updated)); } catch (_) { }
+                      }
+                      return updated;
                     });
 
-                    let res;
-                    if (existing?.id) {
-                      const payload = {
-                        ...existing,
-                        linkUrl: linkToSave
-                      };
-                      res = await fetch(`${API_BASE}/banners/${existing.id}`, {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json", ...getAuthHeader() },
-                        body: JSON.stringify(payload)
-                      });
-                      if (!res.ok) {
-                        res = await fetch(`${API_BASE}/admin/banners/${existing.id}`, {
-                          method: "PUT",
-                          headers: { "Content-Type": "application/json", ...getAuthHeader() },
-                          body: JSON.stringify(payload)
-                        });
-                      }
+                    // 2. Also update corresponding banner in gg_frontend_home_banners
+                    const currentList = getFrontendHomeBanners();
+                    const idx = currentList.findIndex((b: any) => b.id === slotId || b.page === slotId);
+                    if (idx >= 0) {
+                      currentList[idx] = { ...currentList[idx], linkUrl: linkToSave, updatedAt: Date.now() };
+                      saveFrontendHomeBanners(currentList);
+                      setBanners(mergeBannersWithMaster(currentList));
                     } else {
-                      const targetId = slotId.startsWith("Category:") ? `cat-card-${slotSlug}` : `concern-card-${slotSlug}`;
-                      const payload = {
-                        id: targetId,
+                      const newCard = {
+                        id: slotId,
                         title: slotLabel + " Card",
                         imageUrl: "",
-                        mobileImageUrl: "",
-                        tabletImageUrl: "",
                         linkUrl: linkToSave,
                         page: slotId,
                         isActive: true,
                         sortOrder: 99,
-                        bgColor: "#ffffff"
+                        updatedAt: Date.now()
                       };
-                      res = await fetch(`${API_BASE}/banners`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json", ...getAuthHeader() },
-                        body: JSON.stringify(payload)
-                      });
+                      currentList.push(newCard);
+                      saveFrontendHomeBanners(currentList);
+                      setBanners(mergeBannersWithMaster(currentList));
                     }
 
-                    if (res.ok) {
-                      clearAllCache();
-                      triggerGlobalDataSync();
-                      await fetchData(true);
-                      alert(`âœ… "${slotLabel}" link saved successfully!\n\nðŸ”— URL: ${linkToSave}\nWebsite visitors clicking this card will now go to this link.`);
-                    } else {
-                      const err = await res.json().catch(() => ({}));
-                      alert(`âŒ Failed to update link: ${err.error || "Server error"}`);
-                    }
+                    clearAllCache();
+                    triggerGlobalDataSync();
+                    alert(`✓ "${slotLabel}" link saved successfully in frontend!\n\n🔗 URL: ${linkToSave}\nWebsite visitors clicking this card will now go to this link.`);
                   } catch (err: any) {
-                    alert(`âŒ Network error saving link: ${err.message || err}`);
+                    alert(`Error saving link in frontend: ${err.message || err}`);
                   } finally {
                     setSavingCardLinkId(null);
                   }
                 };
 
-                const sections = ["ðŸ›ï¸ SHOP BY CATEGORY", "ðŸ©º SHOP BY CONCERN"];
+                const sections = ["🛍️ SHOP BY CATEGORY", "🩺 SHOP BY CONCERN"];
                 return (
                   <div style={{ backgroundColor: "#fff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #7c3aed" }}>
                     <div style={{ marginBottom: "20px" }}>
-                      <h2 style={{ fontSize: "18px", fontWeight: "800", color: "#1e293b", margin: "0 0 4px" }}>🖼️ï¸ Category & Concern Card Images & Links â€” Manager</h2>
+                      <h2 style={{ fontSize: "18px", fontWeight: "800", color: "#1e293b", margin: "0 0 4px" }}>🖼️ Category & Concern Card Images & Links — Manager</h2>
                       <p style={{ color: "#64748b", fontSize: "13px", margin: 0 }}>Upload or replace card images and set custom destination links (URLs) for each category and concern card on the homepage.</p>
                     </div>
                     {sections.map(sec => (
@@ -5412,19 +6649,26 @@ export default function ValobasaAdminPanel() {
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))", gap: "16px" }}>
                           {CARD_SLOTS.filter(s => s.section === sec).map(slot => {
                             const slotSlug = slot.label.toLowerCase().replace(/\s+/g, "-");
+                            const cleanSlotSlug = slotSlug.replace(/[^a-z0-9]/g, "");
+                            const slotIdClean = slot.id.toLowerCase().replace(/[^a-z0-9]/g, "");
                             const existing = banners.find((b: any) => {
+                              if (!b) return false;
                               const p = (b.page || "").toLowerCase().trim();
                               const id = (b.id || "").toLowerCase().trim();
                               const s = slot.id.toLowerCase().trim();
-                              return p === s || id === s || id === `cat-card-${slotSlug}` || id === `concern-card-${slotSlug}`;
+                              const cleanId = id.replace(/[^a-z0-9]/g, "");
+                              const cleanTitle = (b.title || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+                              return p === s || id === s || cleanId === slotIdClean || cleanId === cleanSlotSlug ||
+                                cleanId.includes(slotIdClean) || slotIdClean.includes(cleanId) ||
+                                cleanTitle.includes(cleanSlotSlug) || cleanSlotSlug.includes(cleanTitle);
                             });
-                            const currentImg = existing?.imageUrl;
+                            const currentImg = existing?.imageUrl ? safeImageUrl(existing.imageUrl) : "";
                             const currentLink = cardLinks[slot.id] !== undefined ? cardLinks[slot.id] : (existing?.linkUrl || slot.defaultLink);
 
                             return (
                               <div key={slot.id} style={{ border: `1.5px solid ${currentImg ? "#a78bfa" : "#cbd5e1"}`, borderRadius: "10px", overflow: "hidden", backgroundColor: "#ffffff", boxShadow: "0 2px 8px rgba(0,0,0,0.04)", display: "flex", flexDirection: "column" }}>
                                 {/* Image Preview */}
-                                <div style={{ height: "115px", background: currentImg ? `url(${currentImg}) center/cover` : "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", borderBottom: "1px solid #f1f5f9" }}>
+                                <div style={{ height: "115px", background: currentImg ? `url("${currentImg}") center/cover no-repeat` : "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", borderBottom: "1px solid #f1f5f9" }}>
                                   {!currentImg && (
                                     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", color: "#94a3b8" }}>
                                       <span style={{ fontSize: "32px", marginBottom: "2px" }}>{slot.emoji}</span>
@@ -5432,7 +6676,7 @@ export default function ValobasaAdminPanel() {
                                     </div>
                                   )}
                                   {currentImg && (
-                                    <div style={{ position: "absolute", top: "6px", right: "6px", background: "#16a34a", color: "#fff", fontSize: "9.5px", fontWeight: "900", padding: "2px 7px", borderRadius: "8px", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }}>âœ“ ACTIVE</div>
+                                    <div style={{ position: "absolute", top: "6px", right: "6px", background: "#16a34a", color: "#fff", fontSize: "9.5px", fontWeight: "900", padding: "2px 7px", borderRadius: "8px", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }}>✓ ACTIVE</div>
                                   )}
                                 </div>
 
@@ -5440,24 +6684,36 @@ export default function ValobasaAdminPanel() {
                                 <div style={{ padding: "12px", display: "flex", flexDirection: "column", gap: "10px", flex: 1 }}>
                                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                                     <div style={{ fontSize: "13px", fontWeight: "800", color: "#0f172a" }}>{slot.label}</div>
-                                    <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>400×400px</span>
+                                    <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>400x400px</span>
                                   </div>
 
-                                  {/* Upload Button */}
-                                  <label style={{ display: "block", backgroundColor: currentImg ? "#7c3aed" : "#e63b7a", color: "#fff", textAlign: "center", padding: "7px 10px", borderRadius: "6px", fontSize: "11px", fontWeight: "800", cursor: "pointer", letterSpacing: "0.3px" }}>
-                                    {currentImg ? "ðŸ”„ Replace Image" : "ðŸ“¤ Upload Image"}
-                                    <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => {
-                                      const f = e.target.files?.[0];
-                                      if (f) handleCardImageUpload(slot.id, slot.label, f, slot.defaultLink);
-                                      e.target.value = "";
-                                    }} />
-                                  </label>
+                                  {/* Upload & Delete Action Buttons */}
+                                  <div style={{ display: "flex", gap: "6px" }}>
+                                    <label style={{ flex: 1, backgroundColor: currentImg ? "#7c3aed" : "#e63b7a", color: "#fff", textAlign: "center", padding: "7px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: "800", cursor: "pointer", letterSpacing: "0.3px", display: "inline-block" }}>
+                                      {currentImg ? "🔄 Replace" : "📤 Upload"}
+                                      <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        if (f) handleCardImageUpload(slot.id, slot.label, f, slot.canonicalPage, slot.defaultLink);
+                                        e.target.value = "";
+                                      }} />
+                                    </label>
+                                    {currentImg && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCardImageDelete(slot.id, slot.label, slot.canonicalPage)}
+                                        style={{ backgroundColor: "#fee2e2", color: "#b91c1c", border: "1px solid #fca5a5", padding: "7px 10px", borderRadius: "6px", fontSize: "11px", fontWeight: "800", cursor: "pointer" }}
+                                        title="Delete this image"
+                                      >
+                                        🗑️
+                                      </button>
+                                    )}
+                                  </div>
 
                                   {/* Link Edit Section */}
                                   <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "8px" }}>
                                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
                                       <label style={{ fontSize: "11px", fontWeight: "800", color: "#334155" }}>
-                                        ðŸ”— Target Link (URL):
+                                        🔗 Target Link (URL):
                                       </label>
                                       {existing?.linkUrl && existing.linkUrl !== slot.defaultLink && (
                                         <span style={{ fontSize: "9px", backgroundColor: "#e0f2fe", color: "#0369a1", padding: "1px 5px", borderRadius: "4px", fontWeight: "800" }}>Custom Link</span>
@@ -5477,7 +6733,7 @@ export default function ValobasaAdminPanel() {
                                         disabled={savingCardLinkId === slot.id}
                                         style={{ padding: "6px 10px", backgroundColor: "#0284c7", color: "#ffffff", border: "none", borderRadius: "6px", fontSize: "11px", fontWeight: "800", cursor: "pointer", whiteSpace: "nowrap" }}
                                       >
-                                        {savingCardLinkId === slot.id ? "â³" : "ðŸ’¾ Save Link"}
+                                        {savingCardLinkId === slot.id ? "⏳" : "💾 Save Link"}
                                       </button>
                                     </div>
                                     <div style={{ fontSize: "9.5px", color: "#94a3b8", marginTop: "3px" }}>Default: {slot.defaultLink}</div>
@@ -5506,14 +6762,34 @@ export default function ValobasaAdminPanel() {
                         onClick={handleDeleteAllBanners}
                         style={{ backgroundColor: "#fee2e2", color: "#b91c1c", border: "1px solid #fca5a5", padding: "10px 16px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", cursor: "pointer" }}
                       >
-                        ðŸ—‘ï¸ Delete All Banners
+                        🗑️ Delete All Banners
                       </button>
                     )}
                     <button
-                      onClick={() => navigateTo("add-home-banner")}
+                      onClick={() => {
+                        setBannerForm({
+                          id: "",
+                          title: "",
+                          imageUrl: "",
+                          mobileImageUrl: "",
+                          tabletImageUrl: "",
+                          linkUrl: "/shop",
+                          bgColor: "#1a1a2e",
+                          page: "Hero Slides",
+                          isActive: true,
+                          sortOrder: String(banners.length + 1)
+                        });
+                        setEditingBannerModal(true);
+                      }}
                       style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 18px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", cursor: "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}
                     >
                       + Add New Banner Slide
+                    </button>
+                    <button
+                      onClick={() => navigateTo("add-home-banner")}
+                      style={{ backgroundColor: "#f8fafc", color: "#334155", border: "1px solid #cbd5e1", padding: "10px 16px", borderRadius: "8px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
+                    >
+                      Full Page Creator →
                     </button>
                   </div>
                 </div>
@@ -5523,11 +6799,12 @@ export default function ValobasaAdminPanel() {
                   {[
                     { label: "All", key: "All" },
                     { label: "🎬 Hero Slides", key: "Hero Slides" },
-                    { label: "ðŸ”¥ Deals You Cannot Miss", key: "Deals You Cannot Miss" },
-                    { label: "ðŸ·ï¸ Top Brands & Offers", key: "Top Brands & Offers" },
-                    { label: "âš¡ Limited Time Offers", key: "Limited Time Offers" },
-                    { label: "ðŸ›ï¸ Category Cards", key: "Category Cards" },
-                    { label: "ðŸŒ¿ Shop By Concern Cards", key: "Shop By Concern Cards" }
+                    { label: "📢 Wide & Promo", key: "Wide & Promo" },
+                    { label: "🔥 Deals You Cannot Miss", key: "Deals You Cannot Miss" },
+                    { label: "🏷️ Top Brands & Offers", key: "Top Brands & Offers" },
+                    { label: "⚡ Limited Time Offers", key: "Limited Time Offers" },
+                    { label: "🛍️ Category Cards", key: "Category Cards" },
+                    { label: "🌿 Shop By Concern Cards", key: "Shop By Concern Cards" }
                   ].map((tab) => (
                     <button
                       key={tab.key}
@@ -5562,24 +6839,35 @@ export default function ValobasaAdminPanel() {
                     const filteredList = uniqueBanners.filter((b: any) => {
                       const p = (b.page || "").toLowerCase();
                       const t = (b.title || "").toLowerCase();
-                      if (bannerCategoryFilter === "All") return true;
+                      const id = (b.id || "").toLowerCase();
+                      if (bannerCategoryFilter === "All") {
+                        // Hide category and concern cards from "All" grid to prevent 2-3x duplicate rendering
+                        // (They are already prominently featured in the top Quick Manager above)
+                        const isCatCard = p.includes("category") || t.includes("category") || id.startsWith("cat-") || id.startsWith("catcard");
+                        const isConcernCard = p.includes("concern") || t.includes("concern") || id.startsWith("concern");
+                        if (isCatCard || isConcernCard) return false;
+                        return true;
+                      }
                       if (bannerCategoryFilter === "Hero Slides") {
-                        return p.includes("hero") || t.includes("hero") || p.includes("slide");
+                        return p.includes("hero") || t.includes("hero") || p.includes("slide") || id.includes("hero");
+                      }
+                      if (bannerCategoryFilter === "Wide & Promo") {
+                        return p.includes("wide") || p.includes("promo") || id.includes("wide") || id.includes("promo") || t.includes("wide") || t.includes("promo");
                       }
                       if (bannerCategoryFilter === "Deals You Cannot Miss") {
-                        return p.includes("deal") || p.includes("wide") || t.includes("deal");
+                        return p.includes("deal") || t.includes("deal") || id.startsWith("deal-");
                       }
                       if (bannerCategoryFilter === "Top Brands & Offers") {
-                        return p.includes("brand") || t.includes("brand");
+                        return p.includes("brand") || t.includes("brand") || id.startsWith("brand-");
                       }
                       if (bannerCategoryFilter === "Limited Time Offers") {
-                        return p.includes("limited") || t.includes("limited") || p.includes("bogo") || p.includes("combo") || p.includes("offers") || p.includes("clearance") || t.includes("bogo") || t.includes("combo") || t.includes("offers") || t.includes("clearance");
+                        return p.includes("limited") || t.includes("limited") || p.includes("bogo") || p.includes("combo") || p.includes("offers") || p.includes("clearance") || t.includes("bogo") || t.includes("combo") || t.includes("offers") || t.includes("clearance") || id.startsWith("limited-") || id.startsWith("lto-");
                       }
                       if (bannerCategoryFilter === "Category Cards") {
-                        return p.includes("category") || t.includes("category") || p.startsWith("cat-");
+                        return p.includes("category") || t.includes("category") || id.startsWith("cat-") || id.startsWith("catcard");
                       }
                       if (bannerCategoryFilter === "Shop By Concern Cards") {
-                        return p.includes("concern") || t.includes("concern") || p.startsWith("concern");
+                        return p.includes("concern") || t.includes("concern") || id.startsWith("concern");
                       }
                       return true;
                     });
@@ -5589,17 +6877,30 @@ export default function ValobasaAdminPanel() {
                     }
 
                     return filteredList.map((b: any, idx: number) => {
-                      const isHero = b.page === "Hero Slides" || b.title?.includes("Hero");
-                      const isWide = b.page === "Homepage Wide Banner";
+                      const isHero = b.page === "Hero Slides" || b.title?.includes("Hero") || (b.id && b.id.startsWith("hero-slide-"));
+                      const bannerImgSrc = safeImageUrl(b.imageUrl);
 
                       return (
                         <div key={b.id ? `${b.id}-${idx}` : idx} style={{ border: "1px solid #e2e8f0", borderRadius: "10px", overflow: "hidden", backgroundColor: "#ffffff", boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}>
                           <div style={{ height: "140px", width: "100%", backgroundColor: "#f1f5f9", overflow: "hidden", position: "relative" }}>
-                            {b.imageUrl && b.imageUrl.trim() ? (
-                              <img src={b.imageUrl} alt={b.title || "Banner"} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            {bannerImgSrc && bannerImgSrc.trim() ? (
+                              <img
+                                src={bannerImgSrc}
+                                alt={b.title || "Banner"}
+                                onLoad={(e) => {
+                                  const img = e.currentTarget;
+                                  if (img.naturalWidth && img.naturalHeight) {
+                                    setLoadedDimensions(prev => ({
+                                      ...prev,
+                                      [b.id]: { width: img.naturalWidth, height: img.naturalHeight }
+                                    }));
+                                  }
+                                }}
+                                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                              />
                             ) : (
                               <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#94a3b8", fontSize: "12px", fontWeight: "700" }}>
-                                <span style={{ fontSize: "24px", marginBottom: "4px" }}>🖼️ï¸</span>
+                                <span style={{ fontSize: "24px", marginBottom: "4px" }}>🖼️</span>
                                 No Image Uploaded
                               </div>
                             )}
@@ -5608,36 +6909,177 @@ export default function ValobasaAdminPanel() {
                             </span>
                           </div>
                           <div style={{ padding: "14px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                            <h4 style={{ fontSize: "14px", fontWeight: "800", color: "#0f172a", margin: 0 }}>{b.title}</h4>
-                            
-                            {/* Dynamic Exact Dimensions Badges */}
-                            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", margin: "2px 0" }}>
-                              {isHero ? (
-                                <>
-                                  <span style={{ fontSize: "10.5px", backgroundColor: "#e0f2fe", color: "#0369a1", padding: "2px 6px", borderRadius: "4px", fontWeight: "800" }}>
-                                    🖥️ï¸ 1920×500 px
-                                  </span>
-                                  <span style={{ fontSize: "10.5px", backgroundColor: "#fef3c7", color: "#b45309", padding: "2px 6px", borderRadius: "4px", fontWeight: "800" }}>
-                                    📱 750×750 px
-                                  </span>
-                                </>
-                              ) : isWide ? (
-                                <span style={{ fontSize: "10.5px", backgroundColor: "#dcfce7", color: "#15803d", padding: "2px 6px", borderRadius: "4px", fontWeight: "800" }}>
-                                  🖼️ï¸ 1200×300 px
-                                </span>
-                              ) : (
-                                <span style={{ fontSize: "10.5px", backgroundColor: "#f3e8ff", color: "#7e22ce", padding: "2px 6px", borderRadius: "4px", fontWeight: "800" }}>
-                                  ðŸ”³ 400×400 px (Square 1:1)
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "6px" }}>
+                              <h4 style={{ fontSize: "14px", fontWeight: "800", color: "#0f172a", margin: 0 }}>{b.title}</h4>
+                              {b.section && (
+                                <span style={{ fontSize: "10px", backgroundColor: "#f1f5f9", color: "#475569", padding: "2px 6px", borderRadius: "4px", fontWeight: "800", whiteSpace: "nowrap" }}>
+                                  {b.section}
                                 </span>
                               )}
                             </div>
 
+                            {/* Prominent Exact Dimensions Box Under Image */}
+                            <div style={{ backgroundColor: "#f8fafc", padding: "8px 10px", borderRadius: "8px", border: "1px solid #e2e8f0", fontSize: "11px", display: "flex", flexDirection: "column", gap: "4px", margin: "2px 0" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                <span style={{ color: "#475569", fontWeight: "700" }}>📐 Recommended Size:</span>
+                                <span style={{ color: "#0284c7", fontWeight: "800", backgroundColor: "#e0f2fe", padding: "2px 6px", borderRadius: "4px" }}>
+                                  {b.desktopSize || getRecommendedSizeForBanner(b)}
+                                </span>
+                              </div>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                <span style={{ color: "#475569", fontWeight: "700" }}>🖼️ Actual Image Size:</span>
+                                <span style={{
+                                  color: loadedDimensions[b.id] ? "#166534" : "#64748b",
+                                  fontWeight: "800",
+                                  backgroundColor: loadedDimensions[b.id] ? "#dcfce7" : "#f1f5f9",
+                                  padding: "2px 6px",
+                                  borderRadius: "4px"
+                                }}>
+                                  {loadedDimensions[b.id] ? `${loadedDimensions[b.id].width} × ${loadedDimensions[b.id].height} px` : (bannerImgSrc ? "Detecting size..." : "No image uploaded")}
+                                </span>
+                              </div>
+                            </div>
+
                             <div style={{ fontSize: "12px", color: "#2563eb", fontWeight: "700", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
-                              ðŸ”— Redirect Link: {b.linkUrl || "/shop"}
+                              🔗 Redirect Link: {b.linkUrl || "/shop"}
                             </div>
 
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px", paddingTop: "10px", borderTop: "1px solid #f1f5f9", gap: "6px", flexWrap: "wrap" }}>
-                              <div style={{ display: "flex", gap: "6px" }}>
+                              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                                <label style={{ backgroundColor: "#fdf2f8", color: "#be185d", border: "1px solid #fbcfe8", padding: "6px 10px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                                  📷 Change Picture
+                                  <input
+                                    type="file"
+                                    accept="image/*,video/mp4,video/webm"
+                                    style={{ display: "none" }}
+                                    onChange={async (e) => {
+                                      const file = e.target.files?.[0];
+                                      if (!file) return;
+
+                                      const isHeroSlide = b.page === "Hero Slides" || (b.id && b.id.startsWith("hero-slide-"));
+                                      const isWideBanner = b.page === "Homepage Wide Banner" || (b.id && b.id.includes("wide"));
+                                      const isPromoBanner = b.page === "Promo Banner" || (b.id && b.id.includes("promo"));
+                                      const targetW = isHeroSlide ? 1920 : isWideBanner ? 1200 : isPromoBanner ? 1200 : 600;
+                                      const targetH = isHeroSlide ? 600 : isWideBanner ? 300 : isPromoBanner ? 140 : 600;
+
+                                      const slotType = isHeroSlide ? "hero" : (b.page || b.id || "square");
+                                      const compressed = await compressBannerImage(file, slotType);
+                                      if (compressed) {
+                                        // 1. Unmark from deleted IDs
+                                        if (typeof window !== "undefined") {
+                                          try {
+                                            const stored = localStorage.getItem("gg_deleted_banner_ids");
+                                            if (stored) {
+                                              const arr: string[] = JSON.parse(stored);
+                                              localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(arr.filter(x => x !== b.id && x !== b.page && x !== b.title)));
+                                            }
+                                          } catch (_) { }
+                                        }
+
+                                        // 2. If it is a Hero slide, also update hero store
+                                        if (isHeroSlide) {
+                                          const heroList = getFrontendHeroBanners();
+                                          const heroIdx = heroList.findIndex((h: any) => h.id === b.id);
+                                          const updatedHero = {
+                                            ...(heroIdx >= 0 ? heroList[heroIdx] : b),
+                                            id: b.id,
+                                            title: b.title,
+                                            mediaUrl: compressed,
+                                            imageUrl: compressed,
+                                            mobileImageUrl: compressed,
+                                            tabletImageUrl: compressed,
+                                            updatedAt: Date.now()
+                                          };
+                                          const newHeroList = heroList.filter((h: any) => h.id !== b.id);
+                                          newHeroList.push(updatedHero);
+                                          saveFrontendHeroBanners(newHeroList);
+                                          setHeroBanners(newHeroList);
+                                        }
+
+                                        // 3. Save directly into frontend home banners store (filter ONLY item.id !== b.id)
+                                        const currentList = getFrontendHomeBanners();
+                                        const updatedBanner = {
+                                          ...b,
+                                          id: b.id,
+                                          page: b.page || "Homepage",
+                                          title: b.title,
+                                          imageUrl: compressed,
+                                          mobileImageUrl: compressed,
+                                          tabletImageUrl: compressed,
+                                          updatedAt: Date.now()
+                                        };
+                                        const updatedList = currentList.filter((item: any) => item.id !== b.id);
+                                        updatedList.push(updatedBanner);
+                                        saveFrontendHomeBanners(updatedList);
+                                        setBanners(mergeBannersWithMaster(updatedList));
+
+                                        const testImg = new Image();
+                                        testImg.onload = () => {
+                                          if (testImg.naturalWidth && testImg.naturalHeight) {
+                                            setLoadedDimensions(prev => ({
+                                              ...prev,
+                                              [b.id]: { width: testImg.naturalWidth, height: testImg.naturalHeight }
+                                            }));
+                                          }
+                                        };
+                                        testImg.src = compressed;
+
+                                        clearAllCache();
+                                        triggerGlobalDataSync();
+                                        alert(`✓ Picture changed for "${b.title}" in frontend!\nHomepage will show the new image immediately.`);
+                                      } else {
+                                        alert("⚠️ Could not process selected image. Please try a different image.");
+                                      }
+                                      e.target.value = "";
+                                    }}
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newL = prompt(`Enter new destination URL / link for "${b.title}":`, b.linkUrl || "/shop");
+                                    if (newL !== null && newL.trim() && newL.trim() !== b.linkUrl) {
+                                      const updatedUrl = newL.trim();
+
+                                      // 1. Save in cardLinks state & localStorage
+                                      setCardLinks(prev => {
+                                        const updated = { ...prev, [b.id]: updatedUrl };
+                                        if (typeof window !== "undefined") {
+                                          try { localStorage.setItem("gg_card_links", JSON.stringify(updated)); } catch (_) { }
+                                        }
+                                        return updated;
+                                      });
+
+                                      // 2. If Hero slide, update hero store
+                                      if (b.page === "Hero Slides" || (b.id && b.id.startsWith("hero-slide-"))) {
+                                        const heroList = getFrontendHeroBanners();
+                                        const updatedHero = heroList.map((h: any) => h.id === b.id ? { ...h, ctaLink: updatedUrl, linkUrl: updatedUrl, updatedAt: Date.now() } : h);
+                                        saveFrontendHeroBanners(updatedHero);
+                                        setHeroBanners(updatedHero);
+                                      }
+
+                                      // 3. Update home banners store
+                                      const currentList = getFrontendHomeBanners();
+                                      const updatedBanner = {
+                                        ...b,
+                                        id: b.id,
+                                        linkUrl: updatedUrl,
+                                        updatedAt: Date.now()
+                                      };
+                                      const updatedList = currentList.filter((item: any) => item.id !== b.id);
+                                      updatedList.push(updatedBanner);
+                                      saveFrontendHomeBanners(updatedList);
+                                      setBanners(mergeBannersWithMaster(updatedList));
+
+                                      clearAllCache();
+                                      triggerGlobalDataSync();
+                                      alert(`✓ Link updated for "${b.title}" in frontend!\n🔗 New URL: ${updatedUrl}`);
+                                    }
+                                  }}
+                                  style={{ backgroundColor: "#f0fdf4", color: "#166534", border: "1px solid #bbf7d0", padding: "6px 10px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer" }}
+                                >
+                                  🔗 Change Link
+                                </button>
                                 <button
                                   onClick={() => {
                                     setBannerForm({
@@ -5656,37 +7098,14 @@ export default function ValobasaAdminPanel() {
                                   }}
                                   style={{ backgroundColor: "#eff6ff", color: "#2563eb", border: "none", padding: "6px 12px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer" }}
                                 >
-                                  âœï¸ Edit Slide & Link
-                                </button>
-                                <button
-                                  onClick={async () => {
-                                    const newL = prompt(`Enter new destination URL / link for "${b.title}":`, b.linkUrl || "/shop");
-                                    if (newL !== null && newL.trim() && newL.trim() !== b.linkUrl) {
-                                      const res = await fetch(`${API_BASE}/banners/${b.id}`, {
-                                        method: "PATCH",
-                                        headers: { "Content-Type": "application/json", ...getAuthHeader() },
-                                        body: JSON.stringify({ linkUrl: newL.trim() })
-                                      });
-                                      if (res.ok) {
-                                        clearAllCache();
-                                        triggerGlobalDataSync();
-                                        await fetchData(true);
-                                        alert(`âœ… Link updated for "${b.title}"!\nðŸ”— New URL: ${newL.trim()}`);
-                                      } else {
-                                        alert("âŒ Failed to update link.");
-                                      }
-                                    }
-                                  }}
-                                  style={{ backgroundColor: "#f0fdf4", color: "#166534", border: "1px solid #bbf7d0", padding: "6px 10px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer" }}
-                                >
-                                  ðŸ”— Change Link
+                                  ✏️ Edit Slide
                                 </button>
                               </div>
                               <button
                                 onClick={() => handleDeleteBanner(b.id)}
                                 style={{ backgroundColor: "#fee2e2", color: "#991b1b", border: "none", padding: "6px 12px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer" }}
                               >
-                                ðŸ—‘ï¸ Delete
+                                🗑️ Delete
                               </button>
                             </div>
                           </div>
@@ -5702,7 +7121,7 @@ export default function ValobasaAdminPanel() {
                     <div style={{ backgroundColor: "#ffffff", padding: "28px", borderRadius: "14px", width: "100%", maxWidth: "600px", boxShadow: "0 20px 50px rgba(0,0,0,0.2)", position: "relative", maxHeight: "90vh", overflowY: "auto" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #cbd5e1", paddingBottom: "12px", marginBottom: "18px" }}>
                         <h3 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>{bannerForm.id ? "Edit Banner Slide" : "Upload & Create New Banner"}</h3>
-                        <button onClick={() => setEditingBannerModal(false)} style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b" }}>âœ•</button>
+                        <button onClick={() => setEditingBannerModal(false)} style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b" }}>✕</button>
                       </div>
 
                       <form onSubmit={async (e) => {
@@ -5713,7 +7132,7 @@ export default function ValobasaAdminPanel() {
                         {/* Replace Slot Selector */}
                         <div style={{ backgroundColor: "#eff6ff", padding: "12px", borderRadius: "8px", border: "1px solid #bfdbfe" }}>
                           <label style={{ display: "block", fontSize: "12px", fontWeight: "800", color: "#1e40af", marginBottom: "4px" }}>
-                            ðŸ”„ REPLACE EXISTING BANNER (OVERWRITE SLOT)
+                            🔄 REPLACE EXISTING BANNER (OVERWRITE SLOT)
                           </label>
                           <select
                             value={bannerForm.id || ""}
@@ -5741,7 +7160,7 @@ export default function ValobasaAdminPanel() {
                             }}
                             style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #93c5fd", fontSize: "13px", fontWeight: "700", color: "#1e3a8a", backgroundColor: "#ffffff" }}
                           >
-                            <option value="">➕ Create New Banner Slide</option>
+                            <option value="">+ Create New Banner Slide</option>
                             {banners.map((b: any, idx: number) => (
                               <option key={b.id || idx} value={b.id}>
                                 🎯 Overwrite & Replace: {b.title} ({b.page || "Hero Slides"})
@@ -5779,45 +7198,45 @@ export default function ValobasaAdminPanel() {
                               }}
                               style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px" }}
                             >
-                              <option value="Hero Slides">🎬 Hero Slides Carousel (1400×380 px / 600×600 px)</option>
-                              <option value="Homepage Wide Banner">🖼️ï¸ Homepage Wide Banner (1200×300 px)</option>
+                              <option value="Hero Slides">🎬 Hero Slides Carousel (1400x380 px / 600x600 px)</option>
+                              <option value="Homepage Wide Banner">🖼️ Homepage Wide Banner (1200x300 px)</option>
                               <option value="Deal Card 1">💥 Deal Card 1 (Square 1:1)</option>
                               <option value="Deal Card 2">💥 Deal Card 2 (Square 1:1)</option>
                               <option value="Deal Card 3">💥 Deal Card 3 (Square 1:1)</option>
                               <option value="Deal Card 4">💥 Deal Card 4 (Square 1:1)</option>
-                              <option value="Brand Offer 1">ðŸ·ï¸ Brand Offer 1 - The Ordinary (Square 1:1)</option>
-                              <option value="Brand Offer 2">ðŸ·ï¸ Brand Offer 2 - Skin Cafe (Square 1:1)</option>
-                              <option value="Brand Offer 5">ðŸ·ï¸ Brand Offer 5 - Treasure of Glow (Square 1:1)</option>
-                              <option value="Brand Offer 6">ðŸ·ï¸ Brand Offer 6 - Trimmer Offer (Square 1:1)</option>
-                              <option value="BOGO">ðŸ”¥ BOGO Campaign Banner</option>
-                              <option value="COMBO">ðŸ”¥ COMBO Campaign Banner</option>
-                              <option value="OFFERS">ðŸ”¥ OFFERS Campaign Banner</option>
-                              <option value="Clearance SALE">ðŸ”¥ Clearance SALE Banner</option>
+                              <option value="Brand Offer 1">🏷️ Brand Offer 1 - The Ordinary (Square 1:1)</option>
+                              <option value="Brand Offer 2">🏷️ Brand Offer 2 - Skin Cafe (Square 1:1)</option>
+                              <option value="Brand Offer 5">🏷️ Brand Offer 5 - Treasure of Glow (Square 1:1)</option>
+                              <option value="Brand Offer 6">🏷️ Brand Offer 6 - Trimmer Offer (Square 1:1)</option>
+                              <option value="BOGO">🔥 BOGO Campaign Banner</option>
+                              <option value="COMBO">🔥 COMBO Campaign Banner</option>
+                              <option value="OFFERS">🔥 OFFERS Campaign Banner</option>
+                              <option value="Clearance SALE">🔥 Clearance SALE Banner</option>
                               {/* Main Category Cards */}
-                              <option value="Category: Makeup">ðŸ›ï¸ Category: Makeup (400×400 px)</option>
-                              <option value="Category: Skin">ðŸ›ï¸ Category: Skin (400×400 px)</option>
-                              <option value="Category: Hair">ðŸ›ï¸ Category: Hair (400×400 px)</option>
-                              <option value="Category: Personal Care">ðŸ›ï¸ Category: Personal Care (400×400 px)</option>
-                              <option value="Category: Mom & Baby">ðŸ›ï¸ Category: Mom & Baby (400×400 px)</option>
-                              <option value="Category: Fragrance">ðŸ›ï¸ Category: Fragrance (400×400 px)</option>
-                              <option value="Category: Undergarments">ðŸ›ï¸ Category: Undergarments (400×400 px)</option>
-                              <option value="Category: Combo">ðŸ›ï¸ Category: Combo (400×400 px)</option>
+                              <option value="Category: Makeup">🛍️ Category: Makeup (400x400 px)</option>
+                              <option value="Category: Skin">🛍️ Category: Skin (400x400 px)</option>
+                              <option value="Category: Hair">🛍️ Category: Hair (400x400 px)</option>
+                              <option value="Category: Personal Care">🛍️ Category: Personal Care (400x400 px)</option>
+                              <option value="Category: Mom & Baby">🛍️ Category: Mom & Baby (400x400 px)</option>
+                              <option value="Category: Fragrance">🛍️ Category: Fragrance (400x400 px)</option>
+                              <option value="Category: Undergarments">🛍️ Category: Undergarments (400x400 px)</option>
+                              <option value="Category: Combo">🛍️ Category: Combo (400x400 px)</option>
                               {/* Shop By Concern Cards */}
-                              <option value="Concern: Acne">ðŸŒ¿ Concern: Acne Treatment (400×400 px)</option>
-                              <option value="Concern: Anti Aging">ðŸŒ¿ Concern: Anti Aging Treatment (400×400 px)</option>
-                              <option value="Concern: Dandruff">ðŸŒ¿ Concern: Dandruff Solution (400×400 px)</option>
-                              <option value="Concern: Dry Skin">ðŸŒ¿ Concern: Dry Skin Treatment (400×400 px)</option>
-                              <option value="Concern: Hair Fall">ðŸŒ¿ Concern: Hair Fall Treatment (400×400 px)</option>
-                              <option value="Concern: Oil Control">ðŸŒ¿ Concern: Oil Control Treatment (400×400 px)</option>
-                              <option value="Concern: Pore Care">ðŸŒ¿ Concern: Pore Care (400×400 px)</option>
-                              <option value="Concern: Spot Treatment">ðŸŒ¿ Concern: Spot Treatment (400×400 px)</option>
-                              <option value="Concern: Hair Thinning">ðŸŒ¿ Concern: Hair Thinning Solution (400×400 px)</option>
-                              <option value="Concern: Sun Burn">ðŸŒ¿ Concern: Sun Burn Treatment (400×400 px)</option>
+                              <option value="Concern: Acne">🌿 Concern: Acne Treatment (400x400 px)</option>
+                              <option value="Concern: Anti Aging">🌿 Concern: Anti Aging Treatment (400x400 px)</option>
+                              <option value="Concern: Dandruff">🌿 Concern: Dandruff Solution (400x400 px)</option>
+                              <option value="Concern: Dry Skin">🌿 Concern: Dry Skin Treatment (400x400 px)</option>
+                              <option value="Concern: Hair Fall">🌿 Concern: Hair Fall Treatment (400x400 px)</option>
+                              <option value="Concern: Oil Control">🌿 Concern: Oil Control Treatment (400x400 px)</option>
+                              <option value="Concern: Pore Care">🌿 Concern: Pore Care (400x400 px)</option>
+                              <option value="Concern: Spot Treatment">🌿 Concern: Spot Treatment (400x400 px)</option>
+                              <option value="Concern: Hair Thinning">🌿 Concern: Hair Thinning Solution (400x400 px)</option>
+                              <option value="Concern: Sun Burn">🌿 Concern: Sun Burn Treatment (400x400 px)</option>
                             </select>
                           </div>
                           <div>
                             <label style={{ display: "block", fontSize: "12.5px", fontWeight: "800", color: "#0f172a", marginBottom: "4px" }}>
-                              ðŸ”— BANNER CLICK REDIRECT LINK URL *
+                              🔗 BANNER CLICK REDIRECT LINK URL *
                             </label>
                             <input
                               type="text"
@@ -5852,19 +7271,18 @@ export default function ValobasaAdminPanel() {
                         {/* Desktop Image Section with Auto-Resize for Mobile & Tablet */}
                         <div style={{ backgroundColor: "#f8fafc", padding: "14px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                            <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>🖥️ï¸ DESKTOP BANNER IMAGE *</label>
+                            <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>🖥️ DESKTOP BANNER IMAGE *</label>
                             <span style={{ fontSize: "11px", backgroundColor: "#e0f2fe", color: "#0369a1", padding: "3px 8px", borderRadius: "4px", fontWeight: "800" }}>
-                              {bannerForm.page === "Hero Slides" ? "🎯 1920 × 500 px" :
-                               bannerForm.page === "Homepage Wide Banner" ? "🎯 1200 × 300 px" :
-                               bannerForm.page?.startsWith("Category:") || bannerForm.page?.startsWith("Concern:") ? "🎯 400 × 400 px" :
-                               "🎯 600 × 600 px"}
+                              {bannerForm.page === "Hero Slides" ? "🎯 1920 x 500 px" :
+                                bannerForm.page === "Homepage Wide Banner" ? "🎯 1200 x 300 px" :
+                                  bannerForm.page?.startsWith("Category:") || bannerForm.page?.startsWith("Concern:") ? "🎯 400 x 400 px" :
+                                    "🎯 600 x 600 px"}
                             </span>
                           </div>
 
                           <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
                             <input
                               type="text"
-                              required
                               value={bannerForm.imageUrl}
                               onChange={(e) => {
                                 const val = e.target.value;
@@ -5915,7 +7333,7 @@ export default function ValobasaAdminPanel() {
                                 onClick={() => handleDesktopImageUpload(bannerForm.imageUrl, bannerForm.page)}
                                 style={{ backgroundColor: "#0284c7", color: "#ffffff", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "11px", fontWeight: "700", cursor: "pointer", whiteSpace: "nowrap" }}
                               >
-                                âš¡ Auto-Generate Mobile & Tab
+                                ⚡ Auto-Generate Mobile & Tab
                               </button>
                             )}
                           </div>
@@ -5934,7 +7352,7 @@ export default function ValobasaAdminPanel() {
                               style={{ fontSize: "11px" }}
                             />
                             {isResizingBanner && (
-                              <span style={{ fontSize: "11px", color: "#0284c7", fontWeight: "700" }}>â³ Resizing for mobile & tab...</span>
+                              <span style={{ fontSize: "11px", color: "#0284c7", fontWeight: "700" }}>⏳ Resizing for mobile & tab...</span>
                             )}
                           </div>
 
@@ -5945,12 +7363,12 @@ export default function ValobasaAdminPanel() {
                           )}
 
                           <p style={{ margin: "4px 0 0 0", fontSize: "10.5px", color: "#64748b" }}>
-                            ðŸ’¡ <strong>Smart Auto-Resize:</strong> Desktop image upload dile mobile and tab er size auto create hoye nicher box gulo fill hoye jabe.
+                            💡 <strong>Smart Auto-Resize:</strong> Desktop image upload dile mobile and tab er size auto create hoye nicher box gulo fill hoye jabe.
                           </p>
 
                           {bannerForm.imageUrl && (
                             <div style={{ marginTop: "8px" }}>
-                              <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>🖥️ï¸ Desktop Preview:</span>
+                              <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>🖥️ Desktop Preview:</span>
                               <img src={bannerForm.imageUrl} alt="Desktop Banner" style={{ maxHeight: "75px", maxWidth: "100%", marginTop: "4px", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
                             </div>
                           )}
@@ -5961,9 +7379,9 @@ export default function ValobasaAdminPanel() {
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                             <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>📟 TABLET BANNER IMAGE</label>
                             <span style={{ fontSize: "11px", backgroundColor: "#f3e8ff", color: "#7e22ce", padding: "3px 8px", borderRadius: "4px", fontWeight: "800" }}>
-                              {bannerForm.page === "Hero Slides" ? "🎯 1024 × 450 px" :
-                               bannerForm.page === "Homepage Wide Banner" ? "🎯 1024 × 300 px" :
-                               "🎯 600 × 600 px"} (Auto)
+                              {bannerForm.page === "Hero Slides" ? "🎯 1024 x 450 px" :
+                                bannerForm.page === "Homepage Wide Banner" ? "🎯 1024 x 300 px" :
+                                  "🎯 600 x 600 px"} (Auto)
                             </span>
                           </div>
                           <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
@@ -6000,9 +7418,9 @@ export default function ValobasaAdminPanel() {
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                             <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>📱 MOBILE BANNER IMAGE</label>
                             <span style={{ fontSize: "11px", backgroundColor: "#fef3c7", color: "#b45309", padding: "3px 8px", borderRadius: "4px", fontWeight: "800" }}>
-                              {bannerForm.page === "Hero Slides" ? "🎯 750 × 750 px (Square 1:1)" :
-                               bannerForm.page === "Homepage Wide Banner" ? "🎯 750 × 350 px" :
-                               "🎯 500 × 500 px"} (Auto)
+                              {bannerForm.page === "Hero Slides" ? "🎯 750 x 750 px (Square 1:1)" :
+                                bannerForm.page === "Homepage Wide Banner" ? "🎯 750 x 350 px" :
+                                  "🎯 500 x 500 px"} (Auto)
                             </span>
                           </div>
                           <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
@@ -6046,7 +7464,7 @@ export default function ValobasaAdminPanel() {
                             type="submit"
                             style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 24px", borderRadius: "6px", fontWeight: "800", fontSize: "13px", cursor: "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}
                           >
-                            Save & Update Banner ðŸš€
+                            Save & Update Banner 🚀
                           </button>
                         </div>
                       </form>
@@ -6062,8 +7480,8 @@ export default function ValobasaAdminPanel() {
 
 
 
-          {/* 0. PUSH NOTIFICATIONS MANAGEMENT */}
-          {activeTab === "push-notifications" && (
+          {/* 0. PUSH NOTIFICATIONS MANAGEMENT (REMOVED) */}
+          {false && (
 
             <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
               <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
@@ -6078,7 +7496,7 @@ export default function ValobasaAdminPanel() {
                 </div>
 
                 {pushStatus && (
-                  <div style={{ marginTop: "15px", padding: "12px 16px", borderRadius: "8px", fontSize: "13.5px", fontWeight: "700", backgroundColor: pushStatus.includes("âœ…") ? "#f0fdf4" : pushStatus.includes("âŒ") ? "#fef2f2" : "#eff6ff", color: pushStatus.includes("âœ…") ? "#166534" : pushStatus.includes("âŒ") ? "#991b1b" : "#1e40af", border: `1px solid ${pushStatus.includes("âœ…") ? "#bbf7d0" : pushStatus.includes("âŒ") ? "#fecaca" : "#bfdbfe"}` }}>
+                  <div style={{ marginTop: "15px", padding: "12px 16px", borderRadius: "8px", fontSize: "13.5px", fontWeight: "700", backgroundColor: pushStatus.includes("✓") ? "#f0fdf4" : pushStatus.includes("❌") ? "#fef2f2" : "#eff6ff", color: pushStatus.includes("✓") ? "#166534" : pushStatus.includes("❌") ? "#991b1b" : "#1e40af", border: `1px solid ${pushStatus.includes("✓") ? "#bbf7d0" : pushStatus.includes("❌") ? "#fecaca" : "#bfdbfe"}` }}>
                     {pushStatus}
                   </div>
                 )}
@@ -6090,7 +7508,7 @@ export default function ValobasaAdminPanel() {
                       <input
                         type="text"
                         required
-                        placeholder="e.g. âš¡ Special Weekend 50% Off Offer!"
+                        placeholder="e.g. ⚡ Special Weekend 50% Off Offer!"
                         value={pushForm.title}
                         onChange={(e) => setPushForm({ ...pushForm, title: e.target.value })}
                         style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", outline: "none" }}
@@ -6153,7 +7571,7 @@ export default function ValobasaAdminPanel() {
                     {pushForm.imageUrl && (
                       <div style={{ marginTop: "10px", display: "flex", alignItems: "center", gap: "12px" }}>
                         <img src={pushForm.imageUrl} alt="Push Preview" style={{ width: "120px", height: "65px", objectFit: "cover", borderRadius: "6px", border: "1px solid #cbd5e1" }} />
-                        <span style={{ fontSize: "12px", color: "#166534", fontWeight: "700" }}>âœ“ Rich Push Image Attached</span>
+                        <span style={{ fontSize: "12px", color: "#166534", fontWeight: "700" }}>✓ Rich Push Image Attached</span>
                       </div>
                     )}
                   </div>
@@ -6164,7 +7582,7 @@ export default function ValobasaAdminPanel() {
                       disabled={isSendingPush}
                       style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "12px 28px", borderRadius: "8px", fontWeight: "800", fontSize: "14px", cursor: isSendingPush ? "not-allowed" : "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)", display: "flex", alignItems: "center", gap: "8px", transition: "transform 0.2s" }}
                     >
-                      <Send size={16} /> {isSendingPush ? "Sending Push..." : "Send Rich Push Notification ðŸš€"}
+                      <Send size={16} /> {isSendingPush ? "Sending Push..." : "Send Rich Push Notification 🚀"}
                     </button>
                   </div>
                 </form>
@@ -6239,7 +7657,7 @@ export default function ValobasaAdminPanel() {
                   <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
                     <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", padding: "24px", width: "100%", maxWidth: "500px", boxShadow: "0 10px 25px rgba(0,0,0,0.2)" }}>
                       <h3 style={{ fontSize: "18px", fontWeight: "900", color: "#0f172a", marginBottom: "16px", borderBottom: "2px solid #f1f5f9", paddingBottom: "10px" }}>
-                        ðŸ‘¤ Add New Staff / Admin User
+                        👤 Add New Staff / Admin User
                       </h3>
 
                       <form
@@ -6252,7 +7670,7 @@ export default function ValobasaAdminPanel() {
                           try {
                             const res = await fetch(`${API_BASE}/admin/staff`, {
                               method: "POST",
-                              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                              headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
                               body: JSON.stringify(staffForm)
                             });
                             if (res.ok) {
@@ -6324,7 +7742,7 @@ export default function ValobasaAdminPanel() {
                         {/* Image Upload Box */}
                         <div style={{ backgroundColor: "#f8fafc", padding: "14px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
                           <label style={{ fontSize: "12px", fontWeight: "800", color: "#0f172a", display: "block", marginBottom: "6px" }}>
-                            ðŸ“¸ Staff Profile Avatar Image (Upload from PC or URL)
+                            📷 Staff Profile Avatar Image (Upload from PC or URL)
                           </label>
 
                           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -6444,7 +7862,7 @@ export default function ValobasaAdminPanel() {
               {/* Timeframe Header & Switcher */}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "#ffffff", padding: "16px 20px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
                 <div>
-                  <h1 style={{ fontSize: "20px", fontWeight: "900", color: "#1e293b", margin: 0 }}>ðŸ“Š Dashboard Overview & Performance</h1>
+                  <h1 style={{ fontSize: "20px", fontWeight: "900", color: "#1e293b", margin: 0 }}>📊 Dashboard Overview & Performance</h1>
                   <p style={{ fontSize: "12px", color: "#64748b", margin: "2px 0 0 0" }}>
                     Showing live report for: <strong style={{ color: "#e63b7a" }}>{timeframeStats.label}</strong>
                   </p>
@@ -6452,7 +7870,7 @@ export default function ValobasaAdminPanel() {
                 <div style={{ display: "flex", gap: "6px", backgroundColor: "#f1f5f9", padding: "4px", borderRadius: "8px" }}>
                   {(["daily", "weekly", "monthly", "yearly"] as const).map(tf => (
                     <button key={tf} onClick={() => setSalesTimeframe(tf)} style={{ padding: "8px 16px", borderRadius: "6px", border: "none", fontWeight: "800", fontSize: "12px", cursor: "pointer", backgroundColor: salesTimeframe === tf ? "#e63b7a" : "transparent", color: salesTimeframe === tf ? "#fff" : "#475569", textTransform: "capitalize", transition: "all 0.2s ease" }}>
-                      {tf === "daily" ? "ðŸ“… Daily" : tf === "weekly" ? "ðŸ“Š Weekly" : tf === "monthly" ? "ðŸ—“ï¸ Monthly" : "ðŸ“ˆ Yearly"}
+                      {tf === "daily" ? "📋… Daily" : tf === "weekly" ? "📊 Weekly" : tf === "monthly" ? "📅 Monthly" : "📈 Yearly"}
                     </button>
                   ))}
                 </div>
@@ -6463,39 +7881,39 @@ export default function ValobasaAdminPanel() {
                 <div onClick={() => navigateTo("recent-orders")} style={{ backgroundColor: "#0284c7", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(2,132,199,0.25)" }}>
                   <div style={{ fontSize: "28px", fontWeight: "900" }}>{timeframeStats.ordersCount}</div>
                   <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Timeframe Orders</div>
-                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View All Orders âž”</div>
+                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View All Orders →</div>
                 </div>
 
                 <div onClick={() => navigateTo("sales-report")} style={{ backgroundColor: "#be185d", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(190,24,93,0.25)" }}>
                   <div style={{ fontSize: "26px", fontWeight: "900" }}>Tk  {timeframeStats.revenue.toLocaleString()}</div>
                   <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Timeframe Revenue</div>
-                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View Sales Report âž”</div>
+                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View Sales Report →</div>
                 </div>
 
                 <div onClick={() => navigateTo("inventory")} style={{ backgroundColor: "#059669", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(5,150,105,0.25)" }}>
                   <div style={{ fontSize: "26px", fontWeight: "900" }}>Tk  {timeframeStats.netProfit.toLocaleString()}</div>
                   <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Est. Net Profit (30%)</div>
-                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>Inventory Profit Details âž”</div>
+                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>Inventory Profit Details →</div>
                 </div>
 
                 <div onClick={() => navigateTo("products")} style={{ backgroundColor: "#d97706", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(217,119,6,0.25)" }}>
                   <div style={{ fontSize: "28px", fontWeight: "900" }}>{adminProducts.length}</div>
                   <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Active Products Catalog</div>
-                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>Manage Catalog âž”</div>
+                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>Manage Catalog →</div>
                 </div>
 
                 <div onClick={() => navigateTo("users-list")} style={{ backgroundColor: "#dc2626", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(220,38,38,0.25)" }}>
                   <div style={{ fontSize: "28px", fontWeight: "900" }}>{customerList.length}</div>
                   <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Registered Customers</div>
-                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View Users List âž”</div>
+                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View Users List →</div>
                 </div>
               </div>
 
-              {/* ðŸš€ ALL MODULES QUICK ACCESS MASTER SHORTCUT HUB */}
+              {/* 🚀 ALL MODULES QUICK ACCESS MASTER SHORTCUT HUB */}
               <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "20px", boxShadow: "0 2px 10px rgba(0,0,0,0.03)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", borderBottom: "2px solid #f1f5f9", paddingBottom: "10px" }}>
                   <h2 style={{ fontSize: "17px", fontWeight: "900", color: "#0f172a", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                    ðŸš€ Admin Quick Access & Short Report Hub (Click to Jump Directly)
+                    🚀 Admin Quick Access & Short Report Hub (Click to Jump Directly)
                   </h2>
                   <span style={{ fontSize: "11.5px", backgroundColor: "#f1f5f9", color: "#475569", padding: "3px 10px", borderRadius: "12px", fontWeight: "800" }}>
                     20 Active Modules
@@ -6504,25 +7922,25 @@ export default function ValobasaAdminPanel() {
 
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "12px" }}>
                   {[
-                    { label: "ðŸ“¦ Orders", tab: "recent-orders", desc: `${orders.length} total orders`, color: "#0284c7", bg: "#f0f9ff" },
-                    { label: "ðŸ“Š Sales Report", tab: "sales-report", desc: "Download CSV & Reports", color: "#7c3aed", bg: "#f5f3ff" },
-                    { label: "ðŸ† Top Selling", tab: "top-selling", desc: "Top products performance", color: "#059669", bg: "#ecfdf5" },
-                    { label: "ðŸ“¦ Inventory", tab: "inventory", desc: "Buy/Sell Prices & Stock", color: "#d97706", bg: "#fffbeb" },
-                    { label: "🖼️ï¸ Home Banners List", tab: "home-banner-list", desc: "Manage Sliders & Banners", color: "#be185d", bg: "#fdf2f8" },
-                    { label: "➕ Add Home Banner", tab: "add-home-banner", desc: "Create new banner slide", color: "#e63b7a", bg: "#fff0f5" },
-                    { label: "ðŸ”” Push Notifications", tab: "push-notifications", desc: "Daily Offer Alerts", color: "#0284c7", bg: "#f0f9ff" },
-                    { label: "📢 Socket.io Promo", tab: "socket-promo", desc: "âš¡ Realtime Broadcaster", color: "#dc2626", bg: "#fef2f2" },
-                    { label: "ðŸ“‘ Menu Management", tab: "menu-builder", desc: "Header & Footer Menus", color: "#4f46e5", bg: "#e0e7ff" },
-                    { label: "ðŸ“„ Dynamic Pages (CMS)", tab: "cms-pages", desc: "About, Terms, FAQ Pages", color: "#2563eb", bg: "#eff6ff" },
-                    { label: "âœ‰ï¸ Customer Messages", tab: "customer-messages", desc: "Contact form inquiries", color: "#0891b2", bg: "#ecfeff" },
-                    { label: "ðŸ‘¥ Users & Staff List", tab: "users-list", desc: `${customerList.length} User Accounts`, color: "#e11d48", bg: "#ffe4e6" },
-                    { label: "ðŸ·ï¸ Categories", tab: "categories", desc: "Manage Main & Subs", color: "#059669", bg: "#ecfdf5" },
-                    { label: "ðŸ›ï¸ Products", tab: "products", desc: `${adminProducts.length} Items Catalog`, color: "#d97706", bg: "#fffbeb" },
-                    { label: "ðŸŒŸ Brands Directory", tab: "brands", desc: "Brand logos & origins", color: "#7c3aed", bg: "#f5f3ff" },
-                    { label: "ðŸ‘‘ Top Customers", tab: "top-customers", desc: "VIP buyer ranking", color: "#be185d", bg: "#fdf2f8" },
-                    { label: "ðŸ’¬ Live Chat Support", tab: "live-chat", desc: "Realtime customer chat", color: "#0284c7", bg: "#f0f9ff" },
-                    { label: "ðŸ’” Damage & Returns", tab: "damage-returns", desc: "RMA & Damage Log", color: "#dc2626", bg: "#fef2f2" },
-                    { label: "âš™ï¸ System Settings", tab: "settings", desc: "bKash & Pixels Config", color: "#475569", bg: "#f8fafc" },
+                    { label: "📦 Orders", tab: "recent-orders", desc: `${orders.length} total orders`, color: "#0284c7", bg: "#f0f9ff" },
+                    { label: "📊 Sales Report", tab: "sales-report", desc: "Download CSV & Reports", color: "#7c3aed", bg: "#f5f3ff" },
+                    { label: "🏆 Top Selling", tab: "top-selling", desc: "Top products performance", color: "#059669", bg: "#ecfdf5" },
+                    { label: "📦 Inventory", tab: "inventory", desc: "Buy/Sell Prices & Stock", color: "#d97706", bg: "#fffbeb" },
+                    { label: "🖼️ Home Banners List", tab: "home-banner-list", desc: "Manage Sliders & Banners", color: "#be185d", bg: "#fdf2f8" },
+                    { label: "+ Add Home Banner", tab: "add-home-banner", desc: "Create new banner slide", color: "#e63b7a", bg: "#fff0f5" },
+                    { label: "🎁 Available Offers & Codes", tab: "offers-coupons", desc: "Store Promo & Coupons", color: "#0284c7", bg: "#f0f9ff" },
+                    { label: "📢 Socket.io Promo", tab: "socket-promo", desc: "⚡ Realtime Broadcaster", color: "#dc2626", bg: "#fef2f2" },
+                    { label: "📋‘ Menu Management", tab: "menu-builder", desc: "Header & Footer Menus", color: "#4f46e5", bg: "#e0e7ff" },
+                    { label: "📄 Dynamic Pages (CMS)", tab: "cms-pages", desc: "About, Terms, FAQ Pages", color: "#2563eb", bg: "#eff6ff" },
+                    { label: "✉️ Customer Messages", tab: "customer-messages", desc: "Contact form inquiries", color: "#0891b2", bg: "#ecfeff" },
+                    { label: "👥 Users & Staff List", tab: "users-list", desc: `${customerList.length} User Accounts`, color: "#e11d48", bg: "#ffe4e6" },
+                    { label: "🏷️ Categories", tab: "categories", desc: "Manage Main & Subs", color: "#059669", bg: "#ecfdf5" },
+                    { label: "🛍️ Products", tab: "products", desc: `${adminProducts.length} Items Catalog`, color: "#d97706", bg: "#fffbeb" },
+                    { label: "🌟 Brands Directory", tab: "brands", desc: "Brand logos & origins", color: "#7c3aed", bg: "#f5f3ff" },
+                    { label: "👑 Top Customers", tab: "top-customers", desc: "VIP buyer ranking", color: "#be185d", bg: "#fdf2f8" },
+                    { label: "💬 Live Chat Support", tab: "live-chat", desc: "Realtime customer chat", color: "#0284c7", bg: "#f0f9ff" },
+                    { label: "💔 Damage & Returns", tab: "damage-returns", desc: "RMA & Damage Log", color: "#dc2626", bg: "#fef2f2" },
+                    { label: "⚙️ System Settings", tab: "settings", desc: "bKash & Pixels Config", color: "#475569", bg: "#f8fafc" },
                   ].map((m, idx) => (
                     <div
                       key={idx}
@@ -6548,7 +7966,7 @@ export default function ValobasaAdminPanel() {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", borderBottom: "2px solid #f1f5f9", paddingBottom: "12px" }}>
                   <div>
                     <h2 style={{ fontSize: "18px", fontWeight: "900", color: "#0f172a", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                      ðŸ“Š Realtime Sales Breakdown & Performance Funnel
+                      📊 Realtime Sales Breakdown & Performance Funnel
                     </h2>
                     <p style={{ fontSize: "12.5px", color: "#64748b", margin: "3px 0 0 0" }}>
                       Sector-by-sector live store sales conversion funnel matching exact performance metrics.
@@ -6561,52 +7979,52 @@ export default function ValobasaAdminPanel() {
 
                 {/* 3D TAPERED TRAPEZOID FUNNEL STACK */}
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", maxWidth: "760px", margin: "0 auto", padding: "16px 0" }}>
-                  
+
                   {/* Tier 1: Total Products Sold (Gold #f59e0b) */}
                   <div onClick={() => navigateTo("recent-orders")} title="Click to view Products & Orders" style={{ width: "100%", height: "54px", backgroundColor: "#f59e0b", clipPath: "polygon(0 0, 100% 0, 93% 100%, 7% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "14px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(245,158,11,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    ðŸ›’ 1. Total Products Sold: {orders.reduce((acc: number, o: any) => acc + (o.items?.length || 1), 0)} Items
+                    🛒 1. Total Products Sold: {orders.reduce((acc: number, o: any) => acc + (o.items?.length || 1), 0)} Items
                   </div>
 
                   {/* Tier 2: Total Sales Revenue (Teal #0d9488) */}
                   <div onClick={() => navigateTo("sales-report")} title="Click to view Sales Report" style={{ width: "88%", height: "54px", backgroundColor: "#0d9488", clipPath: "polygon(0 0, 100% 0, 92% 100%, 8% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "14px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(13,148,136,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    ðŸ’° 2. Total Sales Revenue: Tk  {timeframeStats.revenue.toLocaleString()} BDT
+                    💰 2. Total Sales Revenue: Tk  {timeframeStats.revenue.toLocaleString()} BDT
                   </div>
 
                   {/* Tier 3: Unique Customers (Orange #f97316) */}
                   <div onClick={() => navigateTo("users-list")} title="Click to view Registered Users & Customers" style={{ width: "76%", height: "54px", backgroundColor: "#f97316", clipPath: "polygon(0 0, 100% 0, 91% 100%, 9% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "14px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(249,115,22,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    ðŸ‘¥ 3. Unique Customers: {customerList.length || 15} Buyers
+                    👥 3. Unique Customers: {customerList.length || 15} Buyers
                   </div>
 
                   {/* Tier 4: Total Orders (Amber #ea580c) */}
                   <div onClick={() => navigateTo("recent-orders")} title="Click to view Recent Orders List" style={{ width: "64%", height: "54px", backgroundColor: "#ea580c", clipPath: "polygon(0 0, 100% 0, 90% 100%, 10% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "13.5px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(234,88,12,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    ðŸ“¦ 4. Total Orders: {timeframeStats.ordersCount} Orders
+                    📦 4. Total Orders: {timeframeStats.ordersCount} Orders
                   </div>
 
                   {/* Tier 5: Returned Products (Lime #65a30d) */}
                   <div onClick={() => navigateTo("damage-returns")} title="Click to view Returns & Damage Log" style={{ width: "52%", height: "54px", backgroundColor: "#65a30d", clipPath: "polygon(0 0, 100% 0, 89% 100%, 11% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "13px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(101,163,13,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    â†©ï¸ 5. Returned Items: {damagedProductsLog.filter(r => r.type === "Return" || r.status === "Returned").length} Returned
+                    ↩️ 5. Returned Items: {damagedProductsLog.filter(r => r.type === "Return" || r.status === "Returned").length} Returned
                   </div>
 
                   {/* Tier 6: Damaged Items (Navy #0284c7) */}
                   <div onClick={() => navigateTo("damage-returns")} title="Click to view Damage Claims Log" style={{ width: "40%", height: "54px", backgroundColor: "#0284c7", clipPath: "polygon(0 0, 100% 0, 88% 100%, 12% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "12.5px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(2,132,199,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    ⚠️ 6. Damaged Claims: {damagedProductsLog.filter(r => r.type === "Damage" || r.status === "Damaged").length} Claims
+                    ⚠️  6. Damaged Claims: {damagedProductsLog.filter(r => r.type === "Damage" || r.status === "Damaged").length} Claims
                   </div>
 
                   {/* Tier 7: Top Selling Products (Cyan #0ea5e9) */}
                   <div onClick={() => navigateTo("top-selling")} title="Click to view Top Selling Products" style={{ width: "28%", height: "54px", backgroundColor: "#0ea5e9", clipPath: "polygon(0 0, 100% 0, 85% 100%, 15% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "12px", borderRadius: "4px", textAlign: "center", padding: "0 6px", boxShadow: "0 4px 10px rgba(14,165,233,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    ðŸ”¥ 7. Top Selling Products
+                    🔥 7. Top Selling Products
                   </div>
                 </div>
               </div>
 
               {/* Quick Alerts & Activity Section (Connected to Live State) */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-                
+
                 {/* Low Stock Alerts (Filtered directly from adminProducts catalog) */}
                 <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", padding: "20px", border: "1px solid #e2e8f0" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
                     <h3 style={{ margin: 0, fontSize: "15px", fontWeight: "800", color: "#e11d48", display: "flex", alignItems: "center", gap: "8px" }}>
-                      ⚠️ Low Stock Alerts ({adminProducts.filter(p => (p.variants?.[0]?.inventoryQuantity || p.variants?.[0]?.stock || 0) < 15).length})
+                      ⚠️  Low Stock Alerts ({adminProducts.filter(p => (p.variants?.[0]?.inventoryQuantity || p.variants?.[0]?.stock || 0) < 15).length})
                     </h3>
                     <span style={{ fontSize: "11px", backgroundColor: "#ffe4e6", color: "#e11d48", padding: "3px 8px", borderRadius: "12px", fontWeight: "800" }}>Live Inventory</span>
                   </div>
@@ -6627,7 +8045,7 @@ export default function ValobasaAdminPanel() {
                             </div>
                             <div style={{ textAlign: "right" }}>
                               <span style={{ fontSize: "13px", fontWeight: "900", color: "#e11d48" }}>Only {stock} left</span>
-                              <div onClick={() => navigateTo("inventory")} style={{ fontSize: "11px", color: "#2563eb", cursor: "pointer", fontWeight: "700", textDecoration: "underline" }}>Restock âž”</div>
+                              <div onClick={() => navigateTo("inventory")} style={{ fontSize: "11px", color: "#2563eb", cursor: "pointer", fontWeight: "700", textDecoration: "underline" }}>Restock →</div>
                             </div>
                           </div>
                         );
@@ -6640,14 +8058,14 @@ export default function ValobasaAdminPanel() {
                 <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", padding: "20px", border: "1px solid #e2e8f0" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
                     <h3 style={{ margin: 0, fontSize: "15px", fontWeight: "800", color: "#1e293b", display: "flex", alignItems: "center", gap: "8px" }}>
-                      âš¡ Recent Real-time Activity Stream
+                      ⚡ Recent Real-time Activity Stream
                     </h3>
                     <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>Live Database</span>
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                     {orders.slice(0, 4).map((ord: any, idx: number) => (
                       <div key={ord.id || idx} style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", backgroundColor: "#eff6ff", borderRadius: "6px", borderLeft: "4px solid #3b82f6" }}>
-                        <div style={{ fontSize: "18px" }}>ðŸ›’</div>
+                        <div style={{ fontSize: "18px" }}>🛒</div>
                         <div style={{ flex: 1 }}>
                           <div style={{ fontSize: "12.5px", fontWeight: "700", color: "#0f172a" }}>Order #{ord.orderNumber || ord.id?.slice(0, 6)} Placed</div>
                           <div style={{ fontSize: "11px", color: "#475569" }}>Customer: {ord.customerName || ord.name || "Customer"} (Tk {ord.totalAmount || ord.total || 0})</div>
@@ -6680,7 +8098,7 @@ export default function ValobasaAdminPanel() {
               <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
                   <h3 style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b", margin: 0 }}>
-                    ðŸ“ˆ {timeframeStats.chartTitle}
+                    📈 {timeframeStats.chartTitle}
                   </h3>
                   <button onClick={handleDownloadSalesCSV} style={{ backgroundColor: "#f1f5f9", color: "#475569", border: "1px solid #cbd5e1", padding: "6px 14px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}>
                     <Download size={14} /> Download CSV
@@ -6707,50 +8125,58 @@ export default function ValobasaAdminPanel() {
             <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "24px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
                 <div>
-                  <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>ðŸ”¥ Top Selling Products Ranking</h2>
+                  <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>🔥 Top Selling Products Ranking</h2>
                   <p style={{ fontSize: "13px", color: "#64748b", margin: "4px 0 0 0" }}>Highest selling products ranked by order volume and total sales revenue.</p>
                 </div>
               </div>
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: "60px" }}>RANK</th>
-                    <th style={{ width: "70px" }}>IMAGE</th>
-                    <th>PRODUCT NAME</th>
-                    <th>BRAND</th>
-                    <th style={{ textAlign: "center" }}>UNITS SOLD</th>
-                    <th>UNIT PRICE</th>
-                    <th>TOTAL REVENUE</th>
-                    <th style={{ textAlign: "center" }}>STOCK STATUS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {topSellingProducts.map((p, idx) => (
-                    <tr key={p.id || idx} onClick={() => setViewingTopProduct(p)} style={{ cursor: "pointer" }} className="promo-card-hover">
-                      <td style={{ fontWeight: "900", fontSize: "16px", color: idx === 0 ? "#e63b7a" : idx === 1 ? "#f59e0b" : idx === 2 ? "#3b82f6" : "#64748b" }}>
-                        #{idx + 1}
-                      </td>
-                      <td>
-                        <img src={p.image} alt={p.name} style={{ width: "52px", height: "52px", objectFit: "cover", borderRadius: "8px", border: "1px solid #e2e8f0" }}
-                          onError={(e) => { (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"; }} />
-                      </td>
-                      <td style={{ fontWeight: "700", color: "#1e293b" }}>
-                        {p.name}
-                        <div style={{ fontSize: "11px", color: "#2563eb", fontWeight: "600" }}>ðŸ” Click for Details Popup</div>
-                      </td>
-                      <td><span className="badge badge-info">{p.brandName}</span></td>
-                      <td style={{ textAlign: "center", fontWeight: "800", fontSize: "15px", color: "#e63b7a" }}>{p.unitsSold} pcs</td>
-                      <td style={{ fontWeight: "700" }}>Tk {p.price}</td>
-                      <td style={{ fontWeight: "900", color: "#059669" }}>Tk {p.totalRevenue}</td>
-                      <td style={{ textAlign: "center" }}>
-                        <span className={`badge ${p.stock > 10 ? "badge-success" : "badge-danger"}`}>
-                          {p.stock > 10 ? `In Stock (${p.stock})` : "Low Stock"}
-                        </span>
-                      </td>
+              {topSellingProducts.length === 0 ? (
+                <div style={{ textAlign: "center", padding: "50px 20px", color: "#64748b" }}>
+                  <div style={{ fontSize: "36px", marginBottom: "8px" }}>📊</div>
+                  <div style={{ fontSize: "16px", fontWeight: "700", color: "#1e293b" }}>No Sales Recorded Yet</div>
+                  <p style={{ fontSize: "13px", color: "#64748b", margin: "4px 0 0 0" }}>As customer orders are placed, the highest selling authentic products will automatically appear and rank here.</p>
+                </div>
+              ) : (
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: "60px" }}>RANK</th>
+                      <th style={{ width: "70px" }}>IMAGE</th>
+                      <th>PRODUCT NAME</th>
+                      <th>BRAND</th>
+                      <th style={{ textAlign: "center" }}>UNITS SOLD</th>
+                      <th>UNIT PRICE</th>
+                      <th>TOTAL REVENUE</th>
+                      <th style={{ textAlign: "center" }}>STOCK STATUS</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {topSellingProducts.map((p, idx) => (
+                      <tr key={p.id || idx} onClick={() => setViewingTopProduct(p)} style={{ cursor: "pointer" }} className="promo-card-hover">
+                        <td style={{ fontWeight: "900", fontSize: "16px", color: idx === 0 ? "#e63b7a" : idx === 1 ? "#f59e0b" : idx === 2 ? "#3b82f6" : "#64748b" }}>
+                          #{idx + 1}
+                        </td>
+                        <td>
+                          <img src={p.image} alt={p.name} style={{ width: "52px", height: "52px", objectFit: "cover", borderRadius: "8px", border: "1px solid #e2e8f0" }}
+                            onError={(e) => { (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"; }} />
+                        </td>
+                        <td style={{ fontWeight: "700", color: "#1e293b" }}>
+                          {p.name}
+                          <div style={{ fontSize: "11px", color: "#2563eb", fontWeight: "600" }}>🔍 Click for Details Popup</div>
+                        </td>
+                        <td><span className="badge badge-info">{p.brandName}</span></td>
+                        <td style={{ textAlign: "center", fontWeight: "800", fontSize: "15px", color: "#e63b7a" }}>{p.unitsSold} pcs</td>
+                        <td style={{ fontWeight: "700" }}>Tk {p.price}</td>
+                        <td style={{ fontWeight: "900", color: "#059669" }}>Tk {p.totalRevenue}</td>
+                        <td style={{ textAlign: "center" }}>
+                          <span className={`badge ${p.stock > 10 ? "badge-success" : "badge-danger"}`}>
+                            {p.stock > 10 ? `In Stock (${p.stock})` : "Low Stock"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           )}
 
@@ -6791,7 +8217,7 @@ export default function ValobasaAdminPanel() {
                 <div style={{ backgroundColor: "#ffffff", borderRadius: "12px", border: "1px solid #e5e7eb", padding: "20px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "14px", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
                   <div>
                     <h2 style={{ fontSize: "22px", fontWeight: "800", color: "#1e293b", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                      ðŸ“¦ Inventory Management & Stock Control
+                      📦 Inventory Management & Stock Control
                     </h2>
                     <p style={{ fontSize: "13px", color: "#64748b", margin: "4px 0 0 0" }}>
                       Real-time stock tracking, automated order sales deduction, low-stock alerts, and manual restock audit logging.
@@ -6802,7 +8228,7 @@ export default function ValobasaAdminPanel() {
                       onClick={() => setManualOrderModalOpen(true)}
                       style={{ backgroundColor: "#10b981", color: "#fff", border: "none", padding: "9px 18px", borderRadius: "8px", fontSize: "13px", fontWeight: "800", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", boxShadow: "0 2px 8px rgba(16,185,129,0.3)" }}
                     >
-                      🛒 New Manual Order / POS
+                      🛒 New Manual Order / POS (Orders & Receipts)
                     </button>
                     <button
                       onClick={() => {
@@ -6815,7 +8241,7 @@ export default function ValobasaAdminPanel() {
                       }}
                       style={{ backgroundColor: "#e2136e", color: "#fff", border: "none", padding: "9px 18px", borderRadius: "8px", fontSize: "13px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", boxShadow: "0 2px 6px rgba(226,19,110,0.25)" }}
                     >
-                      ➕ Restock Product
+                      + Restock Product
                     </button>
                     <button
                       onClick={() => {
@@ -6825,7 +8251,7 @@ export default function ValobasaAdminPanel() {
                       disabled={isProductsLoading || isInventoryLogsLoading}
                       style={{ backgroundColor: "#0284c7", color: "#fff", border: "none", padding: "9px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: "700", cursor: (isProductsLoading || isInventoryLogsLoading) ? "not-allowed" : "pointer", display: "flex", alignItems: "center", gap: "6px" }}
                     >
-                      ðŸ”„ {(isProductsLoading || isInventoryLogsLoading) ? "Refreshing..." : "Refresh Data"}
+                      🔄 {(isProductsLoading || isInventoryLogsLoading) ? "Refreshing..." : "Refresh Data"}
                     </button>
                     <button
                       onClick={async () => {
@@ -6848,14 +8274,14 @@ export default function ValobasaAdminPanel() {
                       }}
                       style={{ backgroundColor: "#475569", color: "#fff", border: "none", padding: "9px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
                     >
-                      ðŸ§¹ Clean Dummy Data
+                      🧹 Clean Dummy Data
                     </button>
                   </div>
                 </div>
 
                 {/* KPI Stat Cards */}
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "14px" }}>
-                  <div 
+                  <div
                     onClick={() => setInventoryViewTab("all")}
                     style={{ backgroundColor: "#ffffff", padding: "18px 20px", borderRadius: "12px", border: inventoryViewTab === "all" ? "2px solid #0284c7" : "1px solid #e2e8f0", cursor: "pointer", transition: "all 0.15s ease", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}
                   >
@@ -6864,32 +8290,32 @@ export default function ValobasaAdminPanel() {
                     <div style={{ fontSize: "12px", color: "#0284c7", fontWeight: "700", marginTop: "4px" }}>{totalUnits.toLocaleString()} total units in stock</div>
                   </div>
 
-                  <div 
+                  <div
                     onClick={() => setInventoryViewTab("low_stock")}
                     style={{ backgroundColor: lowStockCount > 0 ? "#fffbeb" : "#ffffff", padding: "18px 20px", borderRadius: "12px", border: inventoryViewTab === "low_stock" ? "2px solid #f59e0b" : "1px solid #fef3c7", cursor: "pointer", transition: "all 0.15s ease", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}
                   >
-                    <div style={{ fontSize: "12px", fontWeight: "700", color: "#b45309", textTransform: "uppercase", letterSpacing: "0.5px" }}>⚠️ Low Stock Warning (â‰¤ 5 units)</div>
+                    <div style={{ fontSize: "12px", fontWeight: "700", color: "#b45309", textTransform: "uppercase", letterSpacing: "0.5px" }}>⚠️  Low Stock Warning (≤ 5 units)</div>
                     <div style={{ fontSize: "28px", fontWeight: "900", color: "#d97706", marginTop: "4px" }}>{lowStockCount}</div>
                     <div style={{ fontSize: "12px", color: "#b45309", fontWeight: "600", marginTop: "4px" }}>Click to filter items needing re-order</div>
                   </div>
 
-                  <div 
+                  <div
                     onClick={() => setInventoryViewTab("out_of_stock")}
                     style={{ backgroundColor: outOfStockCount > 0 ? "#fef2f2" : "#ffffff", padding: "18px 20px", borderRadius: "12px", border: inventoryViewTab === "out_of_stock" ? "2px solid #ef4444" : "1px solid #fee2e2", cursor: "pointer", transition: "all 0.15s ease", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}
                   >
-                    <div style={{ fontSize: "12px", fontWeight: "700", color: "#b91c1c", textTransform: "uppercase", letterSpacing: "0.5px" }}>ðŸš¨ Out of Stock (0 units)</div>
+                    <div style={{ fontSize: "12px", fontWeight: "700", color: "#b91c1c", textTransform: "uppercase", letterSpacing: "0.5px" }}>🚨 Out of Stock (0 units)</div>
                     <div style={{ fontSize: "28px", fontWeight: "900", color: "#dc2626", marginTop: "4px" }}>{outOfStockCount}</div>
                     <div style={{ fontSize: "12px", color: "#b91c1c", fontWeight: "600", marginTop: "4px" }}>Urgent restocking required</div>
                   </div>
 
-                  <div 
+                  <div
                     onClick={() => {
                       setInventoryViewTab("logs");
                       if (inventoryLogs.length === 0) fetchInventoryLogs();
                     }}
                     style={{ backgroundColor: "#ffffff", padding: "18px 20px", borderRadius: "12px", border: inventoryViewTab === "logs" ? "2px solid #8b5cf6" : "1px solid #e2e8f0", cursor: "pointer", transition: "all 0.15s ease", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}
                   >
-                    <div style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.5px" }}>ðŸ“œ Inventory Audit Logs</div>
+                    <div style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.5px" }}>📜 Inventory Audit Logs</div>
                     <div style={{ fontSize: "28px", fontWeight: "900", color: "#7c3aed", marginTop: "4px" }}>{inventoryLogs.length}</div>
                     <div style={{ fontSize: "12px", color: "#7c3aed", fontWeight: "600", marginTop: "4px" }}>Track sales & restock history</div>
                   </div>
@@ -6910,13 +8336,13 @@ export default function ValobasaAdminPanel() {
                         onClick={() => setInventoryViewTab("low_stock")}
                         style={{ padding: "7px 16px", borderRadius: "20px", fontSize: "13px", fontWeight: "700", border: "none", cursor: "pointer", backgroundColor: inventoryViewTab === "low_stock" ? "#d97706" : "#fef3c7", color: inventoryViewTab === "low_stock" ? "#ffffff" : "#92400e" }}
                       >
-                        ⚠️ Low Stock ({lowStockCount})
+                        ⚠️  Low Stock ({lowStockCount})
                       </button>
                       <button
                         onClick={() => setInventoryViewTab("out_of_stock")}
                         style={{ padding: "7px 16px", borderRadius: "20px", fontSize: "13px", fontWeight: "700", border: "none", cursor: "pointer", backgroundColor: inventoryViewTab === "out_of_stock" ? "#dc2626" : "#fee2e2", color: inventoryViewTab === "out_of_stock" ? "#ffffff" : "#991b1b" }}
                       >
-                        ðŸš¨ Out of Stock ({outOfStockCount})
+                        🚨 Out of Stock ({outOfStockCount})
                       </button>
                       <button
                         onClick={() => {
@@ -6925,7 +8351,7 @@ export default function ValobasaAdminPanel() {
                         }}
                         style={{ padding: "7px 16px", borderRadius: "20px", fontSize: "13px", fontWeight: "700", border: "none", cursor: "pointer", backgroundColor: inventoryViewTab === "logs" ? "#7c3aed" : "#f5f3ff", color: inventoryViewTab === "logs" ? "#ffffff" : "#6d28d9" }}
                       >
-                        ðŸ“œ Audit Logs ({inventoryLogs.length})
+                        📜 Audit Logs ({inventoryLogs.length})
                       </button>
                     </div>
 
@@ -6942,7 +8368,7 @@ export default function ValobasaAdminPanel() {
                           <button
                             onClick={() => setInventorySearch("")}
                             style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", fontWeight: "bold" }}
-                          >âœ•</button>
+                          >✕</button>
                         )}
                       </div>
                     )}
@@ -6953,11 +8379,11 @@ export default function ValobasaAdminPanel() {
                     <div>
                       {isInventoryLogsLoading ? (
                         <div style={{ textAlign: "center", padding: "50px 0", color: "#64748b", fontSize: "14px" }}>
-                          ðŸ”„ Loading inventory audit logs...
+                          🔄 Loading inventory audit logs...
                         </div>
                       ) : inventoryLogs.length === 0 ? (
                         <div style={{ textAlign: "center", padding: "60px 20px", color: "#94a3b8" }}>
-                          <div style={{ fontSize: "36px", marginBottom: "8px" }}>ðŸ“œ</div>
+                          <div style={{ fontSize: "36px", marginBottom: "8px" }}>📜</div>
                           <div style={{ fontSize: "15px", fontWeight: "700", color: "#475569" }}>No inventory logs recorded yet</div>
                           <p style={{ fontSize: "13px", color: "#64748b", margin: "4px 0 0 0" }}>Logs are automatically created when orders are placed or manual restocks are performed.</p>
                         </div>
@@ -7019,7 +8445,7 @@ export default function ValobasaAdminPanel() {
                     <div>
                       {filteredProducts.length === 0 ? (
                         <div style={{ textAlign: "center", padding: "60px 20px", color: "#94a3b8" }}>
-                          <div style={{ fontSize: "40px", marginBottom: "10px" }}>ðŸ“¦</div>
+                          <div style={{ fontSize: "40px", marginBottom: "10px" }}>📦</div>
                           <div style={{ fontSize: "16px", fontWeight: "700", color: "#475569" }}>No products match your current inventory filter</div>
                           <p style={{ fontSize: "13px", maxWidth: "420px", margin: "6px auto 16px auto" }}>
                             {inventorySearch ? "Try clearing your search query." : "Click below to refresh all products from the catalog."}
@@ -7032,7 +8458,7 @@ export default function ValobasaAdminPanel() {
                             }}
                             style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "10px 20px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", cursor: "pointer" }}
                           >
-                            ðŸ”„ Reset Filters & Reload
+                            🔄 Reset Filters & Reload
                           </button>
                         </div>
                       ) : (
@@ -7043,19 +8469,19 @@ export default function ValobasaAdminPanel() {
                                 <th style={{ width: "65px" }}>IMAGE</th>
                                 <th>PRODUCT NAME & SKU</th>
                                 <th>BRAND & CATEGORY</th>
-                                <th style={{ width: "125px" }}>BUY COST (Tk )</th>
-                                <th style={{ width: "125px" }}>SELL PRICE (Tk )</th>
-                                <th style={{ width: "125px" }}>PROMO PRICE (Tk )</th>
+                                <th style={{ width: "125px" }}>BUY COST (BDT)</th>
+                                <th style={{ width: "125px" }}>SELL PRICE (BDT)</th>
+                                <th style={{ width: "125px" }}>PROMO PRICE (BDT)</th>
                                 <th style={{ width: "130px", textAlign: "center" }}>STOCK LEVEL</th>
                                 <th style={{ width: "180px", textAlign: "center" }}>ACTIONS</th>
                               </tr>
                             </thead>
                             <tbody>
                               {filteredProducts.map((p) => {
-                                const currentPrices = inventoryPrices[p.id] || { 
-                                  costPrice: p.variants?.[0]?.costPrice || p.costPrice || 0, 
-                                  price: p.variants?.[0]?.price || p.price || 0, 
-                                  discountPrice: p.variants?.[0]?.discountPrice || p.discountPrice || 0, 
+                                const currentPrices = inventoryPrices[p.id] || {
+                                  costPrice: p.variants?.[0]?.costPrice || p.costPrice || 0,
+                                  price: p.variants?.[0]?.price || p.price || 0,
+                                  discountPrice: p.variants?.[0]?.discountPrice || p.discountPrice || 0,
                                   stock: p.variants?.[0]?.stock !== undefined ? p.variants[0].stock : (p.stock || 0)
                                 };
                                 const isEditing = editingInventoryId === p.id;
@@ -7164,7 +8590,7 @@ export default function ValobasaAdminPanel() {
                                           title="Save edited prices & stock to catalog"
                                           style={{ backgroundColor: "#059669", color: "#fff", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
                                         >
-                                          ðŸ’¾ Save
+                                          💾 Save
                                         </button>
                                         <button
                                           onClick={() => {
@@ -7175,7 +8601,7 @@ export default function ValobasaAdminPanel() {
                                           title="Open quick restock dialog"
                                           style={{ backgroundColor: "#e2136e", color: "#fff", border: "none", padding: "6px 10px", borderRadius: "6px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
                                         >
-                                          ➕ Restock
+                                          + Restock
                                         </button>
                                       </div>
                                     </td>
@@ -7196,13 +8622,13 @@ export default function ValobasaAdminPanel() {
                     <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", width: "100%", maxWidth: "460px", padding: "28px", boxShadow: "0 20px 40px rgba(0,0,0,0.2)", position: "relative" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "16px" }}>
                         <div>
-                          <h3 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>➕ Restock Product Item</h3>
+                          <h3 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>+ Restock Product Item</h3>
                           <p style={{ fontSize: "12.5px", color: "#64748b", margin: "4px 0 0 0" }}>Update inventory units and log audit history.</p>
                         </div>
                         <button
                           onClick={() => setRestockModalOpen(false)}
                           style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b", fontWeight: "bold" }}
-                        >âœ•</button>
+                        >✕</button>
                       </div>
 
                       {/* Item Preview */}
@@ -7248,9 +8674,9 @@ export default function ValobasaAdminPanel() {
                             onChange={(e) => setRestockForm({ ...restockForm, changeType: e.target.value })}
                             style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #cbd5e1", borderRadius: "8px", fontSize: "13px", fontWeight: "600", outline: "none", backgroundColor: "#fff" }}
                           >
-                            <option value="restock">ðŸ“¦ Restock (Inbound Supplier Shipment)</option>
-                            <option value="adjustment">âš–ï¸ Physical Count Stock Adjustment</option>
-                            <option value="return">â†©ï¸ Customer Return to Inventory</option>
+                            <option value="restock">📦 Restock (Inbound Supplier Shipment)</option>
+                            <option value="adjustment">⚠️– Physical Count Stock Adjustment</option>
+                            <option value="return">↩️ Customer Return to Inventory</option>
                           </select>
                         </div>
 
@@ -7288,16 +8714,16 @@ export default function ValobasaAdminPanel() {
                   </div>
                 )}
 
-                {/* MANUAL / POS ORDER MODAL */}
+                {/* MANUAL / POS ORDER MODAL (FULL SCREEN) */}
                 {manualOrderModalOpen && (
-                  <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(15, 23, 42, 0.7)", display: "flex", justifyContent: "center", alignItems: "center", zIndex: 99999, padding: "20px" }}>
-                    <div style={{ backgroundColor: "#ffffff", borderRadius: "16px", width: "100%", maxWidth: "1020px", maxHeight: "92vh", overflowY: "auto", padding: "28px", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.25)", position: "relative" }}>
-                      
+                  <div style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", backgroundColor: "#ffffff", zIndex: 999999, overflowY: "auto", padding: "24px 36px" }}>
+                    <div style={{ width: "100%", maxWidth: "1400px", margin: "0 auto", position: "relative" }}>
+
                       {/* Modal Header */}
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", borderBottom: "1px solid #e2e8f0", paddingBottom: "16px" }}>
                         <div>
                           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                            <span style={{ fontSize: "24px" }}>ðŸ›’</span>
+                            <span style={{ fontSize: "24px" }}>🛒</span>
                             <h2 style={{ fontSize: "20px", fontWeight: "900", color: "#0f172a", margin: 0 }}>
                               New Manual Order & POS Voucher
                             </h2>
@@ -7309,16 +8735,16 @@ export default function ValobasaAdminPanel() {
                         <button
                           onClick={() => setManualOrderModalOpen(false)}
                           style={{ background: "#f1f5f9", border: "none", width: "34px", height: "34px", borderRadius: "50%", fontSize: "18px", cursor: "pointer", color: "#64748b", fontWeight: "bold", display: "flex", alignItems: "center", justifyContent: "center" }}
-                        >âœ•</button>
+                        >✕</button>
                       </div>
 
                       <form onSubmit={handleCreateManualOrder}>
                         <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1.3fr", gap: "24px" }}>
-                          
+
                           {/* Left Column: Customer & Delivery Information */}
                           <div style={{ backgroundColor: "#f8fafc", padding: "20px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
                             <h3 style={{ fontSize: "15px", fontWeight: "800", color: "#1e293b", margin: "0 0 16px 0", display: "flex", alignItems: "center", gap: "6px" }}>
-                              ðŸ‘¤ Customer & Shipping Details
+                              👤 Customer & Shipping Details
                             </h3>
 
                             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
@@ -7401,7 +8827,7 @@ export default function ValobasaAdminPanel() {
                                 </div>
                                 <div>
                                   <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "4px" }}>
-                                    Delivery Charge (Tk )
+                                    Delivery Charge (BDT)
                                   </label>
                                   <input
                                     type="number"
@@ -7423,7 +8849,7 @@ export default function ValobasaAdminPanel() {
                                     onChange={(e) => setManualOrderCustomer({ ...manualOrderCustomer, paymentMethod: e.target.value })}
                                     style={{ width: "100%", padding: "9px 10px", border: "1.5px solid #cbd5e1", borderRadius: "8px", fontSize: "12.5px", outline: "none", backgroundColor: "#fff" }}
                                   >
-                                    <option value="Cash on Delivery">Cash on Delivery</option>
+                                    <option value="Cash on Delivery">Cash on Delivery (COD)</option>
                                     <option value="bKash">bKash</option>
                                     <option value="Nagad">Nagad</option>
                                     <option value="POS / Card Machine">POS / Card Machine</option>
@@ -7440,9 +8866,9 @@ export default function ValobasaAdminPanel() {
                                     onChange={(e) => setManualOrderCustomer({ ...manualOrderCustomer, paymentStatus: e.target.value })}
                                     style={{ width: "100%", padding: "9px 10px", border: "1.5px solid #cbd5e1", borderRadius: "8px", fontSize: "12.5px", outline: "none", backgroundColor: "#fff" }}
                                   >
-                                    <option value="Pending">â³ Pending / Unpaid</option>
-                                    <option value="Paid">âœ… Paid</option>
-                                    <option value="Partial">âš–ï¸ Partially Paid</option>
+                                    <option value="Pending">⏳ Pending / Unpaid</option>
+                                    <option value="Paid">✓ Paid</option>
+                                    <option value="Partial">⚠️– Partially Paid</option>
                                   </select>
                                 </div>
                               </div>
@@ -7464,11 +8890,11 @@ export default function ValobasaAdminPanel() {
 
                           {/* Right Column: Product Picker & Bill Summary */}
                           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                            
+
                             {/* Product Selector */}
                             <div style={{ backgroundColor: "#fdf2f8", padding: "16px", borderRadius: "12px", border: "1px solid #fbcfe8" }}>
                               <label style={{ fontSize: "13px", fontWeight: "800", color: "#9d174d", display: "block", marginBottom: "6px" }}>
-                                📦 Add Product from Inventory
+                                🛍️ Add Product from Inventory
                               </label>
                               <div style={{ display: "flex", gap: "8px" }}>
                                 <select
@@ -7482,7 +8908,7 @@ export default function ValobasaAdminPanel() {
                                     const price = p.variants?.[0]?.discountPrice || p.variants?.[0]?.price || p.discountPrice || p.price || 0;
                                     return (
                                       <option key={p.id} value={p.id} disabled={stock <= 0}>
-                                        {p.name} â€” Tk {price} (Stock: {stock} units){stock <= 0 ? " [OUT OF STOCK]" : ""}
+                                        {p.name} — Tk {price} (Stock: {stock} units){stock <= 0 ? " [OUT OF STOCK]" : ""}
                                       </option>
                                     );
                                   })}
@@ -7493,7 +8919,7 @@ export default function ValobasaAdminPanel() {
                                   disabled={!manualOrderSelectedProductId}
                                   style={{ backgroundColor: "#e2136e", color: "#ffffff", border: "none", padding: "9px 16px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", cursor: manualOrderSelectedProductId ? "pointer" : "not-allowed", whiteSpace: "nowrap" }}
                                 >
-                                  ➕ Add Item
+                                  + Add Item
                                 </button>
                               </div>
                             </div>
@@ -7502,7 +8928,7 @@ export default function ValobasaAdminPanel() {
                             <div style={{ border: "1px solid #e2e8f0", borderRadius: "12px", overflow: "hidden", minHeight: "180px", maxHeight: "280px", overflowY: "auto" }}>
                               {manualOrderItems.length === 0 ? (
                                 <div style={{ textAlign: "center", padding: "40px 16px", color: "#94a3b8" }}>
-                                  <div style={{ fontSize: "32px", marginBottom: "6px" }}>ðŸ›’</div>
+                                  <div style={{ fontSize: "32px", marginBottom: "6px" }}>🛒</div>
                                   <div style={{ fontSize: "13.5px", fontWeight: "700", color: "#64748b" }}>No items added yet</div>
                                   <p style={{ fontSize: "12px", margin: "4px 0 0 0" }}>Select a product from the dropdown above to add to this order.</p>
                                 </div>
@@ -7563,7 +8989,7 @@ export default function ValobasaAdminPanel() {
                                             onClick={() => handleRemoveManualOrderItem(idx)}
                                             style={{ background: "none", border: "none", color: "#ef4444", cursor: "pointer", fontSize: "14px", fontWeight: "bold" }}
                                             title="Remove item"
-                                          >âœ•</button>
+                                          >✕</button>
                                         </td>
                                       </tr>
                                     ))}
@@ -7602,15 +9028,51 @@ export default function ValobasaAdminPanel() {
                                       />
                                     </div>
                                   </div>
-                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "2px dashed #cbd5e1", paddingTop: "8px" }}>
+
+                                  {/* Advance / Paid Amount Field (Partial Payment Support) */}
+                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12.5px", color: "#475569", marginBottom: "8px", backgroundColor: "#f0fdf4", padding: "6px 8px", borderRadius: "6px", border: "1px solid #bbf7d0" }}>
+                                    <span style={{ fontWeight: "700", color: "#166534" }}>Paid / অগ্রিম প্রদান:</span>
+                                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                                      <span style={{ color: "#166534", fontWeight: "700" }}>Tk </span>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        placeholder="0"
+                                        value={manualOrderPaidAmount}
+                                        onChange={(e) => setManualOrderPaidAmount(e.target.value)}
+                                        style={{ width: "80px", padding: "3px 6px", border: "1.5px solid #16a34a", borderRadius: "4px", fontSize: "12px", textAlign: "right", fontWeight: "800", color: "#166534", backgroundColor: "#ffffff" }}
+                                        title="Customer partial/advance payment amount"
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "2px dashed #cbd5e1", paddingTop: "8px", marginBottom: "4px" }}>
                                     <div>
                                       <div style={{ fontSize: "13px", fontWeight: "800", color: "#0f172a" }}>GRAND TOTAL:</div>
                                       <div style={{ fontSize: "11px", color: "#64748b" }}>Calculated for cash memo / invoice</div>
                                     </div>
-                                    <div style={{ fontSize: "22px", fontWeight: "900", color: "#e2136e" }}>
+                                    <div style={{ fontSize: "20px", fontWeight: "900", color: "#e2136e" }}>
                                       Tk {grandTotal}
                                     </div>
                                   </div>
+
+                                  {(() => {
+                                    const paidVal = Math.max(0, parseFloat(manualOrderPaidAmount) || 0);
+                                    const dueVal = Math.max(0, grandTotal - paidVal);
+                                    if (paidVal <= 0) return null;
+                                    return (
+                                      <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "6px", marginTop: "4px" }}>
+                                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", color: "#166534", fontWeight: "700", marginBottom: "2px" }}>
+                                          <span>Paid Amount (পরিশোধিত):</span>
+                                          <strong>Tk {paidVal}</strong>
+                                        </div>
+                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px", color: dueVal > 0 ? "#dc2626" : "#166534", fontWeight: "900" }}>
+                                          <span>{dueVal > 0 ? "DUE (বাকি টাকা):" : "Status:"}</span>
+                                          <strong style={{ fontSize: "15px" }}>{dueVal > 0 ? `Tk ${dueVal}` : "FULL PAID ✅"}</strong>
+                                        </div>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               );
                             })()}
@@ -7646,7 +9108,7 @@ export default function ValobasaAdminPanel() {
                               boxShadow: "0 4px 12px rgba(226, 19, 110, 0.3)"
                             }}
                           >
-                            {isSubmittingManualOrder ? "⏳ Processing Order & Stock..." : "✓ Confirm Order & Print Receipt"}
+                            {isSubmittingManualOrder ? "Processing Order & Stock..." : "Confirm Order & Print Receipt"}
                           </button>
                         </div>
 
@@ -7655,9 +9117,9 @@ export default function ValobasaAdminPanel() {
                     </div>
                   </div>
                 )}
-               </div>
-             );
-           })()}
+              </div>
+            );
+          })()}
 
           {/* 4. ORDERS LIST */}
           {(activeTab === "recent-orders" || activeTab === "orders") && (
@@ -7665,7 +9127,7 @@ export default function ValobasaAdminPanel() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
                 <div>
                   <h2 style={{ fontSize: "18px", fontWeight: "800", color: "#1e293b", margin: 0 }}>
-                    ðŸ“¦ Customer Orders List ({orders.length} orders)
+                    📦 Customer Orders List ({orders.length} orders)
                   </h2>
                   <p style={{ fontSize: "13px", color: "#64748b", margin: "2px 0 0 0" }}>Click any order row to view full items, customer information, and invoice.</p>
                 </div>
@@ -7683,21 +9145,21 @@ export default function ValobasaAdminPanel() {
                     onClick={() => fetchAdminOrders(true)}
                     style={{ backgroundColor: "#0284c7", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
                   >
-                    ðŸ”„ Refresh Orders
+                    🔄 Refresh Orders
                   </button>
                 </div>
               </div>
 
               {orders.length === 0 ? (
                 <div style={{ textAlign: "center", padding: "60px 20px", color: "#94a3b8" }}>
-                  <div style={{ fontSize: "40px", marginBottom: "12px" }}>ðŸ“¦</div>
+                  <div style={{ fontSize: "40px", marginBottom: "12px" }}>📦</div>
                   <div style={{ fontSize: "16px", fontWeight: "700", color: "#475569" }}>No orders found in database</div>
                   <p style={{ fontSize: "13px", maxWidth: "420px", margin: "6px auto 16px auto" }}>Orders placed from website checkout or app will immediately appear here.</p>
                   <button
                     onClick={() => fetchAdminOrders(true)}
                     style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "10px 20px", borderRadius: "6px", fontWeight: "800", fontSize: "13px", cursor: "pointer" }}
                   >
-                    ðŸ”„ Reload Orders Now
+                    🔄 Reload Orders Now
                   </button>
                 </div>
               ) : (
@@ -7717,8 +9179,17 @@ export default function ValobasaAdminPanel() {
                   <tbody>
                     {orders.map((o) => (
                       <tr key={o.id}>
-                        <td onClick={() => setSelectedOrderDetails(o)} style={{ fontWeight: "900", color: "#e63b7a", cursor: "pointer", textDecoration: "underline" }}>
-                          #{o.orderNumber || (o.id ? o.id.slice(0, 8) : "ORD")}
+                        <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer" }}>
+                          <span style={{ fontWeight: "900", color: "#e63b7a", textDecoration: "underline" }}>
+                            #{o.orderNumber || (o.id ? o.id.slice(0, 8) : "ORD")}
+                          </span>
+                          {(o.isLandingPage || o.orderType === "Landing Page Order" || o.source === "Landing Page Order" || (o.notes && o.notes.includes("Landing Page")) || (o.sourceUrl && (o.sourceUrl.includes("seasonal-offer") || o.sourceUrl.includes("landing")))) && (
+                            <div style={{ marginTop: "4px" }}>
+                              <span style={{ backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a", fontSize: "10px", fontWeight: "800", padding: "2px 6px", borderRadius: "4px", display: "inline-block" }}>
+                                🔥 Landing Page Order
+                              </span>
+                            </div>
+                          )}
                         </td>
                         <td style={{ fontSize: "11.5px", color: "#475569", whiteSpace: "nowrap" }}>
                           {o.createdAt ? (
@@ -7741,17 +9212,17 @@ export default function ValobasaAdminPanel() {
                         <td>
                           <div style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: "160px" }}>
                             {/* Main Send to Pathao Button (Always Visible) */}
-                            <button 
-                              onClick={() => handleSendCourier(o.id, "pathao")} 
+                            <button
+                              onClick={() => handleSendCourier(o.id, "pathao")}
                               disabled={sendingCourierOrderId === o.id}
-                              style={{ 
-                                padding: "6px 12px", 
-                                backgroundColor: sendingCourierOrderId === o.id ? "#9ca3af" : "#059669", 
-                                color: "#ffffff", 
-                                border: "none", 
-                                borderRadius: "6px", 
-                                fontSize: "11.5px", 
-                                fontWeight: "800", 
+                              style={{
+                                padding: "6px 12px",
+                                backgroundColor: sendingCourierOrderId === o.id ? "#9ca3af" : "#059669",
+                                color: "#ffffff",
+                                border: "none",
+                                borderRadius: "6px",
+                                fontSize: "11.5px",
+                                fontWeight: "800",
                                 cursor: sendingCourierOrderId === o.id ? "not-allowed" : "pointer",
                                 display: "inline-flex",
                                 alignItems: "center",
@@ -7760,7 +9231,7 @@ export default function ValobasaAdminPanel() {
                                 boxShadow: "0 2px 5px rgba(5,150,105,0.25)"
                               }}
                             >
-                              {sendingCourierOrderId === o.id ? "â³ Sending to Pathao..." : (o.consignmentId && o.courierName?.toLowerCase().includes("pathao") ? "ðŸ”„ Send to Pathao (Re-send)" : "ðŸš€ Send to Pathao")}
+                              {sendingCourierOrderId === o.id ? "⏳ Sending to Pathao..." : (o.consignmentId && o.courierName?.toLowerCase().includes("pathao") ? "🔄 Send to Pathao (Re-send)" : "🚀 Send to Pathao")}
                             </button>
 
                             {/* Dispatched Consignment Badge & Live Tracking Link */}
@@ -7771,7 +9242,7 @@ export default function ValobasaAdminPanel() {
                                 </span>
                                 {o.trackingLink && (
                                   <a href={o.trackingLink} target="_blank" rel="noopener noreferrer" style={{ color: "#2563eb", fontWeight: "700", textDecoration: "underline" }}>
-                                    Track â†—
+                                    Track ↗
                                   </a>
                                 )}
                               </div>
@@ -7805,25 +9276,25 @@ export default function ValobasaAdminPanel() {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #e63b7a", paddingBottom: "12px", marginBottom: "18px" }}>
                   <div>
                     <h3 style={{ margin: 0, fontSize: "18px", fontWeight: "900", color: "#1e293b" }}>
-                      ðŸ“¦ Order Details #{selectedOrderDetails.orderNumber || (selectedOrderDetails.id ? selectedOrderDetails.id.slice(0, 8) : "ORD")}
+                      📦 Order Details #{selectedOrderDetails.orderNumber || (selectedOrderDetails.id ? selectedOrderDetails.id.slice(0, 8) : "ORD")}
                     </h3>
                     <span style={{ fontSize: "12px", color: "#64748b", fontWeight: "600" }}>
                       Placed on: {new Date(selectedOrderDetails.createdAt || Date.now()).toLocaleString()}
                     </span>
                   </div>
-                  <button onClick={() => setSelectedOrderDetails(null)} style={{ background: "#f1f5f9", border: "none", width: "30px", height: "30px", borderRadius: "50%", fontSize: "16px", fontWeight: "bold", cursor: "pointer", color: "#64748b" }}>âœ•</button>
+                  <button onClick={() => setSelectedOrderDetails(null)} style={{ background: "#f1f5f9", border: "none", width: "30px", height: "30px", borderRadius: "50%", fontSize: "16px", fontWeight: "bold", cursor: "pointer", color: "#64748b" }}>✕</button>
                 </div>
 
                 {/* Customer & Shipping Details */}
                 <div style={{ backgroundColor: "#f8fafc", padding: "14px 18px", borderRadius: "10px", border: "1px solid #e2e8f0", marginBottom: "18px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px", fontSize: "13px" }}>
                   <div>
-                    <strong style={{ color: "#e63b7a", display: "block", marginBottom: "4px" }}>ðŸ‘¤ CUSTOMER INFORMATION:</strong>
+                    <strong style={{ color: "#e63b7a", display: "block", marginBottom: "4px" }}>👤 CUSTOMER INFORMATION:</strong>
                     <div><strong>Name:</strong> {selectedOrderDetails.customerName || selectedOrderDetails.name || "Customer"}</div>
                     <div><strong>Phone:</strong> {selectedOrderDetails.customerPhone || selectedOrderDetails.phone || "N/A"}</div>
                     <div><strong>Email:</strong> {selectedOrderDetails.customerEmail || "N/A"}</div>
                   </div>
                   <div>
-                    <strong style={{ color: "#e63b7a", display: "block", marginBottom: "4px" }}>ðŸšš SHIPPING & PAYMENT:</strong>
+                    <strong style={{ color: "#e63b7a", display: "block", marginBottom: "4px" }}>🚚 SHIPPING & PAYMENT:</strong>
                     <div><strong>Address:</strong> {selectedOrderDetails.address || selectedOrderDetails.customerAddress || "N/A"}</div>
                     <div><strong>Zone:</strong> {selectedOrderDetails.zone || selectedOrderDetails.deliveryZone || "Inside Dhaka"}</div>
                     <div><strong>Payment Method:</strong> {selectedOrderDetails.paymentMethod || "Cash on Delivery"}</div>
@@ -7877,14 +9348,14 @@ export default function ValobasaAdminPanel() {
                 <div style={{ marginTop: "16px", padding: "14px 18px", backgroundColor: "#f0fdf4", border: "1.5px solid #86efac", borderRadius: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
                   <div>
                     <div style={{ fontSize: "13px", fontWeight: "800", color: "#166534", display: "flex", alignItems: "center", gap: "6px" }}>
-                      🚴 Pathao Courier API Dispatch (1-Click Send)
+                      🚴 Pathao Courier API Dispatch
                     </div>
                     {selectedOrderDetails.consignmentId ? (
                       <div style={{ fontSize: "12px", color: "#15803d", marginTop: "4px" }}>
                         Consignment ID: <strong>{selectedOrderDetails.consignmentId}</strong> ({selectedOrderDetails.courierStatus || "Dispatched"})
                         {selectedOrderDetails.trackingLink && (
                           <a href={selectedOrderDetails.trackingLink} target="_blank" rel="noopener noreferrer" style={{ marginLeft: "8px", color: "#2563eb", fontWeight: "700", textDecoration: "underline" }}>
-                            Live Tracking Link â†—
+                            Live Tracking Link ↗
                           </a>
                         )}
                       </div>
@@ -7913,7 +9384,7 @@ export default function ValobasaAdminPanel() {
                         boxShadow: "0 2px 6px rgba(22,163,74,0.3)"
                       }}
                     >
-                      {sendingCourierOrderId === selectedOrderDetails.id ? "â³ Dispatching to Pathao..." : (selectedOrderDetails.consignmentId ? "ðŸ”„ Re-send to Pathao" : "ðŸš€ 1-Click Send to Pathao")}
+                      {sendingCourierOrderId === selectedOrderDetails.id ? "⏳ Dispatching to Pathao..." : (selectedOrderDetails.consignmentId ? "🔄 Re-send to Pathao" : "🚀 1-Click Send to Pathao")}
                     </button>
                   </div>
                 </div>
@@ -7952,14 +9423,14 @@ export default function ValobasaAdminPanel() {
                       🧾 Choose Format:
                     </div>
                     <div style={{ display: "flex", gap: "6px" }}>
-                      <button 
-                        onClick={() => setVoucherPrintSize("POS-80mm")} 
+                      <button
+                        onClick={() => setVoucherPrintSize("POS-80mm")}
                         style={{ padding: "6px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", border: voucherPrintSize === "POS-80mm" ? "2px solid #e2136e" : "1px solid #cbd5e1", backgroundColor: voucherPrintSize === "POS-80mm" ? "#fdf2f8" : "#fff", color: voucherPrintSize === "POS-80mm" ? "#e2136e" : "#475569", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px" }}
                       >
-                        🧾 POS 80mm Thermal Receipt
+                        🧾 POS 80mm Thermal (Receipt)
                       </button>
-                      <button 
-                        onClick={() => setVoucherPrintSize("A4")} 
+                      <button
+                        onClick={() => setVoucherPrintSize("A4")}
                         style={{ padding: "6px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", border: voucherPrintSize === "A4" ? "2px solid #2563eb" : "1px solid #cbd5e1", backgroundColor: voucherPrintSize === "A4" ? "#eff6ff" : "#fff", color: voucherPrintSize === "A4" ? "#2563eb" : "#475569", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px" }}
                       >
                         📄 A4 Invoice
@@ -7968,34 +9439,34 @@ export default function ValobasaAdminPanel() {
                   </div>
 
                   <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                    <button 
-                      onClick={() => handlePrintVoucherWithSize(voucherPrintSize)} 
+                    <button
+                      onClick={() => handlePrintVoucherWithSize(voucherPrintSize)}
                       style={{ backgroundColor: "#059669", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontWeight: "800", fontSize: "12.5px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", boxShadow: "0 2px 6px rgba(5,150,105,0.25)" }}
                     >
                       <Printer size={16} /> 1-Click Print ({voucherPrintSize})
                     </button>
-                    <button 
-                      onClick={handleDownloadVoucher} 
+                    <button
+                      onClick={handleDownloadVoucher}
                       style={{ backgroundColor: "#2563eb", color: "#fff", border: "none", padding: "8px 14px", borderRadius: "6px", fontWeight: "700", fontSize: "12.5px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
                     >
                       <Download size={15} /> Download
                     </button>
-                    <button 
-                      onClick={() => setSelectedVoucherOrder(null)} 
+                    <button
+                      onClick={() => setSelectedVoucherOrder(null)}
                       style={{ backgroundColor: "#f1f5f9", color: "#475569", border: "none", padding: "8px 14px", borderRadius: "6px", fontWeight: "700", fontSize: "12.5px", cursor: "pointer" }}
                     >
-                      âœ• Close
+                      ✕ Close
                     </button>
                   </div>
                 </div>
 
                 {/* Printable Voucher Section */}
                 <div id="printable-voucher" style={{ backgroundColor: "#fff", padding: voucherPrintSize.includes("POS") ? "12px 16px" : "24px", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
-                  
+
                   {voucherPrintSize.includes("POS") ? (
                     /* ================= POS 80MM / 58MM THERMAL RECEIPT LAYOUT ================= */
                     <div style={{ maxWidth: "340px", margin: "0 auto", fontFamily: "'Courier New', Courier, monospace, sans-serif", color: "#000", fontSize: "12px", lineHeight: "1.4" }}>
-                      
+
                       {/* Store Header */}
                       <div style={{ textAlign: "center", marginBottom: "8px" }}>
                         <div style={{ fontSize: "20px", fontWeight: "900", letterSpacing: "1.5px", textTransform: "uppercase" }}>GLOWGOODLY</div>
@@ -8090,10 +9561,10 @@ export default function ValobasaAdminPanel() {
                         <div>100% Genuine Imported Beauty Care</div>
                         <div style={{ marginTop: "3px" }}>* Keep this token memo for support *</div>
                         <div style={{ margin: "8px 0" }}>
-                          <img 
-                            src="https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=https://shop.glowgoodly.com" 
-                            alt="QR Code" 
-                            style={{ width: "75px", height: "75px", display: "inline-block" }} 
+                          <img
+                            src="https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=https://shop.glowgoodly.com"
+                            alt="QR Code"
+                            style={{ width: "75px", height: "75px", display: "inline-block" }}
                           />
                           <div style={{ fontSize: "9.5px", fontWeight: "700", marginTop: "3px" }}>Scan to visit: shop.glowgoodly.com</div>
                         </div>
@@ -8106,14 +9577,14 @@ export default function ValobasaAdminPanel() {
                   ) : (
                     /* ================= A4 FULL PAGE CORPORATE INVOICE LAYOUT ================= */
                     <div style={{ fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif", color: "#1e293b", fontSize: "13px" }}>
-                      
+
                       {/* Top Header */}
                       <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "2px solid #e2136e", paddingBottom: "16px", marginBottom: "20px" }}>
                         <div>
                           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                            <img 
-                              src="/images/logo.png" 
-                              alt="GlowGoodly" 
+                            <img
+                              src="/images/logo.png"
+                              alt="GlowGoodly"
                               style={{ width: "42px", height: "42px", objectFit: "contain", borderRadius: "6px" }}
                               onError={(e) => { (e.currentTarget as any).src = "/user-glow-logo.png"; }}
                             />
@@ -8201,6 +9672,18 @@ export default function ValobasaAdminPanel() {
                             <span>GRAND TOTAL:</span>
                             <span>Tk {selectedVoucherOrder.total}</span>
                           </div>
+                          {(selectedVoucherOrder.paidAmount !== undefined && selectedVoucherOrder.paidAmount > 0) && (
+                            <>
+                              <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: "13px", color: "#166534", fontWeight: "700" }}>
+                                <span>Paid (পরিশোধিত):</span>
+                                <strong>Tk {selectedVoucherOrder.paidAmount}</strong>
+                              </div>
+                              <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: "13.5px", color: (selectedVoucherOrder.dueAmount || 0) > 0 ? "#dc2626" : "#166534", fontWeight: "900", borderTop: "1px dashed #cbd5e1", marginTop: "4px" }}>
+                                <span>{(selectedVoucherOrder.dueAmount || 0) > 0 ? "DUE (বাকি টাকা):" : "STATUS:"}</span>
+                                <strong>{(selectedVoucherOrder.dueAmount || 0) > 0 ? `Tk ${selectedVoucherOrder.dueAmount}` : "FULL PAID ✅"}</strong>
+                              </div>
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -8224,16 +9707,16 @@ export default function ValobasaAdminPanel() {
             <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "24px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
                 <div>
-                  <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>ðŸ“Š Sales Report â€“ Product Breakdown</h2>
+                  <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>📊 Sales Report – Product Breakdown</h2>
                   <p style={{ fontSize: "13px", color: "#64748b", margin: "4px 0 0 0" }}>Filter sales by specific calendar date or view full monthly product breakdown.</p>
                 </div>
                 <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
                   <div style={{ display: "flex", backgroundColor: "#f1f5f9", padding: "3px", borderRadius: "6px" }}>
                     <button onClick={() => setSalesFilterMode("date")} style={{ padding: "6px 12px", border: "none", borderRadius: "4px", fontSize: "12px", fontWeight: "700", cursor: "pointer", backgroundColor: salesFilterMode === "date" ? "#e63b7a" : "transparent", color: salesFilterMode === "date" ? "#fff" : "#475569" }}>
-                      ðŸ“… Specific Date
+                      📋… Specific Date
                     </button>
                     <button onClick={() => setSalesFilterMode("month")} style={{ padding: "6px 12px", border: "none", borderRadius: "4px", fontSize: "12px", fontWeight: "700", cursor: "pointer", backgroundColor: salesFilterMode === "month" ? "#e63b7a" : "transparent", color: salesFilterMode === "month" ? "#fff" : "#475569" }}>
-                      ðŸ—“ï¸ Select Month
+                      📅 Select Month
                     </button>
                   </div>
 
@@ -8282,7 +9765,7 @@ export default function ValobasaAdminPanel() {
                       <th style={{ width: "60px" }}>IMAGE</th>
                       <th>PRODUCT NAME</th>
                       <th style={{ textAlign: "center" }}>QTY SOLD</th>
-                      <th>SELL PRICE (Tk )</th>
+                      <th>SELL PRICE (BDT)</th>
                       <th>BUY PRICE (Tk )</th>
                       <th>TOTAL REVENUE (Tk )</th>
                       <th>TOTAL COST (Tk )</th>
@@ -8309,8 +9792,8 @@ export default function ValobasaAdminPanel() {
                     <tr style={{ backgroundColor: "#f8fafc", fontWeight: "900" }}>
                       <td colSpan={3}><strong>TOTALS FOR ({salesFilterMode === "date" ? selectedDate : selectedMonth})</strong></td>
                       <td style={{ textAlign: "center", color: "#e63b7a" }}><strong>{salesReportData.reduce((s, r) => s + r.qty, 0)} pcs</strong></td>
-                      <td>â€”</td>
-                      <td>â€”</td>
+                      <td>—</td>
+                      <td>—</td>
                       <td><strong>Tk {salesReportData.reduce((s, r) => s + r.totalSell, 0)}</strong></td>
                       <td style={{ color: "#ef4444" }}><strong>Tk {salesReportData.reduce((s, r) => s + r.totalCost, 0)}</strong></td>
                       <td style={{ color: "#059669" }}><strong>Tk {salesReportData.reduce((s, r) => s + r.profit, 0)}</strong></td>
@@ -8322,30 +9805,58 @@ export default function ValobasaAdminPanel() {
           )}
 
           {/* 7. CATEGORY MANAGEMENT */}
-          {(activeTab === "category-list" || activeTab === "categories") && (
-            <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "24px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-                <h2 style={{ fontSize: "18px", fontWeight: "800", margin: 0 }}>Category List ({adminCategories.filter(c => !c.parentId).length})</h2>
-                <button onClick={() => navigateTo("add-category")} style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}>+ Add Category</button>
+          {(activeTab === "category-list" || activeTab === "categories" || activeTab === "sub-category-list") && (
+            <div style={{ backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", padding: "24px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
+                <div>
+                  <h2 style={{ fontSize: "18px", fontWeight: "800", margin: 0, color: "#0f172a" }}>
+                    {activeTab === "sub-category-list" ? "Sub Category List" : `Shop Page Category & Subcategory Directory (${adminCategories.filter(c => !c.parentId).length})`}
+                  </h2>
+                  <p style={{ fontSize: "12.5px", color: "#64748b", margin: "4px 0 0 0" }}>All 9 storefront main categories and 70+ subcategories shown on the shop page.</p>
+                </div>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button onClick={() => navigateTo("add-category")} style={{ backgroundColor: "#0f172a", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}>+ Add Main Category</button>
+                  <button onClick={() => navigateTo("add-sub-category")} style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}>+ Add Sub Category</button>
+                </div>
               </div>
               <table className="admin-table">
-                <thead><tr><th>IMAGE</th><th>CATEGORY NAME</th><th>TYPE</th><th style={{ textAlign: "center" }}>ACTION</th></tr></thead>
+                <thead><tr><th>IMAGE</th><th>CATEGORY & SUBCATEGORIES</th><th>TYPE</th><th style={{ textAlign: "center" }}>TOTAL SUBS</th><th style={{ textAlign: "center" }}>ACTION</th></tr></thead>
                 <tbody>
-                  {adminCategories.filter(c => !c.parentId).map((c) => (
-                    <tr key={c.id}>
-                      <td>
-                        <img src={c.imageUrl || "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"} alt={c.name} style={{ width: "42px", height: "42px", objectFit: "cover", borderRadius: "6px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc" }} onError={(e) => { (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"; }} />
-                      </td>
-                      <td style={{ fontWeight: "700", color: "#1e293b" }}>{c.name}</td>
-                      <td><span className="badge badge-info">Top Level</span></td>
-                      <td style={{ textAlign: "center" }}>
-                        <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
-                          <button onClick={() => setEditingCategory({ ...c })} style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>âœï¸ Edit</button>
-                          <button onClick={() => handleDeleteCategory(c.id)} style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>Delete</button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {adminCategories.filter(c => !c.parentId).map((c) => {
+                    const subs = (Array.isArray(c.subCategories) && c.subCategories.length > 0)
+                      ? c.subCategories
+                      : (Array.isArray(c.subs) && c.subs.length > 0)
+                        ? c.subs
+                        : subCategories.filter((s: any) => s.parentId === c.id);
+
+                    return (
+                      <tr key={c.id}>
+                        <td style={{ verticalAlign: "top" }}>
+                          <img src={c.imageUrl || "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"} alt={c.name} style={{ width: "44px", height: "44px", objectFit: "cover", borderRadius: "6px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc" }} onError={(e) => { (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"; }} />
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: "800", fontSize: "14px", color: "#0f172a" }}>{c.name}</div>
+                          {subs && subs.length > 0 && (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "8px" }}>
+                              {subs.map((s: any) => (
+                                <span key={s.id || s.name} style={{ backgroundColor: "#f8fafc", color: "#334155", fontSize: "11px", fontWeight: "600", padding: "3px 8px", borderRadius: "4px", border: "1px solid #cbd5e1" }}>
+                                  📂 {s.name}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ verticalAlign: "top" }}><span className="badge badge-info">Main Category</span></td>
+                        <td style={{ textAlign: "center", verticalAlign: "top", fontWeight: "800", color: "#e63b7a" }}>{subs ? subs.length : 0} subs</td>
+                        <td style={{ textAlign: "center", verticalAlign: "top" }}>
+                          <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
+                            <button onClick={() => setEditingCategory({ ...c })} style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>✏️ Edit</button>
+                            <button onClick={() => handleDeleteCategory(c.id)} style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>Delete</button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
 
@@ -8353,7 +9864,7 @@ export default function ValobasaAdminPanel() {
               {editingCategory && (
                 <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
                   <div style={{ backgroundColor: "#fff", borderRadius: "10px", padding: "24px", width: "420px", display: "flex", flexDirection: "column", gap: "14px" }}>
-                    <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "800" }}>Edit Category â€“ {editingCategory.name}</h3>
+                    <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "800" }}>Edit Category – {editingCategory.name}</h3>
                     <div>
                       <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Category Name *</label>
                       <input value={editingCategory.name || ""} onChange={e => setEditingCategory({ ...editingCategory, name: e.target.value })} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px" }} />
@@ -8364,81 +9875,42 @@ export default function ValobasaAdminPanel() {
                         const file = e.target.files?.[0];
                         if (file) {
                           const reader = new FileReader();
-                          reader.onloadend = () => setEditingCategory((prev: any) => ({ ...prev, imageUrl: reader.result as string }));
+                          reader.onloadend = () => {
+                            setEditingCategory((prev: any) => ({ ...prev, imageUrl: reader.result as string }));
+                          };
                           reader.readAsDataURL(file);
                         }
-                      }} style={{ width: "100%", padding: "6px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12px" }} />
-                      {editingCategory.imageUrl && <img src={editingCategory.imageUrl} alt="Preview" style={{ width: "60px", height: "60px", objectFit: "cover", borderRadius: "6px", marginTop: "8px", border: "1px solid #e2e8f0" }} />}
+                      }} style={{ fontSize: "12px" }} />
+                      {editingCategory.imageUrl && (
+                        <div style={{ marginTop: "6px" }}>
+                          <img src={editingCategory.imageUrl} alt="preview" style={{ width: "48px", height: "48px", objectFit: "cover", borderRadius: "6px" }} />
+                        </div>
+                      )}
                     </div>
-                    <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
-                      <button onClick={() => setEditingCategory(null)} style={{ backgroundColor: "#f1f5f9", padding: "8px 16px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer" }}>Cancel</button>
+                    <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", marginTop: "10px" }}>
+                      <button onClick={() => setEditingCategory(null)} style={{ padding: "8px 16px", borderRadius: "6px", border: "1px solid #cbd5e1", backgroundColor: "#f1f5f9", cursor: "pointer", fontWeight: "700" }}>Cancel</button>
                       <button onClick={async () => {
                         try {
-                          const res = await fetch(`${API_BASE}/admin/categories/${editingCategory.id}`, {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                          const res = await fetch(`${API_BASE}/categories/${editingCategory.id}`, {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json", ...getAuthHeader() },
                             body: JSON.stringify({ name: editingCategory.name, imageUrl: editingCategory.imageUrl })
                           });
                           if (res.ok) {
+                            alert("Category updated successfully!");
+                            setEditingCategory(null);
                             clearAllCache();
                             triggerGlobalDataSync();
-                            alert("Category updated!");
-                            setEditingCategory(null);
-                            fetchData();
-                            fetchAdminCategories();
+                            fetchData(true);
+                          } else {
+                            alert("Failed to update category.");
                           }
                         } catch (e) { alert("Error updating category"); }
-                      }} style={{ backgroundColor: "#e63b7a", color: "#fff", padding: "8px 16px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer" }}>SAVE CHANGES</button>
+                      }} style={{ padding: "8px 16px", borderRadius: "6px", border: "none", backgroundColor: "#e63b7a", color: "#fff", cursor: "pointer", fontWeight: "700" }}>Save</button>
                     </div>
                   </div>
                 </div>
               )}
-            </div>
-          )}
-
-          {activeTab === "add-category" && (
-            <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "24px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: "800", marginBottom: "16px" }}>Add A Category</h2>
-              <form onSubmit={(e) => handleSaveCategory(e, false)} style={{ display: "flex", flexDirection: "column", gap: "16px", maxWidth: "450px" }}>
-                <div>
-                  <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Category Name *</label>
-                  <input required value={categoryForm.name} onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px" }} placeholder="e.g. Skincare" />
-                </div>
-                <div>
-                  <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Category Image (Upload File or URL)</label>
-                  <input type="file" accept="image/*" onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      const reader = new FileReader();
-                      reader.onloadend = () => setCategoryForm(prev => ({ ...prev, imageUrl: reader.result as string }));
-                      reader.readAsDataURL(file);
-                    }
-                  }} style={{ width: "100%", padding: "6px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12px" }} />
-                  <input value={categoryForm.imageUrl} onChange={(e) => setCategoryForm({ ...categoryForm, imageUrl: e.target.value })} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px", marginTop: "6px", fontSize: "12px" }} placeholder="Or paste https://..." />
-                  {categoryForm.imageUrl && <img src={categoryForm.imageUrl} alt="Category Preview" style={{ width: "60px", height: "60px", objectFit: "contain", borderRadius: "6px", marginTop: "8px", border: "1px solid #e2e8f0" }} />}
-                </div>
-                <button type="submit" style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "12px", borderRadius: "6px", fontWeight: "800", cursor: "pointer" }}>ADD CATEGORY</button>
-              </form>
-            </div>
-          )}
-
-          {activeTab === "sub-category-list" && (
-            <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "24px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: "800", marginBottom: "16px" }}>Sub Category List</h2>
-              <table className="admin-table">
-                <thead><tr><th>NAME</th><th>PARENT</th><th style={{ textAlign: "center" }}>ACTION</th></tr></thead>
-                <tbody>
-                  {subCategories.map((c) => (
-                    <tr key={c.id}>
-                      <td style={{ fontWeight: "700" }}>{c.name}</td>
-                      <td>{adminCategories.find(p => p.id === c.parentId)?.name || "â€”"}</td>
-                      <td style={{ textAlign: "center" }}>
-                        <button onClick={() => handleDeleteCategory(c.id)} style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>Delete</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           )}
 
@@ -8465,44 +9937,456 @@ export default function ValobasaAdminPanel() {
           {/* 8. PRODUCTS */}
           {activeTab === "products" && (
             <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-              <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "24px" }}>
-                <h2 style={{ fontSize: "18px", fontWeight: "800", marginBottom: "16px" }}>Add New Product</h2>
-                <form onSubmit={handleSaveProduct} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Name *</label><input required value={productForm.name} onChange={(e) => setProductForm({ ...productForm, name: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px" }} placeholder="Enter product name" /></div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Brand *</label><select required value={productForm.brandId} onChange={(e) => setProductForm({ ...productForm, brandId: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px" }}><option value="">Select brand</option>{adminBrands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Category *</label><select required value={productForm.categoryId} onChange={(e) => setProductForm({ ...productForm, categoryId: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px" }}><option value="">Select category</option>{adminCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Sell Price (Tk ) *</label><input type="number" required value={productForm.price} onChange={(e) => setProductForm({ ...productForm, price: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px" }} /></div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Buy Price / Cost (Tk )</label><input type="number" value={productForm.costPrice} onChange={(e) => setProductForm({ ...productForm, costPrice: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px" }} /></div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Discount Price (Tk )</label><input type="number" value={productForm.discountPrice} onChange={(e) => setProductForm({ ...productForm, discountPrice: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px" }} /></div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Stock</label><input type="number" value={productForm.stock} onChange={(e) => setProductForm({ ...productForm, stock: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px" }} /></div>
-                  <div style={{ gridColumn: "1 / -1", backgroundColor: "#fff0f5", padding: "14px", borderRadius: "8px", border: "1px solid #fbcfe8" }}>
-                    <label style={{ fontSize: "13px", fontWeight: "800", display: "block", marginBottom: "6px", color: "#be185d" }}>🖼️ï¸ Product Main Cover Image (Constant image for all shades)</label>
-                    <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+              <div style={{ backgroundColor: "#ffffff", borderRadius: "12px", border: "1.5px solid #e2e8f0", padding: "28px", boxShadow: "0 4px 16px rgba(0,0,0,0.03)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", borderBottom: "1.5px solid #f1f5f9", paddingBottom: "14px" }}>
+                  <div>
+                    <h2 style={{ fontSize: "20px", fontWeight: "900", color: "#0f172a", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                      ✨ Add New Cosmetics / Skincare Product
+                    </h2>
+                    <p style={{ margin: "4px 0 0 0", fontSize: "12.5px", color: "#64748b" }}>
+                      Professional GlowGoodly beauty catalog entry with formula specifications, packshot imagery & pricing economics.
+                    </p>
+                  </div>
+                  <span style={{ backgroundColor: "#fdf2f8", color: "#be185d", border: "1px solid #fbcfe8", padding: "4px 12px", borderRadius: "20px", fontSize: "12px", fontWeight: "800" }}>
+                    Standard Catalog Architecture
+                  </span>
+                </div>
+
+                <form onSubmit={handleSaveProduct} style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+
+                  {/* Section 1: Basic Information & Badges */}
+                  <div style={{ backgroundColor: "#f8fafc", padding: "20px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                    <div style={{ fontSize: "14px", fontWeight: "800", color: "#1e293b", marginBottom: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <span>🏷️</span> SECTION 1: BASIC PRODUCT INFORMATION & STATUS
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
+                      <div style={{ gridColumn: "span 2" }}>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>Product Name *</label>
+                        <input
+                          required
+                          value={productForm.name}
+                          onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13.5px" }}
+                          placeholder="e.g. CeraVe Foaming Facial Cleanser 236ml"
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>Brand *</label>
+                        <select
+                          required
+                          value={productForm.brandId}
+                          onChange={(e) => setProductForm({ ...productForm, brandId: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", backgroundColor: "#fff", fontSize: "13px" }}
+                        >
+                          <option value="">-- Select Brand --</option>
+                          {adminBrands.map((b: any) => (
+                            <option key={b.id || b.name} value={b.id || b.name}>🏷️ {b.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>
+                          Category & Subcategory *
+                        </label>
+                        <select
+                          required
+                          value={productForm.categoryId}
+                          onChange={(e) => setProductForm({ ...productForm, categoryId: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", backgroundColor: "#fff", fontSize: "13px" }}
+                        >
+                          <option value="">-- Select Category or Subcategory --</option>
+                          {adminCategories.map((cat: any) => {
+                            const subs = (Array.isArray(cat.subCategories) && cat.subCategories.length > 0)
+                              ? cat.subCategories
+                              : (Array.isArray(cat.subs) && cat.subs.length > 0)
+                                ? cat.subs
+                                : subCategories.filter((s: any) => s.parentId === cat.id);
+
+                            if (subs && subs.length > 0) {
+                              return (
+                                <optgroup key={cat.id || cat.name} label={`📂 ${cat.name}`}>
+                                  <option value={cat.id || cat.slug || cat.name} style={{ fontWeight: "bold" }}>
+                                    ⭐ {cat.name} (Main Category)
+                                  </option>
+                                  {subs.map((sub: any) => {
+                                    const subId = typeof sub === "string" ? sub : (sub.id || sub.name);
+                                    const subName = typeof sub === "string" ? sub : (sub.name || subId);
+                                    return (
+                                      <option key={subId} value={subId}>
+                                        &nbsp;&nbsp;&nbsp;&nbsp;↳ {subName}
+                                      </option>
+                                    );
+                                  })}
+                                </optgroup>
+                              );
+                            }
+
+                            return (
+                              <option key={cat.id || cat.name} value={cat.id || cat.slug || cat.name}>
+                                📁 {cat.name}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>SKU / Product Code</label>
+                        <input
+                          value={productForm.sku}
+                          onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13px" }}
+                          placeholder="e.g. CRV-CLN-236"
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>Product Status</label>
+                        <select
+                          value={productForm.status}
+                          onChange={(e) => setProductForm({ ...productForm, status: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", backgroundColor: "#fff", fontSize: "13px" }}
+                        >
+                          <option value="Active">Active (Visible in Store)</option>
+                          <option value="Draft">Draft (Hidden)</option>
+                          <option value="Archived">Archived</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Flags / Badges */}
+                    <div style={{ display: "flex", gap: "20px", marginTop: "14px", flexWrap: "wrap", padding: "10px 14px", backgroundColor: "#ffffff", borderRadius: "7px", border: "1px solid #e2e8f0" }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", fontWeight: "700", color: "#334155", cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={productForm.isFeatured}
+                          onChange={(e) => setProductForm({ ...productForm, isFeatured: e.target.checked })}
+                          style={{ width: "16px", height: "16px", accentColor: "#e63b7a" }}
+                        />
+                        ⭐ Featured Product
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", fontWeight: "700", color: "#334155", cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={productForm.isNewArrival}
+                          onChange={(e) => setProductForm({ ...productForm, isNewArrival: e.target.checked })}
+                          style={{ width: "16px", height: "16px", accentColor: "#e63b7a" }}
+                        />
+                        ✨ New Arrival
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", fontWeight: "700", color: "#334155", cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={productForm.isBestSeller}
+                          onChange={(e) => setProductForm({ ...productForm, isBestSeller: e.target.checked })}
+                          style={{ width: "16px", height: "16px", accentColor: "#e63b7a" }}
+                        />
+                        🔥 Best Seller
+                      </label>
+                    </div>
+
+                    <div style={{ marginTop: "14px" }}>
+                      <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>Short Description (Above the fold highlight)</label>
                       <input
-                        type="text"
-                        value={productForm.imageUrl || ""}
-                        onChange={(e) => setProductForm(prev => ({ ...prev, imageUrl: e.target.value }))}
-                        placeholder="Main Cover Image URL (https://...)"
-                        style={{ flex: 1, minWidth: "200px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                        value={productForm.shortDescription}
+                        onChange={(e) => setProductForm({ ...productForm, shortDescription: e.target.value })}
+                        style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13px" }}
+                        placeholder="Quick 1-line benefit statement (e.g. Gentle cleanser that cleanses and removes excess oil without disrupting skin barrier)"
                       />
-                      <input type="file" accept="image/*" onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          const reader = new FileReader();
-                          reader.onloadend = () => setProductForm(prev => ({ ...prev, imageUrl: reader.result as string }));
-                          reader.readAsDataURL(file);
-                        }
-                      }} style={{ fontSize: "12px", width: "160px" }} />
-                      {productForm.imageUrl && <img src={productForm.imageUrl} alt="Main Cover" style={{ width: "45px", height: "45px", objectFit: "cover", borderRadius: "6px", border: "1px solid #cbd5e1" }} />}
                     </div>
                   </div>
 
-                  {/* Shade / Variant Manager in Add Product Form */}
-                  <div style={{ gridColumn: "1 / -1", backgroundColor: "#fdf2f8", padding: "16px", borderRadius: "8px", border: "1.5px dashed #f472b6" }}>
+                  {/* Section 2: Pricing & Discount Economics */}
+                  <div style={{ backgroundColor: "#f0fdf4", padding: "20px", borderRadius: "10px", border: "1px solid #bbf7d0" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                      <div style={{ fontSize: "14px", fontWeight: "800", color: "#166534", display: "flex", alignItems: "center", gap: "6px" }}>
+                        <span>💰</span> SECTION 2: PRICING & DISCOUNT ECONOMICS
+                      </div>
+                      {(() => {
+                        const reg = parseFloat(productForm.price) || 0;
+                        const sale = parseFloat(productForm.discountPrice) || 0;
+                        if (reg > 0 && sale > 0 && reg > sale) {
+                          const pct = Math.round(((reg - sale) / reg) * 100);
+                          return (
+                            <span style={{ backgroundColor: "#15803d", color: "#ffffff", padding: "4px 12px", borderRadius: "20px", fontSize: "12px", fontWeight: "900" }}>
+                              🏷️ Auto Discount: {pct}% OFF (৳{reg - sale} Savings)
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px" }}>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#166534", display: "block", marginBottom: "5px" }}>Regular Price (BDT) *</label>
+                        <input
+                          type="number"
+                          required
+                          value={productForm.price}
+                          onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #86efac", borderRadius: "7px", fontSize: "14px", fontWeight: "700" }}
+                          placeholder="e.g. 1500"
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#166534", display: "block", marginBottom: "5px" }}>Sale / Offer Price (BDT)</label>
+                        <input
+                          type="number"
+                          value={productForm.discountPrice}
+                          onChange={(e) => setProductForm({ ...productForm, discountPrice: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #86efac", borderRadius: "7px", fontSize: "14px", fontWeight: "700" }}
+                          placeholder="Leave blank if no discount"
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#166534", display: "block", marginBottom: "5px" }}>Buy Price / Cost Price (BDT, Admin Only)</label>
+                        <input
+                          type="number"
+                          value={productForm.costPrice}
+                          onChange={(e) => setProductForm({ ...productForm, costPrice: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #86efac", borderRadius: "7px", fontSize: "14px" }}
+                          placeholder="e.g. 950"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 3: Media & Packshot Cosmetics Presentation */}
+                  <div style={{ backgroundColor: "#fff0f5", padding: "20px", borderRadius: "10px", border: "1px solid #fbcfe8" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                      <label style={{ fontSize: "13px", fontWeight: "800", color: "#be185d" }}>
-                        🎨 Product Shades & Variants (Add Shade Name, Color & Image)
-                      </label>
+                      <div style={{ fontSize: "14px", fontWeight: "800", color: "#9d174d", display: "flex", alignItems: "center", gap: "6px" }}>
+                        <span>🖼️</span> SECTION 3: MEDIA & PACKSHOT COSMETICS PRESENTATION
+                      </div>
+                      <span style={{ fontSize: "11px", fontWeight: "700", color: "#be185d", backgroundColor: "#ffffff", padding: "3px 8px", borderRadius: "6px", border: "1px solid #fbcfe8" }}>
+                        Packshot standard: 800x800 px (Square) • Non-crop Contain
+                      </span>
+                    </div>
+                    <p style={{ fontSize: "12px", color: "#64748b", margin: "0 0 14px 0" }}>
+                      Dropper bottles, tubes, and lipstick packaging will never be clipped. Preview renders in pure #ffffff clean containment.
+                    </p>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "14px" }}>
+                      {/* Main Cover */}
+                      <div style={{ backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1.5px solid #f472b6" }}>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#be185d", display: "block", marginBottom: "6px" }}>
+                          ⭐ Main Cover Image (Primary Packshot)
+                        </label>
+                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                          <input
+                            type="text"
+                            value={productForm.imageUrl || ""}
+                            onChange={(e) => setProductForm({ ...productForm, imageUrl: e.target.value })}
+                            placeholder="Image URL (https://...)"
+                            style={{ flex: 1, padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                          />
+                          <input type="file" accept="image/*" onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              const reader = new FileReader();
+                              reader.onloadend = () => setProductForm((prev: any) => ({ ...prev, imageUrl: reader.result as string }));
+                              reader.readAsDataURL(file);
+                            }
+                          }} style={{ fontSize: "11px", width: "130px" }} />
+                        </div>
+                        {productForm.imageUrl && (
+                          <div style={{ marginTop: "10px", width: "100px", height: "100px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "6px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            <img src={productForm.imageUrl} alt="Packshot 1" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Gallery Image 2 */}
+                      <div style={{ backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "6px" }}>
+                          Gallery Image 2 (Texture / Swatch)
+                        </label>
+                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                          <input
+                            type="text"
+                            value={productForm.imageUrl2 || ""}
+                            onChange={(e) => setProductForm({ ...productForm, imageUrl2: e.target.value })}
+                            placeholder="Image URL 2"
+                            style={{ flex: 1, padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                          />
+                          <input type="file" accept="image/*" onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              const reader = new FileReader();
+                              reader.onloadend = () => setProductForm((prev: any) => ({ ...prev, imageUrl2: reader.result as string }));
+                              reader.readAsDataURL(file);
+                            }
+                          }} style={{ fontSize: "11px", width: "130px" }} />
+                        </div>
+                        {productForm.imageUrl2 && (
+                          <div style={{ marginTop: "10px", width: "70px", height: "70px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "4px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            <img src={productForm.imageUrl2} alt="Packshot 2" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Gallery Image 3 */}
+                      <div style={{ backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "6px" }}>
+                          Gallery Image 3 (Application / Model)
+                        </label>
+                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                          <input
+                            type="text"
+                            value={productForm.imageUrl3 || ""}
+                            onChange={(e) => setProductForm({ ...productForm, imageUrl3: e.target.value })}
+                            placeholder="Image URL 3"
+                            style={{ flex: 1, padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                          />
+                          <input type="file" accept="image/*" onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              const reader = new FileReader();
+                              reader.onloadend = () => setProductForm((prev: any) => ({ ...prev, imageUrl3: reader.result as string }));
+                              reader.readAsDataURL(file);
+                            }
+                          }} style={{ fontSize: "11px", width: "130px" }} />
+                        </div>
+                        {productForm.imageUrl3 && (
+                          <div style={{ marginTop: "10px", width: "70px", height: "70px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "4px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            <img src={productForm.imageUrl3} alt="Packshot 3" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Gallery Image 4 */}
+                      <div style={{ backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "6px" }}>
+                          Gallery Image 4 (Box Packaging / Ingredients)
+                        </label>
+                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                          <input
+                            type="text"
+                            value={productForm.imageUrl4 || ""}
+                            onChange={(e) => setProductForm({ ...productForm, imageUrl4: e.target.value })}
+                            placeholder="Image URL 4"
+                            style={{ flex: 1, padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                          />
+                          <input type="file" accept="image/*" onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              const reader = new FileReader();
+                              reader.onloadend = () => setProductForm((prev: any) => ({ ...prev, imageUrl4: reader.result as string }));
+                              reader.readAsDataURL(file);
+                            }
+                          }} style={{ fontSize: "11px", width: "130px" }} />
+                        </div>
+                        {productForm.imageUrl4 && (
+                          <div style={{ marginTop: "10px", width: "70px", height: "70px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "4px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            <img src={productForm.imageUrl4} alt="Packshot 4" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 4: Beauty & Cosmetic Specifications (Formula / INCI) */}
+                  <div style={{ backgroundColor: "#eff6ff", padding: "20px", borderRadius: "10px", border: "1px solid #bfdbfe" }}>
+                    <div style={{ fontSize: "14px", fontWeight: "800", color: "#1e40af", marginBottom: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <span>🧪</span> SECTION 4: BEAUTY SPECIFICATIONS, INCI FORMULA & APPLICATION
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Skin Type</label>
+                        <select
+                          value={productForm.skinType}
+                          onChange={(e) => setProductForm({ ...productForm, skinType: e.target.value })}
+                          style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #93c5fd", borderRadius: "7px", backgroundColor: "#fff", fontSize: "13px" }}
+                        >
+                          <option value="All Skin Types">All Skin Types</option>
+                          <option value="Dry Skin">Dry Skin</option>
+                          <option value="Oily Skin">Oily Skin</option>
+                          <option value="Combination Skin">Combination Skin</option>
+                          <option value="Sensitive Skin">Sensitive Skin</option>
+                          <option value="Acne-Prone Skin">Acne-Prone Skin</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Country of Origin</label>
+                        <select
+                          value={productForm.countryOfOrigin}
+                          onChange={(e) => setProductForm({ ...productForm, countryOfOrigin: e.target.value })}
+                          style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #93c5fd", borderRadius: "7px", backgroundColor: "#fff", fontSize: "13px" }}
+                        >
+                          <option value="South Korea">🇰🇷 South Korea</option>
+                          <option value="USA">🇺🇸 United States</option>
+                          <option value="France">🇫🇷 France</option>
+                          <option value="United Kingdom">🇬🇧 United Kingdom</option>
+                          <option value="Japan">🇯🇵 Japan</option>
+                          <option value="Germany">🇩🇪 Germany</option>
+                          <option value="Canada">🇨🇦 Canada</option>
+                          <option value="Thailand">🇹🇭 Thailand</option>
+                          <option value="Bangladesh">🇧🇩 Bangladesh</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Volume / Net Weight</label>
+                        <input
+                          value={productForm.volume}
+                          onChange={(e) => setProductForm({ ...productForm, volume: e.target.value })}
+                          style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #93c5fd", borderRadius: "7px", fontSize: "13px" }}
+                          placeholder="e.g. 50ml / 236ml / 50g"
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Key Benefits & Claims</label>
+                        <input
+                          value={productForm.benefits}
+                          onChange={(e) => setProductForm({ ...productForm, benefits: e.target.value })}
+                          style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #93c5fd", borderRadius: "7px", fontSize: "13px" }}
+                          placeholder="e.g. Hydrating, Barrier Repair, Soothing"
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginTop: "14px" }}>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Full INCI Ingredients List</label>
+                        <textarea
+                          rows={3}
+                          value={productForm.ingredients}
+                          onChange={(e) => setProductForm({ ...productForm, ingredients: e.target.value })}
+                          style={{ width: "100%", padding: "10px", border: "1.5px solid #93c5fd", borderRadius: "7px", fontSize: "12.5px" }}
+                          placeholder="Aqua / Water, Glycerin, Niacinamide, Cetearyl Alcohol, Ceramide NP, Ceramide AP, Hyaluronic Acid, Carbomer, Phenoxyethanol..."
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>How to Use (Step-by-step Application Guide)</label>
+                        <textarea
+                          rows={3}
+                          value={productForm.howToUse}
+                          onChange={(e) => setProductForm({ ...productForm, howToUse: e.target.value })}
+                          style={{ width: "100%", padding: "10px", border: "1.5px solid #93c5fd", borderRadius: "7px", fontSize: "12.5px" }}
+                          placeholder="1. Wet skin with lukewarm water. 2. Massage cleanser into skin in a gentle, circular motion. 3. Rinse thoroughly and pat dry."
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ marginTop: "14px" }}>
+                      <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Detailed Description</label>
+                      <textarea
+                        rows={4}
+                        value={productForm.description}
+                        onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
+                        style={{ width: "100%", padding: "10px", border: "1.5px solid #93c5fd", borderRadius: "7px", fontSize: "13px" }}
+                        placeholder="Comprehensive product story, dermatologist testing credentials, suitable conditions, and results..."
+                      />
+                    </div>
+                  </div>
+
+                  {/* Section 5: Optional Shade & Size Variants */}
+                  <div style={{ backgroundColor: "#fdf2f8", padding: "20px", borderRadius: "10px", border: "1.5px dashed #f472b6" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                      <div>
+                        <div style={{ fontSize: "14px", fontWeight: "800", color: "#be185d", display: "flex", alignItems: "center", gap: "6px" }}>
+                          <span>🎨</span> SECTION 5: SHADE & VARIANT MANAGER
+                        </div>
+                        <div style={{ fontSize: "11px", color: "#9d174d", fontWeight: "600", marginTop: "2px" }}>
+                          Optional: Add foundation shades, lipstick colors, or volume sizes with dedicated swatch hex & packshot image.
+                        </div>
+                      </div>
                       <button
                         type="button"
                         onClick={() => {
@@ -8517,23 +10401,20 @@ export default function ValobasaAdminPanel() {
                             };
                           });
                         }}
-                        style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "6px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", cursor: "pointer", boxShadow: "0 2px 6px rgba(230,59,122,0.2)" }}
+                        style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "8px 16px", borderRadius: "7px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", boxShadow: "0 2px 8px rgba(230,59,122,0.25)" }}
                       >
                         + Add Shade Variant
                       </button>
                     </div>
-                    
-                    <div style={{ fontSize: "11px", color: "#9d174d", fontWeight: "700", marginBottom: "12px" }}>
-                      ðŸ“ Recommended Shade Image Size: 500x500 px (Square 1:1 Aspect Ratio)
-                    </div>
 
-                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "12px" }}>
                       {(productForm.variants || []).length === 0 ? (
-                        <div style={{ fontSize: "12px", color: "#94a3b8", textAlign: "center", padding: "10px" }}>No shade variants added yet. Click '+ Add Shade Variant' to add shades by name and color.</div>
+                        <div style={{ fontSize: "12.5px", color: "#94a3b8", textAlign: "center", padding: "14px", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px dashed #cbd5e1" }}>
+                          No shades or variants added. If this product is a single item (e.g. Cleanser 236ml), leave this empty.
+                        </div>
                       ) : (
                         (productForm.variants || []).map((v: any, vIdx: number) => (
                           <div key={v.id || vIdx} style={{ display: "flex", gap: "10px", alignItems: "center", backgroundColor: "#ffffff", padding: "10px 14px", borderRadius: "8px", border: "1px solid #fecdd3", flexWrap: "wrap" }}>
-                            {/* Shade Color Swatch */}
                             <input
                               type="color"
                               value={v.shadeColor || "#e63b7a"}
@@ -8546,9 +10427,8 @@ export default function ValobasaAdminPanel() {
                                 });
                               }}
                               title="Pick Shade Color"
-                              style={{ width: "32px", height: "32px", border: "none", borderRadius: "4px", cursor: "pointer", padding: "0" }}
+                              style={{ width: "34px", height: "34px", border: "none", borderRadius: "6px", cursor: "pointer", padding: "0" }}
                             />
-                            {/* Shade Name */}
                             <input
                               type="text"
                               value={v.name || ""}
@@ -8560,70 +10440,185 @@ export default function ValobasaAdminPanel() {
                                   return { ...prev, variants: nextVars };
                                 });
                               }}
-                              placeholder="Shade Name (e.g. Shade 120 Classic Ivory)"
-                              style={{ flex: 1, minWidth: "180px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12.5px", fontWeight: "700" }}
+                              placeholder="Shade Name (e.g. 120 Classic Ivory)"
+                              style={{ flex: 1, minWidth: "160px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12.5px", fontWeight: "700" }}
                             />
-                            {/* Shade Specific Image URL or Upload */}
-                            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                              <input
-                                type="text"
-                                value={v.imageUrl || ""}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setProductForm((prev: any) => {
-                                    const nextVars = [...(prev.variants || [])];
-                                    nextVars[vIdx] = { ...nextVars[vIdx], imageUrl: val };
-                                    return { ...prev, variants: nextVars };
-                                  });
-                                }}
-                                placeholder="Shade Image URL (https://...)"
-                                style={{ width: "180px", padding: "6px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11.5px" }}
-                              />
-                              <input
-                                type="file"
-                                accept="image/*"
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0];
-                                  if (file) {
-                                    const reader = new FileReader();
-                                    reader.onloadend = () => {
-                                      setProductForm((prev: any) => {
-                                        const nextVars = [...(prev.variants || [])];
-                                        nextVars[vIdx] = { ...nextVars[vIdx], imageUrl: reader.result as string };
-                                        return { ...prev, variants: nextVars };
-                                      });
-                                    };
-                                    reader.readAsDataURL(file);
-                                  }
-                                }}
-                                style={{ fontSize: "11px", width: "140px" }}
-                              />
-                              {v.imageUrl && (
-                                <img src={v.imageUrl} alt={v.name} style={{ width: "36px", height: "36px", objectFit: "cover", borderRadius: "6px", border: "1px solid #e2e8f0" }} />
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setProductForm((prev: any) => {
-                                    const nextVars = (prev.variants || []).filter((_: any, idx: number) => idx !== vIdx);
-                                    return { ...prev, variants: nextVars };
-                                  });
-                                }}
-                                style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "6px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer", whiteSpace: "nowrap" }}
-                              >
-                                ðŸ—‘ï¸ Delete
-                              </button>
-                            </div>
+                            <input
+                              type="number"
+                              value={v.price || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setProductForm((prev: any) => {
+                                  const nextVars = [...(prev.variants || [])];
+                                  nextVars[vIdx] = { ...nextVars[vIdx], price: val };
+                                  return { ...prev, variants: nextVars };
+                                });
+                              }}
+                              placeholder="Price (Tk)"
+                              style={{ width: "90px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                            />
+                            <input
+                              type="number"
+                              value={v.stock || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setProductForm((prev: any) => {
+                                  const nextVars = [...(prev.variants || [])];
+                                  nextVars[vIdx] = { ...nextVars[vIdx], stock: val };
+                                  return { ...prev, variants: nextVars };
+                                });
+                              }}
+                              placeholder="Stock"
+                              style={{ width: "70px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                            />
+                            <input
+                              type="text"
+                              value={v.imageUrl || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setProductForm((prev: any) => {
+                                  const nextVars = [...(prev.variants || [])];
+                                  nextVars[vIdx] = { ...nextVars[vIdx], imageUrl: val };
+                                  return { ...prev, variants: nextVars };
+                                });
+                              }}
+                              placeholder="Shade Image URL"
+                              style={{ width: "160px", padding: "6px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11.5px" }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setProductForm((prev: any) => {
+                                  const nextVars = (prev.variants || []).filter((_: any, idx: number) => idx !== vIdx);
+                                  return { ...prev, variants: nextVars };
+                                });
+                              }}
+                              style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "6px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
+                            >
+                              🗑️ Delete
+                            </button>
                           </div>
                         ))
                       )}
                     </div>
                   </div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>ðŸ” SEO Meta Title</label><input value={productForm.metaTitle} onChange={(e) => setProductForm({ ...productForm, metaTitle: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px" }} placeholder="e.g. Buy CeraVe Cleanser Online BD" /></div>
-                  <div><label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>ðŸ” SEO Meta Description</label><input value={productForm.metaDescription} onChange={(e) => setProductForm({ ...productForm, metaDescription: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px" }} placeholder="100% original CeraVe cleanser with best price in Bangladesh." /></div>
-                  <div style={{ gridColumn: "1 / -1" }}><label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Description</label><textarea value={productForm.description} onChange={(e) => setProductForm({ ...productForm, description: e.target.value })} style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px", minHeight: "80px" }} /></div>
-                  <div style={{ gridColumn: "1 / -1" }}>
-                    <button type="submit" style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "12px 28px", borderRadius: "6px", fontWeight: "800", cursor: "pointer" }}>ADD PRODUCT</button>
+
+                  {/* Section 6: Inventory Guard & Stock Control */}
+                  <div style={{ backgroundColor: "#fffbeb", padding: "20px", borderRadius: "10px", border: "1px solid #fde68a" }}>
+                    <div style={{ fontSize: "14px", fontWeight: "800", color: "#92400e", marginBottom: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <span>📦</span> SECTION 6: INVENTORY CONTROL & NEGATIVE STOCK GUARD
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px" }}>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#92400e", display: "block", marginBottom: "5px" }}>Current Available Stock *</label>
+                        <input
+                          type="number"
+                          min="0"
+                          required
+                          value={productForm.stock}
+                          onChange={(e) => setProductForm({ ...productForm, stock: Math.max(0, parseInt(e.target.value, 10) || 0).toString() })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #fcd34d", borderRadius: "7px", fontSize: "14px", fontWeight: "700" }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#92400e", display: "block", marginBottom: "5px" }}>Low Stock Alert Threshold</label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={productForm.lowStockThreshold}
+                          onChange={(e) => setProductForm({ ...productForm, lowStockThreshold: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #fcd34d", borderRadius: "7px", fontSize: "14px" }}
+                          placeholder="e.g. 5"
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#92400e", display: "block", marginBottom: "5px" }}>Tags / Badges</label>
+                        <input
+                          value={productForm.tags}
+                          onChange={(e) => setProductForm({ ...productForm, tags: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #fcd34d", borderRadius: "7px", fontSize: "13px" }}
+                          placeholder="e.g. Vegan, Cruelty-free, Halal"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 7: Search Engine Optimization (SEO) & Google SERP Preview */}
+                  <div style={{ backgroundColor: "#f8fafc", padding: "20px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
+                    <div style={{ fontSize: "14px", fontWeight: "800", color: "#1e293b", marginBottom: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <span>🔍</span> SECTION 7: SEARCH ENGINE OPTIMIZATION (SEO) & GOOGLE SERP PREVIEW
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>SEO Meta Title</label>
+                        <input
+                          value={productForm.metaTitle}
+                          onChange={(e) => setProductForm({ ...productForm, metaTitle: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13px" }}
+                          placeholder="e.g. Buy CeraVe Foaming Cleanser 236ml in BD | GlowGoodly"
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>SEO Meta Keywords</label>
+                        <input
+                          value={productForm.metaKeywords}
+                          onChange={(e) => setProductForm({ ...productForm, metaKeywords: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13px" }}
+                          placeholder="e.g. cerave cleanser, cerave bangladesh, authentic skincare"
+                        />
+                      </div>
+                      <div style={{ gridColumn: "1 / -1" }}>
+                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>SEO Meta Description</label>
+                        <textarea
+                          rows={2}
+                          value={productForm.metaDescription}
+                          onChange={(e) => setProductForm({ ...productForm, metaDescription: e.target.value })}
+                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13px" }}
+                          placeholder="100% authentic CeraVe cleanser imported directly with best price in Bangladesh. Fast home delivery and cash on delivery nationwide."
+                        />
+                      </div>
+                    </div>
+
+                    {/* Google SERP Live Snippet Box */}
+                    <div style={{ marginTop: "16px", padding: "16px", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                      <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "6px" }}>
+                        Live Google Search Result Preview
+                      </div>
+                      <div style={{ fontSize: "12px", color: "#202124", display: "flex", alignItems: "center", gap: "6px", marginBottom: "2px" }}>
+                        <span style={{ color: "#202124", fontWeight: "600" }}>glowgoodly.com</span>
+                        <span style={{ color: "#5f6368" }}>&rsaquo; product &rsaquo; {generateSlug(productForm.name || "product-name")}</span>
+                      </div>
+                      <div style={{ fontSize: "18px", color: "#1a0dab", fontWeight: "600", cursor: "pointer", textDecoration: "none", lineHeight: "1.3" }}>
+                        {productForm.metaTitle || (productForm.name ? `${productForm.name} - GlowGoodly Bangladesh` : "Product Title Preview")}
+                      </div>
+                      <div style={{ fontSize: "13px", color: "#4d5156", marginTop: "4px", lineHeight: "1.4" }}>
+                        {productForm.metaDescription || (productForm.shortDescription ? `${productForm.shortDescription} 100% genuine guaranteed with fast cash on delivery nationwide in Bangladesh.` : "Product description snippet will appear here on Google search results.")}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Submission Action Bar */}
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", paddingTop: "10px", borderTop: "1.5px solid #f1f5f9" }}>
+                    <button
+                      type="submit"
+                      style={{
+                        backgroundColor: "#e63b7a",
+                        color: "#ffffff",
+                        border: "none",
+                        padding: "14px 36px",
+                        borderRadius: "8px",
+                        fontWeight: "900",
+                        fontSize: "14.5px",
+                        cursor: "pointer",
+                        boxShadow: "0 4px 14px rgba(230,59,122,0.35)",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px"
+                      }}
+                    >
+                      <span>🚀</span> PUBLISH PRODUCT TO CATALOG
+                    </button>
                   </div>
                 </form>
               </div>
@@ -8633,7 +10628,7 @@ export default function ValobasaAdminPanel() {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
                   <div>
                     <h2 style={{ fontSize: "18px", fontWeight: "800", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                      ðŸ“¦ All Database Products ({adminProducts.length})
+                      📦 All Database Products ({adminProducts.length})
                     </h2>
                     <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "#64748b" }}>
                       Manage all products stored in database with live editing, stock, and SEO.
@@ -8662,7 +10657,7 @@ export default function ValobasaAdminPanel() {
                         gap: "6px"
                       }}
                     >
-                      ðŸ”„ {(isRefreshingProducts || isProductsLoading) ? "Syncing..." : "Refresh DB"}
+                      🔄 {(isRefreshingProducts || isProductsLoading) ? "Syncing..." : "Refresh DB"}
                     </button>
                     <input
                       type="text"
@@ -8671,7 +10666,7 @@ export default function ValobasaAdminPanel() {
                         setProductSearchQuery(e.target.value);
                         setProductCurrentPage(1);
                       }}
-                      placeholder="ðŸ” Search name, brand, category, ID..."
+                      placeholder="🔍 Search name, brand, category, ID..."
                       style={{ width: "260px", padding: "8px 14px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13px", outline: "none" }}
                     />
                   </div>
@@ -8690,9 +10685,31 @@ export default function ValobasaAdminPanel() {
                       style={{ padding: "6px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", backgroundColor: "#fff" }}
                     >
                       <option value="All">All Categories</option>
-                      {adminCategories.map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
+                      {adminCategories.map((cat: any) => {
+                        const subs = (Array.isArray(cat.subCategories) && cat.subCategories.length > 0)
+                          ? cat.subCategories
+                          : (Array.isArray(cat.subs) && cat.subs.length > 0)
+                            ? cat.subs
+                            : subCategories.filter((s: any) => s.parentId === cat.id);
+
+                        if (subs && subs.length > 0) {
+                          return (
+                            <optgroup key={cat.id || cat.name} label={`📂 ${cat.name}`}>
+                              <option value={cat.id || cat.slug || cat.name}>{cat.name} (All {cat.name})</option>
+                              {subs.map((sub: any) => {
+                                const subId = typeof sub === "string" ? sub : (sub.id || sub.name);
+                                const subName = typeof sub === "string" ? sub : (sub.name || subId);
+                                return (
+                                  <option key={subId} value={subId}>
+                                    &nbsp;&nbsp;↳ {subName}
+                                  </option>
+                                );
+                              })}
+                            </optgroup>
+                          );
+                        }
+                        return <option key={cat.id || cat.name} value={cat.id || cat.slug || cat.name}>{cat.name}</option>;
+                      })}
                     </select>
                   </div>
 
@@ -8760,8 +10777,8 @@ export default function ValobasaAdminPanel() {
                       const pSlug = p.category?.slug?.toLowerCase() || "";
                       const filterLower = productCategoryFilter.toLowerCase();
                       if (
-                        cId !== productCategoryFilter && 
-                        cName !== filterLower && 
+                        cId !== productCategoryFilter &&
+                        cName !== filterLower &&
                         pId !== productCategoryFilter &&
                         pSlug !== filterLower
                       ) return false;
@@ -8874,11 +10891,11 @@ export default function ValobasaAdminPanel() {
                                     </span>
                                   </td>
                                   <td style={{ fontWeight: "600", color: "#334155", fontSize: "12.5px" }}>
-                                    {p.brand?.name || "â€”"}
+                                    {p.brand?.name || "—"}
                                   </td>
                                   <td>
                                     <div style={{ fontWeight: "800", color: "#059669", fontSize: "13px" }}>
-                                      Tk {v.discountPrice !== null && v.discountPrice !== undefined && v.discountPrice < v.price ? v.discountPrice : (v.price || p.price || "â€”")}
+                                      Tk {v.discountPrice !== null && v.discountPrice !== undefined && v.discountPrice < v.price ? v.discountPrice : (v.price || p.price || "—")}
                                     </div>
                                     {v.discountPrice !== null && v.discountPrice !== undefined && v.discountPrice < v.price && (
                                       <div style={{ fontSize: "11px", color: "#94a3b8", textDecoration: "line-through" }}>
@@ -8908,19 +10925,38 @@ export default function ValobasaAdminPanel() {
                                           ...p,
                                           name: p.name,
                                           description: p.description || "",
+                                          shortDescription: p.shortDescription || "",
+                                          ingredients: p.ingredients || "",
+                                          howToUse: p.howToUse || "",
+                                          skinType: p.skinType || "All Skin Types",
+                                          countryOfOrigin: p.countryOfOrigin || "South Korea",
+                                          volume: p.volume || "50ml",
+                                          benefits: p.benefits || "",
+                                          sku: p.sku || p.variants?.[0]?.sku || "",
+                                          lowStockThreshold: p.lowStockThreshold || "5",
+                                          status: p.status || (p.isActive === false ? "Draft" : "Active"),
+                                          isFeatured: Boolean(p.isFeatured),
+                                          isNewArrival: Boolean(p.isNewArrival),
+                                          isBestSeller: Boolean(p.isBestSeller),
+                                          tags: p.tags || "Vegan, Cruelty-free, Authentic",
                                           metaTitle: p.metaTitle || "",
                                           metaDescription: p.metaDescription || "",
                                           metaKeywords: p.metaKeywords || "",
-                                          price: p.variants?.[0]?.price || p.price || 0,
-                                          stock: p.variants?.[0]?.inventoryQuantity || p.variants?.[0]?.stock || 50,
+                                          price: p.variants?.[0]?.price ?? p.price ?? 0,
+                                          costPrice: p.variants?.[0]?.costPrice ?? p.costPrice ?? "",
+                                          discountPrice: p.variants?.[0]?.discountPrice ?? p.discountPrice ?? "",
+                                          stock: p.variants?.[0]?.stock ?? p.variants?.[0]?.inventoryQuantity ?? p.stock ?? 50,
+                                          categoryId: p.subcategoryId || p.categoryId || p.category?.id || "",
+                                          brandId: p.brandId || p.brand?.id || "",
                                           imageUrl: p.images?.[0]?.url || p.imageUrl || "",
-                                          imageUrl2: p.images?.[1]?.url || "",
-                                          imageUrl3: p.images?.[2]?.url || "",
-                                          imageUrl4: p.images?.[3]?.url || ""
+                                          imageUrl2: p.images?.[1]?.url || p.imageUrl2 || "",
+                                          imageUrl3: p.images?.[2]?.url || p.imageUrl3 || "",
+                                          imageUrl4: p.images?.[3]?.url || p.imageUrl4 || "",
+                                          variants: Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : [{ id: `var-${Date.now()}`, name: "Default", price: p.price || 0, stock: p.stock || 50 }]
                                         })}
                                         style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "5px 11px", borderRadius: "5px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
                                       >
-                                        âœï¸ Edit
+                                        ✏️ Edit
                                       </button>
                                       <button
                                         type="button"
@@ -9017,235 +11053,1060 @@ export default function ValobasaAdminPanel() {
                 })()}
               </div>
 
-                {/* Edit Product Modal (Supports 4 Images) */}
-                {editingProduct && (
-                  <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
-                    <div style={{ backgroundColor: "#fff", borderRadius: "10px", padding: "24px", width: "620px", maxHeight: "90vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: "14px" }}>
-                      <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "800" }}>Edit Product & Gallery Images – {editingProduct.name}</h3>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                        <div style={{ gridColumn: "1 / -1" }}>
+              {/* Edit Product Modal (Supports 4 Images) */}
+              {/* Edit Product Modal (Professional Beauty Architecture) */}
+              {editingProduct && (
+                <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999, backdropFilter: "blur(2px)" }}>
+                  <div style={{ backgroundColor: "#ffffff", borderRadius: "12px", padding: "26px", width: "760px", maxWidth: "95vw", maxHeight: "90vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: "18px", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #f1f5f9", paddingBottom: "12px" }}>
+                      <div>
+                        <h3 style={{ margin: 0, fontSize: "18px", fontWeight: "900", color: "#0f172a" }}>Edit Product – {editingProduct.name}</h3>
+                        <span style={{ fontSize: "11.5px", color: "#64748b" }}>ID: {editingProduct.id} • Professional GlowGoodly Cosmetics Architecture</span>
+                      </div>
+                      <button onClick={() => setEditingProduct(null)} style={{ backgroundColor: "#f1f5f9", border: "none", borderRadius: "6px", width: "30px", height: "30px", fontSize: "16px", cursor: "pointer", fontWeight: "bold" }}>✕</button>
+                    </div>
+
+                    {/* Section 1: Basic Information */}
+                    <div style={{ backgroundColor: "#f8fafc", padding: "16px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                      <div style={{ fontSize: "13px", fontWeight: "800", color: "#1e293b", marginBottom: "10px" }}>🏷️ Basic Information & Status</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
+                        <div style={{ gridColumn: "span 2" }}>
                           <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Name *</label>
-                          <input value={editingProduct.name || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, name: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px" }} />
+                          <input value={editingProduct.name || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, name: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} />
                         </div>
                         <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Selling Price (৳)</label>
-                          <input type="number" value={editingProduct.price || 0} onChange={e => setEditingProduct((prev: any) => ({ ...prev, price: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px" }} />
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Brand</label>
+                          <select
+                            value={editingProduct.brandId || editingProduct.brand?.id || ""}
+                            onChange={e => setEditingProduct((prev: any) => ({ ...prev, brandId: e.target.value }))}
+                            style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", backgroundColor: "#fff" }}
+                          >
+                            <option value="">-- Select Brand --</option>
+                            {adminBrands.map((b: any) => (
+                              <option key={b.id || b.name} value={b.id || b.name}>🏷️ {b.name}</option>
+                            ))}
+                          </select>
                         </div>
                         <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Stock Units</label>
-                          <input type="number" value={editingProduct.stock || 0} onChange={e => setEditingProduct((prev: any) => ({ ...prev, stock: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px" }} />
-                        </div>
-                        {/* Unified Product Image & Shade Variant Manager */}
-                        <div style={{ gridColumn: "1 / -1", backgroundColor: "#fff0f5", padding: "16px", borderRadius: "10px", border: "1.5px solid #fbcfe8" }}>
-                          {/* 1. Constant Main Product Banner Cover */}
-                          <div style={{ marginBottom: "14px", backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #fecdd3" }}>
-                            <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#881337", display: "block", marginBottom: "4px" }}>
-                              🖼️ Main Product Cover Image (Constant main banner for all shades)
-                            </label>
-                            <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-                              <input
-                                type="text"
-                                value={editingProduct.imageUrl || ""}
-                                onChange={(e) => setEditingProduct((prev: any) => ({ ...prev, imageUrl: e.target.value }))}
-                                placeholder="Main Cover Image URL (https://...)"
-                                style={{ flex: 1, minWidth: "200px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
-                              />
-                              <input
-                                type="file"
-                                accept="image/*"
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0];
-                                  if (file) {
-                                    const reader = new FileReader();
-                                    reader.onloadend = () => setEditingProduct((prev: any) => ({ ...prev, imageUrl: reader.result as string }));
-                                    reader.readAsDataURL(file);
-                                  }
-                                }}
-                                style={{ fontSize: "12px", width: "160px" }}
-                              />
-                              {editingProduct.imageUrl && (
-                                <img src={editingProduct.imageUrl} alt="Main Cover" style={{ width: "42px", height: "42px", objectFit: "cover", borderRadius: "6px", border: "1px solid #cbd5e1" }} />
-                              )}
-                            </div>
-                          </div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Category / Subcategory</label>
+                          <select
+                            value={editingProduct.categoryId || editingProduct.category?.id || ""}
+                            onChange={e => setEditingProduct((prev: any) => ({ ...prev, categoryId: e.target.value }))}
+                            style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", backgroundColor: "#fff" }}
+                          >
+                            <option value="">-- Select Category or Subcategory --</option>
+                            {adminCategories.map((cat: any) => {
+                              const subs = (Array.isArray(cat.subCategories) && cat.subCategories.length > 0)
+                                ? cat.subCategories
+                                : (Array.isArray(cat.subs) && cat.subs.length > 0)
+                                  ? cat.subs
+                                  : subCategories.filter((s: any) => s.parentId === cat.id);
 
-                          {/* 2. Shade / Variant Specific Images */}
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                            <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#be185d" }}>
-                              🎨 Product Shades & Variant Specific Images (Clicking shade on product page switches image)
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingProduct((prev: any) => {
-                                  const currentVars = prev.variants || [];
-                                  return {
-                                    ...prev,
-                                    variants: [
-                                      ...currentVars,
-                                      { id: `var-${Date.now()}`, name: `Shade ${currentVars.length + 1}`, price: Number(prev.price || 0), stock: 50, imageUrl: "" }
-                                    ]
-                                  };
-                                });
-                              }}
-                              style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "6px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", cursor: "pointer", boxShadow: "0 2px 6px rgba(230,59,122,0.2)" }}
-                            >
-                              + Add Shade Variant
-                            </button>
-                          </div>
+                              if (subs && subs.length > 0) {
+                                return (
+                                  <optgroup key={cat.id || cat.name} label={`📂 ${cat.name}`}>
+                                    <option value={cat.id || cat.slug || cat.name}>⭐ {cat.name} (Main Category)</option>
+                                    {subs.map((sub: any) => {
+                                      const subId = typeof sub === "string" ? sub : (sub.id || sub.name);
+                                      const subName = typeof sub === "string" ? sub : (sub.name || subId);
+                                      return (
+                                        <option key={subId} value={subId}>&nbsp;&nbsp;&nbsp;&nbsp;↳ {subName}</option>
+                                      );
+                                    })}
+                                  </optgroup>
+                                );
+                              }
 
-                          <div style={{ fontSize: "11px", color: "#9d174d", fontWeight: "700", marginBottom: "12px" }}>
-                            📏 Recommended Shade Image Size: 500x500 px (Square 1:1 Aspect Ratio)
-                          </div>
-
-                          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                            {(editingProduct.variants || []).length === 0 ? (
-                              <div style={{ fontSize: "12px", color: "#94a3b8", textAlign: "center", padding: "10px" }}>No shade variants added. Click '+ Add Shade Variant' above.</div>
-                            ) : (
-                              (editingProduct.variants || []).map((v: any, vIdx: number) => (
-                                <div key={v.id || vIdx} style={{ display: "flex", gap: "10px", alignItems: "center", backgroundColor: "#ffffff", padding: "10px 14px", borderRadius: "8px", border: "1px solid #fecdd3", flexWrap: "wrap" }}>
-                                  {/* Shade Color Picker */}
-                                  <input
-                                    type="color"
-                                    value={v.shadeColor || "#e63b7a"}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setEditingProduct((prev: any) => {
-                                        const nextVars = [...(prev.variants || [])];
-                                        nextVars[vIdx] = { ...nextVars[vIdx], shadeColor: val };
-                                        return { ...prev, variants: nextVars };
-                                      });
-                                    }}
-                                    title="Pick Shade Color"
-                                    style={{ width: "32px", height: "32px", border: "none", borderRadius: "4px", cursor: "pointer", padding: "0" }}
-                                  />
-                                  <input
-                                    type="text"
-                                    value={v.name || ""}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setEditingProduct((prev: any) => {
-                                        const nextVars = [...(prev.variants || [])];
-                                        nextVars[vIdx] = { ...nextVars[vIdx], name: val };
-                                        return { ...prev, variants: nextVars };
-                                      });
-                                    }}
-                                    placeholder="Shade Name (e.g. Shade 120 Classic Ivory)"
-                                    style={{ flex: 1, minWidth: "180px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12.5px", fontWeight: "700" }}
-                                  />
-                                  <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                                    <input
-                                      type="text"
-                                      value={v.imageUrl || ""}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        setEditingProduct((prev: any) => {
-                                          const nextVars = [...(prev.variants || [])];
-                                          nextVars[vIdx] = { ...nextVars[vIdx], imageUrl: val };
-                                          return { ...prev, variants: nextVars };
-                                        });
-                                      }}
-                                      placeholder="Shade Image URL (https://...)"
-                                      style={{ width: "180px", padding: "6px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11.5px" }}
-                                    />
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      onChange={(e) => {
-                                        const file = e.target.files?.[0];
-                                        if (file) {
-                                          const reader = new FileReader();
-                                          reader.onloadend = () => {
-                                            setEditingProduct((prev: any) => {
-                                              const nextVars = [...(prev.variants || [])];
-                                              nextVars[vIdx] = { ...nextVars[vIdx], imageUrl: reader.result as string };
-                                              return { ...prev, variants: nextVars };
-                                            });
-                                          };
-                                          reader.readAsDataURL(file);
-                                        }
-                                      }}
-                                      style={{ fontSize: "11px", width: "140px" }}
-                                    />
-                                    {v.imageUrl && (
-                                      <img src={v.imageUrl} alt={v.name} style={{ width: "36px", height: "36px", objectFit: "cover", borderRadius: "6px", border: "1px solid #e2e8f0" }} />
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingProduct((prev: any) => {
-                                          const nextVars = (prev.variants || []).filter((_: any, idx: number) => idx !== vIdx);
-                                          return { ...prev, variants: nextVars };
-                                        });
-                                      }}
-                                      style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "6px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer", whiteSpace: "nowrap" }}
-                                    >
-                                      🗑️ Delete
-                                    </button>
-                                  </div>
-                                </div>
-                              ))
-                            )}
-                          </div>
-                        </div>
-
-                        <div style={{ gridColumn: "1 / -1" }}>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Description</label>
-                          <textarea rows={3} value={editingProduct.description || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, description: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} placeholder="Enter full product details & instructions..." />
+                              return (
+                                <option key={cat.id || cat.name} value={cat.id || cat.slug || cat.name}>
+                                  📁 {cat.name}
+                                </option>
+                              );
+                            })}
+                          </select>
                         </div>
                         <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>🔍 SEO Meta Title</label>
-                          <input value={editingProduct.metaTitle || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, metaTitle: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} placeholder="e.g. Buy CeraVe Cleanser Online BD" />
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>SKU / Product Code</label>
+                          <input value={editingProduct.sku || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, sku: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} placeholder="e.g. CRV-CLN-236" />
                         </div>
                         <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>🔍 SEO Meta Keywords</label>
-                          <input value={editingProduct.metaKeywords || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, metaKeywords: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} placeholder="e.g. skincare, cleanser, cerave" />
-                        </div>
-                        <div style={{ gridColumn: "1 / -1" }}>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>🔍 SEO Meta Description</label>
-                          <input value={editingProduct.metaDescription || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, metaDescription: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} placeholder="100% authentic product with fast delivery in Bangladesh." />
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Status</label>
+                          <select value={editingProduct.status || "Active"} onChange={e => setEditingProduct((prev: any) => ({ ...prev, status: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", backgroundColor: "#fff" }}>
+                            <option value="Active">Active</option>
+                            <option value="Draft">Draft</option>
+                            <option value="Archived">Archived</option>
+                          </select>
                         </div>
                       </div>
-                      <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
-                        <button onClick={() => setEditingProduct(null)} style={{ backgroundColor: "#f1f5f9", padding: "8px 16px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer" }}>Cancel</button>
-                        <button onClick={async () => {
-                          try {
-                            const res = await fetch(`${API_BASE}/admin/products/${editingProduct.id}`, {
-                              method: "PATCH",
-                              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                              body: JSON.stringify({
-                                name: editingProduct.name,
-                                description: editingProduct.description,
-                                metaTitle: editingProduct.metaTitle,
-                                metaDescription: editingProduct.metaDescription,
-                                metaKeywords: editingProduct.metaKeywords,
-                                price: Number(editingProduct.price),
-                                stock: Number(editingProduct.stock),
-                                imageUrl: editingProduct.imageUrl,
-                                imageUrl2: editingProduct.imageUrl2,
-                                imageUrl3: editingProduct.imageUrl3,
-                                imageUrl4: editingProduct.imageUrl4,
-                                variants: editingProduct.variants
-                              })
-                            });
-                            if (res.ok) {
-                              clearAllCache(); // Force website to reload fresh data
-                              triggerGlobalDataSync();
-                              alert("Product, Shades & SEO details updated successfully!");
-                              setEditingProduct(null);
-                              fetchData(true);
-                              fetchAdminProducts();
-                            }
-                          } catch (e) { alert("Error updating product"); }
-                        }} style={{ backgroundColor: "#e63b7a", color: "#fff", padding: "8px 16px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer" }}>SAVE CHANGES</button>
+
+                      {/* Flags */}
+                      <div style={{ display: "flex", gap: "16px", marginTop: "10px", flexWrap: "wrap", padding: "8px 12px", backgroundColor: "#ffffff", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer" }}>
+                          <input type="checkbox" checked={Boolean(editingProduct.isFeatured)} onChange={e => setEditingProduct((prev: any) => ({ ...prev, isFeatured: e.target.checked }))} style={{ accentColor: "#e63b7a" }} />
+                          ⭐ Featured
+                        </label>
+                        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer" }}>
+                          <input type="checkbox" checked={Boolean(editingProduct.isNewArrival)} onChange={e => setEditingProduct((prev: any) => ({ ...prev, isNewArrival: e.target.checked }))} style={{ accentColor: "#e63b7a" }} />
+                          ✨ New Arrival
+                        </label>
+                        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer" }}>
+                          <input type="checkbox" checked={Boolean(editingProduct.isBestSeller)} onChange={e => setEditingProduct((prev: any) => ({ ...prev, isBestSeller: e.target.checked }))} style={{ accentColor: "#e63b7a" }} />
+                          🔥 Best Seller
+                        </label>
+                      </div>
+
+                      <div style={{ marginTop: "10px" }}>
+                        <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Short Description</label>
+                        <input value={editingProduct.shortDescription || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, shortDescription: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} placeholder="Quick benefit highlight..." />
                       </div>
                     </div>
+
+                    {/* Section 2: Pricing & Economics */}
+                    <div style={{ backgroundColor: "#f0fdf4", padding: "16px", borderRadius: "8px", border: "1px solid #bbf7d0" }}>
+                      <div style={{ fontSize: "13px", fontWeight: "800", color: "#166534", marginBottom: "10px" }}>💰 Pricing & Inventory Guard</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "10px" }}>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#166534" }}>Regular Price (Tk) *</label>
+                          <input type="number" value={editingProduct.price || 0} onChange={e => setEditingProduct((prev: any) => ({ ...prev, price: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #86efac", borderRadius: "6px", fontSize: "13.5px", fontWeight: "700" }} />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#166534" }}>Offer Price (Tk)</label>
+                          <input type="number" value={editingProduct.discountPrice || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, discountPrice: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #86efac", borderRadius: "6px", fontSize: "13.5px", fontWeight: "700" }} placeholder="Optional" />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#166534" }}>Cost Price (Tk)</label>
+                          <input type="number" value={editingProduct.costPrice || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, costPrice: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #86efac", borderRadius: "6px", fontSize: "13px" }} placeholder="Optional" />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#166534" }}>Stock Units *</label>
+                          <input type="number" min="0" value={editingProduct.stock || 0} onChange={e => setEditingProduct((prev: any) => ({ ...prev, stock: Math.max(0, parseInt(e.target.value, 10) || 0) }))} style={{ width: "100%", padding: "8px", border: "1px solid #86efac", borderRadius: "6px", fontSize: "13.5px", fontWeight: "700" }} />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#166534" }}>Low Stock Alert</label>
+                          <input type="number" min="1" value={editingProduct.lowStockThreshold || "5"} onChange={e => setEditingProduct((prev: any) => ({ ...prev, lowStockThreshold: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #86efac", borderRadius: "6px", fontSize: "13px" }} />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 3: Packshot Images */}
+                    <div style={{ backgroundColor: "#fff0f5", padding: "16px", borderRadius: "8px", border: "1.5px solid #fbcfe8" }}>
+                      <label style={{ fontSize: "13px", fontWeight: "800", color: "#881337", display: "block", marginBottom: "6px" }}>
+                        🖼️ Main Packshot Cover Image (Contained inside pure #ffffff)
+                      </label>
+                      <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                        <input
+                          type="text"
+                          value={editingProduct.imageUrl || ""}
+                          onChange={(e) => setEditingProduct((prev: any) => ({ ...prev, imageUrl: e.target.value }))}
+                          placeholder="Main Cover Image URL (https://...)"
+                          style={{ flex: 1, minWidth: "200px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                        />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              const reader = new FileReader();
+                              reader.onloadend = () => setEditingProduct((prev: any) => ({ ...prev, imageUrl: reader.result as string }));
+                              reader.readAsDataURL(file);
+                            }
+                          }}
+                          style={{ fontSize: "12px", width: "160px" }}
+                        />
+                        {editingProduct.imageUrl && (
+                          <div style={{ width: "50px", height: "50px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "4px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            <img src={editingProduct.imageUrl} alt="Cover" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Additional 3 Gallery Images */}
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", marginTop: "10px" }}>
+                        <div>
+                          <label style={{ fontSize: "11px", fontWeight: "700", color: "#475569" }}>Gallery Image 2</label>
+                          <input type="text" value={editingProduct.imageUrl2 || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, imageUrl2: e.target.value }))} placeholder="URL 2" style={{ width: "100%", padding: "5px 8px", fontSize: "11.5px", border: "1px solid #cbd5e1", borderRadius: "4px" }} />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "11px", fontWeight: "700", color: "#475569" }}>Gallery Image 3</label>
+                          <input type="text" value={editingProduct.imageUrl3 || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, imageUrl3: e.target.value }))} placeholder="URL 3" style={{ width: "100%", padding: "5px 8px", fontSize: "11.5px", border: "1px solid #cbd5e1", borderRadius: "4px" }} />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "11px", fontWeight: "700", color: "#475569" }}>Gallery Image 4</label>
+                          <input type="text" value={editingProduct.imageUrl4 || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, imageUrl4: e.target.value }))} placeholder="URL 4" style={{ width: "100%", padding: "5px 8px", fontSize: "11.5px", border: "1px solid #cbd5e1", borderRadius: "4px" }} />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 4: Beauty Specifications & Formula */}
+                    <div style={{ backgroundColor: "#eff6ff", padding: "16px", borderRadius: "8px", border: "1px solid #bfdbfe" }}>
+                      <div style={{ fontSize: "13px", fontWeight: "800", color: "#1e40af", marginBottom: "10px" }}>🧪 Beauty Specifications & Formula</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "10px" }}>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Skin Type</label>
+                          <select value={editingProduct.skinType || "All Skin Types"} onChange={e => setEditingProduct((prev: any) => ({ ...prev, skinType: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12.5px", backgroundColor: "#fff" }}>
+                            <option value="All Skin Types">All Skin Types</option>
+                            <option value="Dry Skin">Dry Skin</option>
+                            <option value="Oily Skin">Oily Skin</option>
+                            <option value="Combination Skin">Combination Skin</option>
+                            <option value="Sensitive Skin">Sensitive Skin</option>
+                            <option value="Acne-Prone Skin">Acne-Prone Skin</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Country of Origin</label>
+                          <select value={editingProduct.countryOfOrigin || "South Korea"} onChange={e => setEditingProduct((prev: any) => ({ ...prev, countryOfOrigin: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12.5px", backgroundColor: "#fff" }}>
+                            <option value="South Korea">🇰🇷 South Korea</option>
+                            <option value="USA">🇺🇸 United States</option>
+                            <option value="France">🇫🇷 France</option>
+                            <option value="United Kingdom">🇬🇧 United Kingdom</option>
+                            <option value="Japan">🇯🇵 Japan</option>
+                            <option value="Germany">🇩🇪 Germany</option>
+                            <option value="Canada">🇨🇦 Canada</option>
+                            <option value="Thailand">🇹🇭 Thailand</option>
+                            <option value="Bangladesh">🇧🇩 Bangladesh</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Volume / Net Weight</label>
+                          <input value={editingProduct.volume || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, volume: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12.5px" }} placeholder="e.g. 50ml" />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Benefits / Claims</label>
+                          <input value={editingProduct.benefits || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, benefits: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12.5px" }} placeholder="e.g. Hydrating" />
+                        </div>
+                      </div>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginTop: "10px" }}>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>INCI Ingredients List</label>
+                          <textarea rows={2} value={editingProduct.ingredients || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, ingredients: e.target.value }))} style={{ width: "100%", padding: "7px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12px" }} placeholder="Full ingredients..." />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>How to Use</label>
+                          <textarea rows={2} value={editingProduct.howToUse || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, howToUse: e.target.value }))} style={{ width: "100%", padding: "7px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12px" }} placeholder="Step-by-step instructions..." />
+                        </div>
+                      </div>
+
+                      <div style={{ marginTop: "10px" }}>
+                        <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Full Product Description</label>
+                        <textarea rows={3} value={editingProduct.description || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, description: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12.5px" }} placeholder="Full product details..." />
+                      </div>
+                    </div>
+
+                    {/* Section 5: Shade Variants */}
+                    <div style={{ backgroundColor: "#fdf2f8", padding: "16px", borderRadius: "8px", border: "1.5px dashed #f472b6" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                        <label style={{ fontSize: "13px", fontWeight: "800", color: "#be185d" }}>
+                          🎨 Shade & Variant Manager
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingProduct((prev: any) => {
+                              const currentVars = prev.variants || [];
+                              return {
+                                ...prev,
+                                variants: [
+                                  ...currentVars,
+                                  { id: `var-${Date.now()}`, name: `Shade ${currentVars.length + 1}`, shadeColor: "#e63b7a", price: Number(prev.price || 0), stock: 50, imageUrl: "" }
+                                ]
+                              };
+                            });
+                          }}
+                          style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "6px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}
+                        >
+                          + Add Shade Variant
+                        </button>
+                      </div>
+
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {(editingProduct.variants || []).length === 0 ? (
+                          <div style={{ fontSize: "12px", color: "#94a3b8", textAlign: "center", padding: "8px" }}>No shade variants added. Single item product.</div>
+                        ) : (
+                          (editingProduct.variants || []).map((v: any, vIdx: number) => (
+                            <div key={v.id || vIdx} style={{ display: "flex", gap: "8px", alignItems: "center", backgroundColor: "#ffffff", padding: "8px 12px", borderRadius: "6px", border: "1px solid #fecdd3", flexWrap: "wrap" }}>
+                              <input
+                                type="color"
+                                value={v.shadeColor || "#e63b7a"}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setEditingProduct((prev: any) => {
+                                    const nextVars = [...(prev.variants || [])];
+                                    nextVars[vIdx] = { ...nextVars[vIdx], shadeColor: val };
+                                    return { ...prev, variants: nextVars };
+                                  });
+                                }}
+                                style={{ width: "30px", height: "30px", border: "none", borderRadius: "4px", cursor: "pointer", padding: "0" }}
+                              />
+                              <input
+                                type="text"
+                                value={v.name || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setEditingProduct((prev: any) => {
+                                    const nextVars = [...(prev.variants || [])];
+                                    nextVars[vIdx] = { ...nextVars[vIdx], name: val };
+                                    return { ...prev, variants: nextVars };
+                                  });
+                                }}
+                                placeholder="Shade Name"
+                                style={{ flex: 1, minWidth: "140px", padding: "6px 8px", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700" }}
+                              />
+                              <input
+                                type="text"
+                                value={v.imageUrl || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setEditingProduct((prev: any) => {
+                                    const nextVars = [...(prev.variants || [])];
+                                    nextVars[vIdx] = { ...nextVars[vIdx], imageUrl: val };
+                                    return { ...prev, variants: nextVars };
+                                  });
+                                }}
+                                placeholder="Shade Image URL"
+                                style={{ width: "160px", padding: "6px 8px", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "11px" }}
+                              />
+                              {v.imageUrl && (
+                                <img src={v.imageUrl} alt={v.name} style={{ width: "32px", height: "32px", objectFit: "contain", borderRadius: "4px", border: "1px solid #e2e8f0", backgroundColor: "#fff" }} />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingProduct((prev: any) => {
+                                    const nextVars = (prev.variants || []).filter((_: any, idx: number) => idx !== vIdx);
+                                    return { ...prev, variants: nextVars };
+                                  });
+                                }}
+                                style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "6px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "800", cursor: "pointer" }}
+                              >
+                                🗑️
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Section 6: SEO */}
+                    <div style={{ backgroundColor: "#f8fafc", padding: "16px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+                      <div style={{ fontSize: "13px", fontWeight: "800", color: "#1e293b", marginBottom: "8px" }}>🔍 SEO Meta Tags</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                        <div>
+                          <label style={{ fontSize: "11px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Meta Title</label>
+                          <input value={editingProduct.metaTitle || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, metaTitle: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px" }} />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "11px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Meta Keywords</label>
+                          <input value={editingProduct.metaKeywords || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, metaKeywords: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px" }} />
+                        </div>
+                        <div style={{ gridColumn: "span 2" }}>
+                          <label style={{ fontSize: "11px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Meta Description</label>
+                          <textarea rows={2} value={editingProduct.metaDescription || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, metaDescription: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px" }} />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Action Bar */}
+                    <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px", borderTop: "1px solid #f1f5f9", paddingTop: "14px" }}>
+                      <button onClick={() => setEditingProduct(null)} style={{ backgroundColor: "#f1f5f9", padding: "10px 20px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer", fontSize: "13px" }}>Cancel</button>
+                      <button onClick={async () => {
+                        try {
+                          const numPrice = Number(editingProduct.price) || 0;
+                          const numStock = Number(editingProduct.stock) || 0;
+                          const numCostPrice = editingProduct.costPrice ? Number(editingProduct.costPrice) : null;
+                          const numDiscountPrice = editingProduct.discountPrice ? Number(editingProduct.discountPrice) : null;
+
+                          let syncedVariants = Array.isArray(editingProduct.variants) ? [...editingProduct.variants] : [];
+                          if (syncedVariants.length > 0) {
+                            syncedVariants[0] = {
+                              ...syncedVariants[0],
+                              price: numPrice,
+                              stock: numStock,
+                              costPrice: numCostPrice,
+                              discountPrice: numDiscountPrice
+                            };
+                          } else {
+                            syncedVariants = [{
+                              id: `var-${Date.now()}`,
+                              name: "Default",
+                              price: numPrice,
+                              stock: numStock,
+                              costPrice: numCostPrice,
+                              discountPrice: numDiscountPrice
+                            }];
+                          }
+
+                          const payload = {
+                            name: editingProduct.name,
+                            description: editingProduct.description,
+                            shortDescription: editingProduct.shortDescription,
+                            ingredients: editingProduct.ingredients,
+                            howToUse: editingProduct.howToUse,
+                            skinType: editingProduct.skinType,
+                            countryOfOrigin: editingProduct.countryOfOrigin,
+                            volume: editingProduct.volume,
+                            benefits: editingProduct.benefits,
+                            sku: editingProduct.sku,
+                            status: editingProduct.status || "Active",
+                            isFeatured: Boolean(editingProduct.isFeatured),
+                            isNewArrival: Boolean(editingProduct.isNewArrival),
+                            isBestSeller: Boolean(editingProduct.isBestSeller),
+                            tags: editingProduct.tags,
+                            lowStockThreshold: editingProduct.lowStockThreshold,
+                            brandId: editingProduct.brandId || editingProduct.brand?.id,
+                            categoryId: editingProduct.categoryId || editingProduct.category?.id,
+                            subcategoryId: editingProduct.categoryId || editingProduct.category?.id,
+                            metaTitle: editingProduct.metaTitle,
+                            metaDescription: editingProduct.metaDescription,
+                            metaKeywords: editingProduct.metaKeywords,
+                            price: numPrice,
+                            costPrice: numCostPrice,
+                            discountPrice: numDiscountPrice,
+                            stock: numStock,
+                            imageUrl: editingProduct.imageUrl,
+                            imageUrl2: editingProduct.imageUrl2,
+                            imageUrl3: editingProduct.imageUrl3,
+                            imageUrl4: editingProduct.imageUrl4,
+                            variants: syncedVariants
+                          };
+
+                          const res = await fetch(`${API_BASE}/admin/products/${editingProduct.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
+                            body: JSON.stringify(payload)
+                          });
+                          if (res.ok) {
+                            clearAllCache();
+                            triggerGlobalDataSync();
+                            alert("Product, Beauty Specifications, Packshots & Stock updated successfully!");
+                            setEditingProduct(null);
+                            fetchData(true);
+                            fetchAdminProducts(true);
+                          } else {
+                            const errData = await res.json().catch(() => ({}));
+                            alert(errData.error || `Failed to update product (Status: ${res.status})`);
+                          }
+                        } catch (e: any) { alert(`Error updating product: ${e.message || e}`); }
+                      }} style={{ backgroundColor: "#e63b7a", color: "#fff", padding: "10px 24px", border: "none", borderRadius: "6px", fontWeight: "800", cursor: "pointer", fontSize: "13.5px", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}>
+                        SAVE PRODUCT CHANGES 🚀
+                      </button>
+                    </div>
                   </div>
-                )}
+                </div>
+              )}
             </div>
           )}
 
-          {/* 9. BRANDS */}
+          {/* 8.5 COMBO BUILDER */}
+          {activeTab === "combo-builder" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+              {/* Header Banner */}
+              <div style={{ backgroundColor: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", padding: "24px", boxShadow: "0 2px 8px rgba(0,0,0,0.04)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <div style={{ backgroundColor: "#fce7f3", color: "#e63b7a", padding: "10px", borderRadius: "10px", display: "flex" }}>
+                      <Gift size={24} />
+                    </div>
+                    <div>
+                      <h2 style={{ fontSize: "20px", fontWeight: "900", color: "#0f172a", margin: 0 }}>
+                        {editingComboId ? "✏️ Edit Combo Package" : "🎁 Combo Builder (Products, Shades & Free Gifts)"}
+                      </h2>
+                      <p style={{ color: "#64748b", fontSize: "13px", margin: "3px 0 0 0" }}>
+                        Create bundles with specific product shades, optional free gift items (৳0), and custom combo offer pricing. Saved permanently in database.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "10px" }}>
+                  <button
+                    onClick={() => fetchAdminCombos()}
+                    style={{ display: "flex", alignItems: "center", gap: "6px", backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "8px 16px", borderRadius: "8px", fontWeight: "700", fontSize: "13px", cursor: "pointer" }}
+                  >
+                    <RefreshCw size={14} className={isCombosLoading ? "animate-spin" : ""} /> Refresh
+                  </button>
+                  {editingComboId && (
+                    <button
+                      onClick={() => {
+                        setEditingComboId(null);
+                        setComboBannerPreview("");
+                        setComboBannerFile(null);
+                        setComboForm({ title: "", slug: "", description: "", categoryId: "", subcategoryId: "", regularPrice: "", comboPrice: "", isActive: true, items: [] });
+                      }}
+                      style={{ backgroundColor: "#f1f5f9", color: "#64748b", border: "1px solid #cbd5e1", padding: "8px 16px", borderRadius: "8px", fontWeight: "700", fontSize: "13px", cursor: "pointer" }}
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Combo Creation & Editing Form */}
+              <div style={{ backgroundColor: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", padding: "26px", boxShadow: "0 2px 10px rgba(0,0,0,0.04)" }}>
+                <h3 style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b", marginBottom: "20px", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Package size={18} color="#e63b7a" />
+                  {editingComboId ? "Update Combo Details" : "Step 1: Combo Details & Category"}
+                </h3>
+
+                <form onSubmit={handleSaveCombo} style={{ display: "flex", flexDirection: "column", gap: "22px" }}>
+                  {/* Basic Info Grid */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "18px" }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                        Combo Title *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        placeholder="e.g. Glowing Glass Skin 4-Step Routine"
+                        value={comboForm.title}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setComboForm(prev => ({
+                            ...prev,
+                            title: val,
+                            slug: editingComboId ? prev.slug : val.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+                          }));
+                        }}
+                        style={{ width: "100%", padding: "10px 14px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13.5px" }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                        URL Slug
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="glowing-glass-skin-4-step-routine"
+                        value={comboForm.slug}
+                        onChange={(e) => setComboForm({ ...comboForm, slug: e.target.value })}
+                        style={{ width: "100%", padding: "10px 14px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13.5px" }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                        Main Category
+                      </label>
+                      <select
+                        value={comboForm.categoryId}
+                        onChange={(e) => setComboForm({ ...comboForm, categoryId: e.target.value, subcategoryId: "" })}
+                        style={{ width: "100%", padding: "10px 14px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13.5px", backgroundColor: "#fff" }}
+                      >
+                        <option value="">Select Category (Optional)</option>
+                        <option value="cat-combo">Combo / Combo Deals</option>
+                        <option value="perfect-match-combo">Perfect Match Combo</option>
+                        <option value="clearance-sale">Clearance Sale Combos</option>
+                        {adminCategories.filter(c => !c.parentId).map(c => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                        Subcategory
+                      </label>
+                      <select
+                        value={comboForm.subcategoryId}
+                        onChange={(e) => setComboForm({ ...comboForm, subcategoryId: e.target.value })}
+                        style={{ width: "100%", padding: "10px 14px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13.5px", backgroundColor: "#fff" }}
+                      >
+                        <option value="">Select Subcategory (Optional)</option>
+                        <option value="sub-skin-combo">Skin Care Combos</option>
+                        <option value="sub-makeup-combo">Makeup Combos</option>
+                        <option value="sub-hair-combo">Hair Care Combos</option>
+                        <option value="sub-winter-combo">Winter Essential Combos</option>
+                        {adminCategories.filter(c => c.parentId && (!comboForm.categoryId || c.parentId === comboForm.categoryId)).map(c => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Description */}
+                  <div>
+                    <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                      Combo Description & Benefits
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder="Describe what is inside this combo, instructions, and who it is suitable for..."
+                      value={comboForm.description}
+                      onChange={(e) => setComboForm({ ...comboForm, description: e.target.value })}
+                      style={{ width: "100%", padding: "10px 14px", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "13.5px", resize: "vertical" }}
+                    />
+                  </div>
+
+                  {/* Banner Image Upload with Live Preview */}
+                  <div>
+                    <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "6px" }}>
+                      Combo Banner / Cover Image
+                    </label>
+                    <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            setComboBannerFile(file);
+                            const reader = new FileReader();
+                            reader.onload = () => setComboBannerPreview(reader.result as string);
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                        style={{ padding: "8px", border: "1px dashed #cbd5e1", borderRadius: "8px", fontSize: "13px" }}
+                      />
+                      {comboBannerPreview && (
+                        <div style={{ position: "relative", width: "90px", height: "90px", borderRadius: "8px", overflow: "hidden", border: "1px solid #e2e8f0" }}>
+                          <img src={comboBannerPreview} alt="Preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                          <button
+                            type="button"
+                            onClick={() => { setComboBannerPreview(""); setComboBannerFile(null); }}
+                            style={{ position: "absolute", top: "2px", right: "2px", backgroundColor: "rgba(0,0,0,0.6)", color: "#fff", border: "none", borderRadius: "50%", width: "20px", height: "20px", fontSize: "11px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Step 2: Product & Variant / Shade Picker */}
+                  <div style={{ backgroundColor: "#f8fafc", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "20px" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
+                      <h4 style={{ fontSize: "15px", fontWeight: "800", color: "#0f172a", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                        <span>Step 2: Add Products & Variants to this Combo</span>
+                      </h4>
+                      <input
+                        type="text"
+                        placeholder="🔍 Filter catalog products..."
+                        value={comboProductSearch}
+                        onChange={(e) => setComboProductSearch(e.target.value)}
+                        style={{ padding: "6px 12px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px", width: "220px" }}
+                      />
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "14px", alignItems: "flex-end" }}>
+                      {/* Product Selector */}
+                      <div>
+                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>
+                          Select Product
+                        </label>
+                        <select
+                          value={comboPickerProductId}
+                          onChange={(e) => {
+                            setComboPickerProductId(e.target.value);
+                            setComboPickerVariantId("");
+                          }}
+                          style={{ width: "100%", padding: "9px 12px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", backgroundColor: "#fff" }}
+                        >
+                          <option value="">-- Choose Product --</option>
+                          {adminProducts
+                            .filter(p => !comboProductSearch.trim() || p.name.toLowerCase().includes(comboProductSearch.toLowerCase()))
+                            .map(p => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} {p.brand?.name ? `(${p.brand.name})` : ""} - ৳{p.discountPrice || p.price}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+
+                      {/* Variant / Shade Selector */}
+                      <div>
+                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>
+                          Variant / Shade (Optional)
+                        </label>
+                        {(() => {
+                          const selProd = adminProducts.find(p => p.id === comboPickerProductId);
+                          const variants = (selProd && Array.isArray(selProd.variants)) ? selProd.variants : [];
+                          return (
+                            <select
+                              value={comboPickerVariantId}
+                              onChange={(e) => setComboPickerVariantId(e.target.value)}
+                              disabled={variants.length === 0}
+                              style={{ width: "100%", padding: "9px 12px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", backgroundColor: variants.length === 0 ? "#f1f5f9" : "#fff" }}
+                            >
+                              <option value="">{variants.length > 0 ? "-- Choose Shade / Variant --" : "Standard (No variants)"}</option>
+                              {variants.map((v: any) => (
+                                <option key={v.id} value={v.id}>
+                                  {v.name || v.shade || "Option"} {v.shadeColor ? `(${v.shadeColor})` : ""} - ৳{v.discountPrice || v.price} (Stock: {v.stock ?? 50})
+                                </option>
+                              ))}
+                            </select>
+                          );
+                        })()}
+                      </div>
+
+                      {/* Quantity */}
+                      <div style={{ maxWidth: "110px" }}>
+                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>
+                          Quantity
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={comboPickerQuantity}
+                          onChange={(e) => setComboPickerQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                          style={{ width: "100%", padding: "9px 12px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }}
+                        />
+                      </div>
+
+                      {/* Free Gift Toggle */}
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", paddingBottom: "10px" }}>
+                        <input
+                          type="checkbox"
+                          id="freeGiftCheck"
+                          checked={comboPickerIsFreeGift}
+                          onChange={(e) => setComboPickerIsFreeGift(e.target.checked)}
+                          style={{ width: "18px", height: "18px", accentColor: "#e63b7a", cursor: "pointer" }}
+                        />
+                        <label htmlFor="freeGiftCheck" style={{ fontSize: "12.5px", fontWeight: "700", color: comboPickerIsFreeGift ? "#e63b7a" : "#334155", cursor: "pointer" }}>
+                          🎁 Add As Free Gift (৳0)
+                        </label>
+                      </div>
+
+                      {/* Add Button */}
+                      <div>
+                        <button
+                          type="button"
+                          onClick={handleAddComboItem}
+                          style={{ backgroundColor: "#0284c7", color: "#fff", border: "none", padding: "10px 18px", borderRadius: "6px", fontWeight: "700", fontSize: "13px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", height: "40px" }}
+                        >
+                          <Plus size={16} /> Add To Combo
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Included Items List Table */}
+                    <div style={{ marginTop: "18px" }}>
+                      <div style={{ fontSize: "13px", fontWeight: "800", color: "#334155", marginBottom: "10px" }}>
+                        Items Currently Included ({comboForm.items.length}):
+                      </div>
+
+                      {comboForm.items.length === 0 ? (
+                        <div style={{ padding: "20px", textAlign: "center", color: "#94a3b8", fontSize: "13px", border: "1px dashed #cbd5e1", borderRadius: "8px" }}>
+                          No products added yet. Use the picker above to add items to this combo package.
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                          {comboForm.items.map((it, idx) => (
+                            <div
+                              key={idx}
+                              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 14px", backgroundColor: it.isFreeGift ? "#fdf2f8" : "#ffffff", border: `1px solid ${it.isFreeGift ? "#fbcfe8" : "#e2e8f0"}`, borderRadius: "8px", gap: "12px", flexWrap: "wrap" }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                                <img
+                                  src={it.imageUrl || "/placeholder-product.svg"}
+                                  alt={it.productName}
+                                  style={{ width: "40px", height: "40px", objectFit: "contain", borderRadius: "6px", backgroundColor: "#fff", border: "1px solid #f1f5f9" }}
+                                />
+                                <div>
+                                  <div style={{ fontSize: "13.5px", fontWeight: "700", color: "#0f172a" }}>
+                                    {it.productName}
+                                  </div>
+                                  <div style={{ fontSize: "11.5px", color: "#64748b" }}>
+                                    {it.shadeName ? `Shade: ${it.shadeName} • ` : it.variantName !== "Standard" ? `Variant: ${it.variantName} • ` : ""}
+                                    Qty: <strong>{it.quantity}</strong>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+                                {it.isFreeGift ? (
+                                  <span style={{ backgroundColor: "#e63b7a", color: "#ffffff", padding: "4px 10px", borderRadius: "20px", fontSize: "11px", fontWeight: "900", letterSpacing: "0.5px" }}>
+                                    🎁 FREE GIFT (৳0)
+                                  </span>
+                                ) : (
+                                  <span style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                                    ৳{it.price * it.quantity} <span style={{ fontSize: "11px", color: "#94a3b8", fontWeight: "normal" }}>(৳{it.price} each)</span>
+                                  </span>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveComboItem(idx)}
+                                  style={{ backgroundColor: "#fee2e2", color: "#dc2626", border: "none", width: "28px", height: "28px", borderRadius: "6px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                                  title="Remove item"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Step 3: Pricing & Savings Calculator */}
+                  <div style={{ backgroundColor: "#fff7ed", borderRadius: "10px", border: "1px solid #ffedd5", padding: "20px" }}>
+                    <h4 style={{ fontSize: "15px", fontWeight: "800", color: "#9a3412", margin: "0 0 14px 0", display: "flex", alignItems: "center", gap: "8px" }}>
+                      <DollarSign size={18} color="#ea580c" />
+                      Step 3: Pricing & Combo Discount
+                    </h4>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", alignItems: "center" }}>
+                      <div>
+                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#9a3412", marginBottom: "4px" }}>
+                          Total Regular Value (৳)
+                        </label>
+                        <input
+                          type="number"
+                          placeholder="Calculated or custom"
+                          value={comboForm.regularPrice}
+                          onChange={(e) => setComboForm({ ...comboForm, regularPrice: e.target.value })}
+                          style={{ width: "100%", padding: "10px 14px", border: "1px solid #fdba74", borderRadius: "8px", fontSize: "14px", fontWeight: "700", backgroundColor: "#fff" }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#9a3412", marginBottom: "4px" }}>
+                          Combo Offer Price (৳) *
+                        </label>
+                        <input
+                          required
+                          type="number"
+                          placeholder="e.g. 2450"
+                          value={comboForm.comboPrice}
+                          onChange={(e) => setComboForm({ ...comboForm, comboPrice: e.target.value })}
+                          style={{ width: "100%", padding: "10px 14px", border: "2px solid #e63b7a", borderRadius: "8px", fontSize: "15px", fontWeight: "800", color: "#e63b7a", backgroundColor: "#fff" }}
+                        />
+                      </div>
+
+                      {/* Savings Calculation Box */}
+                      {(() => {
+                        const reg = Number(comboForm.regularPrice) || 0;
+                        const off = Number(comboForm.comboPrice) || 0;
+                        const savings = Math.max(0, reg - off);
+                        const percent = reg > 0 ? Math.round((savings / reg) * 100) : 0;
+                        return (
+                          <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #fed7aa" }}>
+                            <div style={{ fontSize: "11px", fontWeight: "700", color: "#9a3412", textTransform: "uppercase" }}>
+                              Customer Savings
+                            </div>
+                            <div style={{ fontSize: "18px", fontWeight: "900", color: "#059669" }}>
+                              ৳{savings} OFF <span style={{ fontSize: "13px", color: "#e63b7a" }}>({percent}%)</span>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Active Status Toggle */}
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                        <input
+                          type="checkbox"
+                          id="comboActiveToggle"
+                          checked={comboForm.isActive}
+                          onChange={(e) => setComboForm({ ...comboForm, isActive: e.target.checked })}
+                          style={{ width: "18px", height: "18px", accentColor: "#059669", cursor: "pointer" }}
+                        />
+                        <label htmlFor="comboActiveToggle" style={{ fontSize: "13px", fontWeight: "700", color: "#334155", cursor: "pointer" }}>
+                          Publish Active on Website
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Submit Button */}
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px" }}>
+                    <button
+                      type="submit"
+                      style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "13px 32px", borderRadius: "8px", fontWeight: "800", fontSize: "14px", cursor: "pointer", boxShadow: "0 4px 14px rgba(230, 59, 122, 0.3)" }}
+                    >
+                      {editingComboId ? "✓ UPDATE COMBO" : "✨ CREATE & PUBLISH COMBO"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Combo List Table */}
+              <div style={{ backgroundColor: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", padding: "24px", boxShadow: "0 2px 10px rgba(0,0,0,0.04)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", flexWrap: "wrap", gap: "12px" }}>
+                  <div>
+                    <h3 style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b", margin: 0 }}>
+                      All Created Combos ({adminCombos.length})
+                    </h3>
+                    <p style={{ color: "#64748b", fontSize: "12.5px", margin: "2px 0 0 0" }}>
+                      Managed bundles are displayed live on storefront /shop and category pages.
+                    </p>
+                  </div>
+
+                  <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                    {selectedComboIds.length > 0 && (
+                      <button
+                        onClick={handleBulkDeleteCombos}
+                        style={{ backgroundColor: "#fee2e2", color: "#dc2626", border: "1px solid #fca5a5", padding: "8px 14px", borderRadius: "6px", fontWeight: "700", fontSize: "12.5px", cursor: "pointer" }}
+                      >
+                        Delete Selected ({selectedComboIds.length})
+                      </button>
+                    )}
+
+                    <input
+                      type="text"
+                      placeholder="Search combos..."
+                      value={comboSearchQuery}
+                      onChange={(e) => setComboSearchQuery(e.target.value)}
+                      style={{ padding: "8px 12px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px", width: "180px" }}
+                    />
+
+                    <select
+                      value={comboCategoryFilter}
+                      onChange={(e) => setComboCategoryFilter(e.target.value)}
+                      style={{ padding: "8px 12px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px", backgroundColor: "#fff" }}
+                    >
+                      <option value="All">All Categories</option>
+                      <option value="cat-combo">Combo Deals</option>
+                      <option value="perfect-match-combo">Perfect Match Combo</option>
+                      {adminCategories.filter(c => !c.parentId).map(c => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Combos Table */}
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                    <thead>
+                      <tr style={{ backgroundColor: "#f8fafc", borderBottom: "2px solid #e2e8f0", textAlign: "left" }}>
+                        <th style={{ padding: "12px 14px", width: "40px" }}>
+                          <input
+                            type="checkbox"
+                            checked={adminCombos.length > 0 && selectedComboIds.length === adminCombos.length}
+                            onChange={(e) => {
+                              if (e.target.checked) setSelectedComboIds(adminCombos.map(c => c.id));
+                              else setSelectedComboIds([]);
+                            }}
+                            style={{ cursor: "pointer" }}
+                          />
+                        </th>
+                        <th style={{ padding: "12px 14px", width: "80px" }}>Image</th>
+                        <th style={{ padding: "12px 14px" }}>Combo Title & Slug</th>
+                        <th style={{ padding: "12px 14px" }}>Included Items</th>
+                        <th style={{ padding: "12px 14px" }}>Pricing</th>
+                        <th style={{ padding: "12px 14px" }}>Status</th>
+                        <th style={{ padding: "12px 14px", textAlign: "right" }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adminCombos
+                        .filter(c => {
+                          const matchesSearch = !comboSearchQuery.trim() || c.title?.toLowerCase().includes(comboSearchQuery.toLowerCase());
+                          const matchesCat = comboCategoryFilter === "All" || c.categoryId === comboCategoryFilter;
+                          return matchesSearch && matchesCat;
+                        })
+                        .map(c => {
+                          const savings = Math.max(0, (c.regularPrice || 0) - (c.comboPrice || 0));
+                          const percent = c.regularPrice > 0 ? Math.round((savings / c.regularPrice) * 100) : 0;
+                          return (
+                            <tr key={c.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                              <td style={{ padding: "12px 14px" }}>
+                                <input
+                                  type="checkbox"
+                                  checked={selectedComboIds.includes(c.id)}
+                                  onChange={(e) => {
+                                    if (e.target.checked) setSelectedComboIds([...selectedComboIds, c.id]);
+                                    else setSelectedComboIds(selectedComboIds.filter(id => id !== c.id));
+                                  }}
+                                  style={{ cursor: "pointer" }}
+                                />
+                              </td>
+                              <td style={{ padding: "12px 14px" }}>
+                                <img
+                                  src={c.bannerImage || c.items?.[0]?.product?.images?.[0]?.url || "/placeholder-product.svg"}
+                                  alt={c.title}
+                                  style={{ width: "55px", height: "55px", objectFit: "contain", borderRadius: "8px", border: "1px solid #e2e8f0", backgroundColor: "#fff" }}
+                                />
+                              </td>
+                              <td style={{ padding: "12px 14px" }}>
+                                <div style={{ fontWeight: "700", color: "#0f172a" }}>{c.title}</div>
+                                <div style={{ fontSize: "11px", color: "#64748b" }}>slug: {c.slug}</div>
+                                {c.category?.name && (
+                                  <span style={{ display: "inline-block", marginTop: "4px", backgroundColor: "#f1f5f9", color: "#475569", fontSize: "10.5px", fontWeight: "700", padding: "1px 6px", borderRadius: "4px" }}>
+                                    {c.category.name}
+                                  </span>
+                                )}
+                              </td>
+                              <td style={{ padding: "12px 14px", maxWidth: "260px" }}>
+                                <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                                  {(c.items || []).map((it: any, i: number) => (
+                                    <div key={i} style={{ fontSize: "11.5px", color: "#334155" }}>
+                                      • {it.product?.name || "Product"}
+                                      {it.shadeName && <span style={{ color: "#e63b7a" }}> ({it.shadeName})</span>}
+                                      {it.isFreeGift && <span style={{ color: "#059669", fontWeight: "800" }}> [🎁 FREE]</span>}
+                                    </div>
+                                  ))}
+                                </div>
+                              </td>
+                              <td style={{ padding: "12px 14px" }}>
+                                <div style={{ fontSize: "14px", fontWeight: "800", color: "#e63b7a" }}>
+                                  ৳{c.comboPrice}
+                                </div>
+                                {c.regularPrice > c.comboPrice && (
+                                  <div style={{ fontSize: "11.5px", color: "#94a3b8", textDecoration: "line-through" }}>
+                                    ৳{c.regularPrice}
+                                  </div>
+                                )}
+                                {percent > 0 && (
+                                  <span style={{ fontSize: "10.5px", fontWeight: "800", color: "#059669" }}>
+                                    Save {percent}%
+                                  </span>
+                                )}
+                              </td>
+                              <td style={{ padding: "12px 14px" }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleComboActive(c)}
+                                  style={{
+                                    border: "none",
+                                    padding: "4px 10px",
+                                    borderRadius: "12px",
+                                    fontSize: "11px",
+                                    fontWeight: "800",
+                                    cursor: "pointer",
+                                    backgroundColor: c.isActive ? "#dcfce7" : "#f1f5f9",
+                                    color: c.isActive ? "#15803d" : "#64748b"
+                                  }}
+                                >
+                                  {c.isActive ? "● Active" : "○ Inactive"}
+                                </button>
+                              </td>
+                              <td style={{ padding: "12px 14px", textAlign: "right" }}>
+                                <div style={{ display: "inline-flex", gap: "6px" }}>
+                                  <button
+                                    onClick={() => handleEditCombo(c)}
+                                    style={{ backgroundColor: "#e0f2fe", color: "#0284c7", border: "none", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: "700" }}
+                                  >
+                                    <Edit size={13} /> Edit
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteCombo(c.id)}
+                                    style={{ backgroundColor: "#fee2e2", color: "#dc2626", border: "none", padding: "6px 10px", borderRadius: "6px", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", fontWeight: "700" }}
+                                  >
+                                    <Trash2 size={13} /> Delete
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      {adminCombos.length === 0 && (
+                        <tr>
+                          <td colSpan={7} style={{ padding: "30px", textAlign: "center", color: "#94a3b8" }}>
+                            No combos created yet. Create your first combo above!
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
           {activeTab === "brands" && (
             <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
               <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "24px" }}>
@@ -9256,7 +12117,7 @@ export default function ValobasaAdminPanel() {
                   try {
                     const res = await fetch(`${API_BASE}/admin/brands`, {
                       method: "POST",
-                      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                      headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
                       body: JSON.stringify(brandForm)
                     });
                     if (res.ok) {
@@ -9348,9 +12209,9 @@ export default function ValobasaAdminPanel() {
                 </div>
 
                 {(() => {
-                  const filteredBrands = adminBrands.filter(b => 
-                    !brandSearchQuery || 
-                    b.name?.toLowerCase().includes(brandSearchQuery.toLowerCase()) || 
+                  const filteredBrands = adminBrands.filter(b =>
+                    !brandSearchQuery ||
+                    b.name?.toLowerCase().includes(brandSearchQuery.toLowerCase()) ||
                     b.originCountry?.toLowerCase().includes(brandSearchQuery.toLowerCase())
                   );
                   const effectiveSize = brandPageSize === "All" ? (filteredBrands.length || 1) : Number(brandPageSize);
@@ -9418,7 +12279,7 @@ export default function ValobasaAdminPanel() {
                                   <td style={{ textAlign: "center" }}>
                                     <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
                                       <button onClick={() => setEditingBrand({ ...b })} style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>✏️ Edit</button>
-                                      <button onClick={async () => { if (!confirm(`Delete brand ${b.name}?`)) return; try { await fetch(`${API_BASE}/admin/brands/${b.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }); setAdminBrands(prev => prev.filter(item => item.id !== b.id)); clearAllCache(); triggerGlobalDataSync(); fetchAdminBrands(true); } catch (e) { alert("Error deleting brand"); } }} style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>Delete</button>
+                                      <button onClick={async () => { if (!confirm(`Delete brand ${b.name}?`)) return; try { await fetch(`${API_BASE}/admin/brands/${b.id}`, { method: "DELETE", headers: getAuthHeader(token) }); setAdminBrands(prev => prev.filter(item => item.id !== b.id)); clearAllCache(); triggerGlobalDataSync(); fetchAdminBrands(true); } catch (e) { alert("Error deleting brand"); } }} style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>Delete</button>
                                     </div>
                                   </td>
                                 </tr>
@@ -9458,56 +12319,56 @@ export default function ValobasaAdminPanel() {
                 })()}
               </div>
 
-                {/* Edit Brand Modal */}
-                {editingBrand && (
-                  <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
-                    <div style={{ backgroundColor: "#fff", borderRadius: "10px", padding: "24px", width: "420px", display: "flex", flexDirection: "column", gap: "14px" }}>
-                      <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "800" }}>Edit Brand – {editingBrand.name}</h3>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Brand Name *</label>
-                        <input value={editingBrand.name || ""} onChange={e => setEditingBrand({ ...editingBrand, name: e.target.value })} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px" }} />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Origin Country</label>
-                        <input value={editingBrand.originCountry || ""} onChange={e => setEditingBrand({ ...editingBrand, originCountry: e.target.value })} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px" }} />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Upload / Change Logo</label>
-                        <input type="file" accept="image/*" onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            const reader = new FileReader();
-                            reader.onloadend = () => setEditingBrand((prev: any) => ({ ...prev, logoUrl: reader.result as string }));
-                            reader.readAsDataURL(file);
+              {/* Edit Brand Modal */}
+              {editingBrand && (
+                <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
+                  <div style={{ backgroundColor: "#fff", borderRadius: "10px", padding: "24px", width: "420px", display: "flex", flexDirection: "column", gap: "14px" }}>
+                    <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "800" }}>Edit Brand – {editingBrand.name}</h3>
+                    <div>
+                      <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Brand Name *</label>
+                      <input value={editingBrand.name || ""} onChange={e => setEditingBrand({ ...editingBrand, name: e.target.value })} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px" }} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Origin Country</label>
+                      <input value={editingBrand.originCountry || ""} onChange={e => setEditingBrand({ ...editingBrand, originCountry: e.target.value })} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px" }} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Upload / Change Logo</label>
+                      <input type="file" accept="image/*" onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onloadend = () => setEditingBrand((prev: any) => ({ ...prev, logoUrl: reader.result as string }));
+                          reader.readAsDataURL(file);
+                        }
+                      }} style={{ width: "100%", padding: "6px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12px" }} />
+                      {editingBrand.logoUrl && <img src={editingBrand.logoUrl} alt="Preview" style={{ width: "80px", height: "50px", objectFit: "contain", borderRadius: "4px", marginTop: "8px", border: "1.5px solid #e63b7a", backgroundColor: "#f8fafc", padding: "4px" }} />}
+                    </div>
+                    <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
+                      <button onClick={() => setEditingBrand(null)} style={{ backgroundColor: "#f1f5f9", padding: "8px 16px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer" }}>Cancel</button>
+                      <button onClick={async () => {
+                        try {
+                          // Optimistically update adminBrands state immediately
+                          setAdminBrands((prev) => prev.map((b) => b.id === editingBrand.id ? { ...b, name: editingBrand.name, originCountry: editingBrand.originCountry, logoUrl: editingBrand.logoUrl } : b));
+                          const res = await fetch(`${API_BASE}/admin/brands/${editingBrand.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
+                            body: JSON.stringify({ name: editingBrand.name, originCountry: editingBrand.originCountry, logoUrl: editingBrand.logoUrl })
+                          });
+                          if (res.ok) {
+                            clearAllCache();
+                            triggerGlobalDataSync();
+                            alert("Brand updated successfully!");
+                            setEditingBrand(null);
+                            fetchData(true);
+                            fetchAdminBrands(true);
                           }
-                        }} style={{ width: "100%", padding: "6px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12px" }} />
-                        {editingBrand.logoUrl && <img src={editingBrand.logoUrl} alt="Preview" style={{ width: "80px", height: "50px", objectFit: "contain", borderRadius: "4px", marginTop: "8px", border: "1.5px solid #e63b7a", backgroundColor: "#f8fafc", padding: "4px" }} />}
-                      </div>
-                      <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
-                        <button onClick={() => setEditingBrand(null)} style={{ backgroundColor: "#f1f5f9", padding: "8px 16px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer" }}>Cancel</button>
-                        <button onClick={async () => {
-                          try {
-                            // Optimistically update adminBrands state immediately
-                            setAdminBrands((prev) => prev.map((b) => b.id === editingBrand.id ? { ...b, name: editingBrand.name, originCountry: editingBrand.originCountry, logoUrl: editingBrand.logoUrl } : b));
-                            const res = await fetch(`${API_BASE}/admin/brands/${editingBrand.id}`, {
-                              method: "PATCH",
-                              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                              body: JSON.stringify({ name: editingBrand.name, originCountry: editingBrand.originCountry, logoUrl: editingBrand.logoUrl })
-                            });
-                            if (res.ok) {
-                              clearAllCache();
-                              triggerGlobalDataSync();
-                              alert("Brand updated successfully!");
-                              setEditingBrand(null);
-                              fetchData(true);
-                              fetchAdminBrands(true);
-                            }
-                          } catch (e) { alert("Error updating brand"); }
-                        }} style={{ backgroundColor: "#e63b7a", color: "#fff", padding: "8px 16px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer" }}>SAVE CHANGES</button>
-                      </div>
+                        } catch (e) { alert("Error updating brand"); }
+                      }} style={{ backgroundColor: "#e63b7a", color: "#fff", padding: "8px 16px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer" }}>SAVE CHANGES</button>
                     </div>
                   </div>
-                )}
+                </div>
+              )}
             </div>
           )}
 
@@ -9933,10 +12794,19 @@ export default function ValobasaAdminPanel() {
                   >
                     🔄 Refresh
                   </button>
+                  {careersJobsList.length > 0 && (
+                    <button
+                      onClick={handleDeleteAllJobOpenings}
+                      style={{ backgroundColor: "#fee2e2", color: "#dc2626", border: "1px solid #fecaca", padding: "8px 14px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
+                      title="Delete all active job postings"
+                    >
+                      🗑️ Delete All Jobs ({careersJobsList.length})
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setIsEditingJob(false);
-                      setJobFormData({ id: "", role: "", department: "RETAIL SALES", type: "Full Time", location: "Dhaka Flagship Outlet", salary: "৳25,000 - ৳38,000 / month", experience: "1-2 years retail beauty", requirements: "Excellent communication\nCustomer-first attitude\nBasic computer literacy", responsibilities: "Greet customers and advise on skincare\nManage inventory counts\nHandle POS checkout", isActive: true });
+                      setJobFormData({ id: "", role: "", department: "RETAIL SALES", type: "Full Time", location: "Dhaka Flagship Outlet", salary: "Tk 25,000 - Tk 38,000 / month", experience: "1-2 years retail beauty", requirements: "Excellent communication\nCustomer-first attitude\nBasic computer literacy", responsibilities: "Greet customers and advise on skincare\nManage inventory counts\nHandle POS checkout", isActive: true });
                       setShowJobModal(true);
                     }}
                     style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
@@ -10185,7 +13055,7 @@ export default function ValobasaAdminPanel() {
                         </div>
                         <div>
                           <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Salary Range</label>
-                          <input type="text" value={jobFormData.salary} onChange={(e) => setJobFormData({ ...jobFormData, salary: e.target.value })} placeholder="e.g. ৳28,000 - ৳42,000 / mo" style={{ width: "100%", padding: "8px 12px", border: "1.5px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} />
+                          <input type="text" value={jobFormData.salary} onChange={(e) => setJobFormData({ ...jobFormData, salary: e.target.value })} placeholder="e.g. Tk 28,000 - Tk 42,000 / mo" style={{ width: "100%", padding: "8px 12px", border: "1.5px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} />
                         </div>
                       </div>
 
@@ -10298,8 +13168,8 @@ export default function ValobasaAdminPanel() {
                       <tr key={idx} style={{ borderBottom: "1px solid #e2e8f0" }}>
                         <td style={{ padding: "8px", fontWeight: "700" }}>{item.productName}{item.variantName ? ` (${item.variantName})` : ""}</td>
                         <td style={{ padding: "8px", textAlign: "center", fontWeight: "800", color: "#e63b7a" }}>{item.quantity} pcs</td>
-                        <td style={{ padding: "8px", textAlign: "right" }}>৳{item.price}</td>
-                        <td style={{ padding: "8px", textAlign: "right", fontWeight: "800" }}>৳{(item.price * item.quantity)}</td>
+                        <td style={{ padding: "8px", textAlign: "right" }}>Tk {item.price}</td>
+                        <td style={{ padding: "8px", textAlign: "right", fontWeight: "800" }}>Tk {(item.price * item.quantity)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -10310,9 +13180,9 @@ export default function ValobasaAdminPanel() {
                     <span className="badge badge-success" style={{ fontSize: "13px", padding: "6px 12px" }}>Status: {selectedOrderDetails.orderStatus}</span>
                   </div>
                   <div style={{ textAlign: "right", fontSize: "13px" }}>
-                    <div>Subtotal: <strong>৳{selectedOrderDetails.subTotal || selectedOrderDetails.total}</strong></div>
-                    <div>Delivery Fee: <strong>৳{selectedOrderDetails.deliveryCharge || 60}</strong></div>
-                    <div style={{ fontSize: "16px", fontWeight: "900", color: "#e63b7a", marginTop: "4px" }}>GRAND TOTAL: ৳{selectedOrderDetails.total}</div>
+                    <div>Subtotal: <strong>Tk {selectedOrderDetails.subTotal || selectedOrderDetails.total}</strong></div>
+                    <div>Delivery Fee: <strong>Tk {selectedOrderDetails.deliveryCharge || 60}</strong></div>
+                    <div style={{ fontSize: "16px", fontWeight: "900", color: "#e63b7a", marginTop: "4px" }}>GRAND TOTAL: Tk {selectedOrderDetails.total}</div>
                   </div>
                 </div>
               </div>
@@ -10333,7 +13203,7 @@ export default function ValobasaAdminPanel() {
                   <div>
                     <h4 style={{ margin: "0 0 6px 0", fontSize: "14px", fontWeight: "800", color: "#1e293b" }}>{viewingTopProduct.name}</h4>
                     <span className="badge badge-info">{viewingTopProduct.brandName}</span>
-                    <div style={{ marginTop: "8px", fontSize: "13px", fontWeight: "700" }}>Selling Price: <span style={{ color: "#e63b7a" }}>৳{viewingTopProduct.price}</span></div>
+                    <div style={{ marginTop: "8px", fontSize: "13px", fontWeight: "700" }}>Selling Price: <span style={{ color: "#e63b7a" }}>Tk {viewingTopProduct.price}</span></div>
                     <div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>Stock Remaining: <strong>{viewingTopProduct.stock} pcs</strong></div>
                   </div>
                 </div>
@@ -10345,7 +13215,7 @@ export default function ValobasaAdminPanel() {
                   </div>
                   <div>
                     <div style={{ fontSize: "11px", fontWeight: "800", color: "#64748b" }}>TOTAL REVENUE</div>
-                    <div style={{ fontSize: "18px", fontWeight: "900", color: "#059669", marginTop: "2px" }}>৳{viewingTopProduct.totalRevenue}</div>
+                    <div style={{ fontSize: "18px", fontWeight: "900", color: "#059669", marginTop: "2px" }}>Tk {viewingTopProduct.totalRevenue}</div>
                   </div>
                 </div>
               </div>
@@ -10393,7 +13263,7 @@ export default function ValobasaAdminPanel() {
                     <div style={{ backgroundColor: "#f8fafc", padding: "18px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
                       <h4 style={{ fontSize: "14px", fontWeight: "800", color: "#0f172a", margin: "0 0 4px 0" }}>🔗 Routine & 101 Guides Custom Link Manager</h4>
                       <p style={{ fontSize: "12px", color: "#64748b", margin: "0 0 14px 0" }}>Customize target URLs for KNOW YOUR ROUTINE and 101 Beauty Guides shown in site Header, Footer, and pages.</p>
-                      
+
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
                         <div>
                           <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "4px" }}>KNOW YOUR ROUTINE Link</label>
@@ -10467,7 +13337,7 @@ export default function ValobasaAdminPanel() {
                               try {
                                 const res = await fetch(`${API_BASE}/admin/courier/pathao/test`, {
                                   method: "POST",
-                                  headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                                  headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
                                   body: JSON.stringify({
                                     client_id: settings.PATHAO_CLIENT_ID,
                                     client_secret: settings.PATHAO_CLIENT_SECRET,
@@ -10509,7 +13379,7 @@ export default function ValobasaAdminPanel() {
                               try {
                                 const res = await fetch(`${API_BASE}/admin/courier/steadfast/test`, {
                                   method: "POST",
-                                  headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                                  headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
                                   body: JSON.stringify({
                                     api_key: settings.STEADFAST_API_KEY,
                                     secret_key: settings.STEADFAST_SECRET_KEY,
@@ -10548,7 +13418,7 @@ export default function ValobasaAdminPanel() {
                               try {
                                 const res = await fetch(`${API_BASE}/admin/courier/redx/test`, {
                                   method: "POST",
-                                  headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                                  headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
                                   body: JSON.stringify({
                                     access_token: settings.REDX_ACCESS_TOKEN,
                                     base_url: settings.REDX_BASE_URL || "https://openapi.redx.com.bd/v1.0.0"
@@ -10612,7 +13482,7 @@ export default function ValobasaAdminPanel() {
                               try {
                                 const res = await fetch(`${API_BASE}/admin/courier/carrybee/issue-token`, {
                                   method: "POST",
-                                  headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                                  headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
                                   body: JSON.stringify({
                                     client_id: settings.CARRYBEE_CLIENT_ID,
                                     client_secret: settings.CARRYBEE_CLIENT_SECRET,
@@ -10811,28 +13681,77 @@ export default function ValobasaAdminPanel() {
 }
 
 // ═══════════════════════════════════════════
-// LIVE CHAT PANEL (separate component to keep state isolated)
+// PREMIUM CUSTOMER SUPPORT CENTER & LIVE INBOX
 // ═══════════════════════════════════════════
 function LiveChatPanel({ token, staffList }: { token: string | null; staffList?: any[] }) {
-  const [threads, setThreads] = useState<any[]>([]);
+  const [threads, setThreads] = useState<any[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("gg_admin_chat_threads");
+        if (saved) return JSON.parse(saved);
+      } catch (e) { }
+    }
+    return [];
+  });
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
   const [assignedAgents, setAssignedAgents] = useState<Record<string, string>>({});
+  const [threadStatuses, setThreadStatuses] = useState<Record<string, "Open" | "Pending" | "Resolved">>({});
   const [chatHistory, setChatHistory] = useState<any[]>([]);
   const [replyText, setReplyText] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
+  const [searchFilter, setSearchFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"All" | "Open" | "Pending" | "Resolved">("All");
+  const [showTawkGuide, setShowTawkGuide] = useState(false);
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
-  // Fetch thread list every 5s
+  // Load and persist thread statuses
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("gg_chat_thread_statuses");
+        if (saved) setThreadStatuses(JSON.parse(saved));
+        const savedAgents = localStorage.getItem("gg_chat_assigned_agents");
+        if (savedAgents) setAssignedAgents(JSON.parse(savedAgents));
+      } catch (_) {}
+    }
+  }, []);
+
+  const updateThreadStatus = (chatId: string, status: "Open" | "Pending" | "Resolved") => {
+    setThreadStatuses(prev => {
+      const updated = { ...prev, [chatId]: status };
+      try { localStorage.setItem("gg_chat_thread_statuses", JSON.stringify(updated)); } catch (_) {}
+      return updated;
+    });
+  };
+
+  const updateAssignedAgent = (chatId: string, agent: string) => {
+    setAssignedAgents(prev => {
+      const updated = { ...prev, [chatId]: agent };
+      try { localStorage.setItem("gg_chat_assigned_agents", JSON.stringify(updated)); } catch (_) {}
+      return updated;
+    });
+  };
+
+  // Fetch thread list every 4s and keep persisted in localStorage
   useEffect(() => {
     const fetchThreads = async () => {
       try {
+        const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
         const res = await fetch(`${API_BASE}/chat/admin/threads`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: getAuthHeader(activeToken),
         });
         if (res.ok) {
           const data = await res.json();
-          setThreads(data);
+          if (Array.isArray(data)) {
+            data.sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime());
+            setThreads(data);
+            if (typeof window !== "undefined") {
+              try {
+                localStorage.setItem("gg_admin_chat_threads", JSON.stringify(data));
+              } catch (e) { }
+            }
+          }
           setIsLoading(false);
         }
       } catch (e) {
@@ -10840,26 +13759,150 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
       }
     };
     fetchThreads();
-    const interval = setInterval(fetchThreads, 5000);
+    const interval = setInterval(fetchThreads, 4000);
     return () => clearInterval(interval);
   }, [token]);
 
-  // Fetch conversation when a thread is selected, poll every 3s
+  // Fetch conversation when a thread is selected, poll every 2.5s
   useEffect(() => {
     if (!selectedChatId) return;
     const fetchHistory = async () => {
       try {
-        const res = await fetch(`${API_BASE}/chat/history/${selectedChatId}`);
+        const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+        const res = await fetch(`${API_BASE}/chat/history/${selectedChatId}`, {
+          headers: getAuthHeader(activeToken),
+        });
         if (res.ok) {
           const data = await res.json();
-          setChatHistory(data);
+          if (Array.isArray(data)) {
+            setChatHistory(data);
+          }
         }
-      } catch (e) {}
+      } catch (e) { }
     };
     fetchHistory();
-    const interval = setInterval(fetchHistory, 3000);
+    const interval = setInterval(fetchHistory, 2500);
     return () => clearInterval(interval);
-  }, [selectedChatId]);
+  }, [selectedChatId, token]);
+
+  // Real-time Socket.IO connection for instant live customer support in admin inbox
+  useEffect(() => {
+    const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+    if (!activeToken) return;
+
+    let socket: any = null;
+    try {
+      socket = io(API_ROOT, {
+        auth: { token: activeToken },
+        transports: ["websocket", "polling"],
+        reconnection: true,
+        reconnectionAttempts: 5,
+        reconnectionDelay: 2000,
+      });
+
+      socket.on("connect", () => {
+        console.log("[Native Support Admin Socket] Staff connected:", socket.id, "Emitted auth_staff");
+      });
+
+      socket.emit("auth_staff", activeToken);
+
+      const normalizeId = (id: string) => String(id || "").replace(/^chat_/, "");
+      if (selectedChatId) {
+        socket.emit("join_chat", { chatId: selectedChatId, token: activeToken });
+      }
+
+      const handleNewMessage = (newMsg: any) => {
+        if (!newMsg || !newMsg.message) return;
+        const msgChatId = newMsg.chatId || "";
+        const normMsgId = normalizeId(msgChatId);
+
+        if (selectedChatId && (msgChatId === selectedChatId || normMsgId === normalizeId(selectedChatId))) {
+          console.log("[Native Support Admin Socket] Received message event for active thread:", { id: newMsg?.id, chatId: newMsg?.chatId, sender: newMsg?.sender });
+          setChatHistory(prev => {
+            if (prev.some(m => m.id === newMsg.id)) return prev;
+            return [...prev, newMsg];
+          });
+        }
+
+        // Real-time update or prepend thread in Admin inbox
+        setThreads(prev => {
+          const idx = prev.findIndex(t => t.chatId === msgChatId || normalizeId(t.chatId) === normMsgId);
+          if (idx !== -1) {
+            const updated = [...prev];
+            updated[idx] = {
+              ...updated[idx],
+              lastMessage: newMsg.message,
+              lastSender: newMsg.sender || "Customer",
+              customerName: newMsg.customerName || updated[idx].customerName,
+              customerPhone: newMsg.customerPhone || updated[idx].customerPhone,
+              updatedAt: newMsg.createdAt || new Date().toISOString(),
+            };
+            return updated.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+          } else {
+            const shortCode = normMsgId.slice(-5).toUpperCase();
+            const displayName = newMsg.customerName || (newMsg.customerPhone ? `Customer (${newMsg.customerPhone})` : `Customer #${shortCode}`);
+            const newThread = {
+              id: msgChatId,
+              chatId: msgChatId,
+              displayName,
+              customerName: newMsg.customerName || null,
+              customerPhone: newMsg.customerPhone || null,
+              lastMessage: newMsg.message,
+              lastSender: newMsg.sender || "Customer",
+              updatedAt: newMsg.createdAt || new Date().toISOString(),
+            };
+            return [newThread, ...prev];
+          }
+        });
+      };
+
+      socket.on("chat:new_message", handleNewMessage);
+      socket.on("new_chat_message", handleNewMessage);
+      socket.on("new_customer_message", handleNewMessage);
+      socket.on("admin_reply", handleNewMessage);
+      socket.on("receive_message", handleNewMessage);
+
+      socket.on("chat:threads_updated", (payload: any) => {
+        if (!payload || !payload.chatId) return;
+        const normPayloadId = normalizeId(payload.chatId);
+        setThreads(prev => {
+          const idx = prev.findIndex(t => t.chatId === payload.chatId || normalizeId(t.chatId) === normPayloadId);
+          if (idx !== -1) {
+            const updated = [...prev];
+            updated[idx] = {
+              ...updated[idx],
+              lastMessage: payload.lastMessage || updated[idx].lastMessage,
+              lastSender: payload.lastSender || updated[idx].lastSender,
+              customerName: payload.customerName || updated[idx].customerName,
+              customerPhone: payload.customerPhone || updated[idx].customerPhone,
+              updatedAt: payload.updatedAt || new Date().toISOString(),
+            };
+            return updated.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+          } else {
+            const shortCode = normPayloadId.slice(-5).toUpperCase();
+            const displayName = payload.customerName || (payload.customerPhone ? `Customer (${payload.customerPhone})` : `Customer #${shortCode}`);
+            const newThread = {
+              id: payload.chatId,
+              chatId: payload.chatId,
+              displayName,
+              customerName: payload.customerName || null,
+              customerPhone: payload.customerPhone || null,
+              lastMessage: payload.lastMessage || "",
+              lastSender: payload.lastSender || "Customer",
+              updatedAt: payload.updatedAt || new Date().toISOString(),
+            };
+            return [newThread, ...prev];
+          }
+        });
+      });
+    } catch (_) { }
+
+    return () => {
+      try {
+        if (socket) socket.disconnect();
+      } catch (_) { }
+    };
+  }, [token, selectedChatId]);
 
   // Auto scroll to bottom on new messages
   useEffect(() => {
@@ -10871,17 +13914,47 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
     if (!replyText.trim() || !selectedChatId || isSending) return;
     setIsSending(true);
     const text = replyText.trim();
-    setReplyText("");
-    // Optimistic
-    setChatHistory(prev => [...prev, { id: "tmp_" + Date.now(), chatId: selectedChatId, sender: "Admin", message: text, createdAt: new Date().toISOString() }]);
+    const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+    console.log("[Native Support Admin] Send button clicked for conversation:", selectedChatId);
+    console.log("[Native Support Admin] API request initiating: POST", `${API_BASE}/chat/admin/reply`);
+
     try {
-      await fetch(`${API_BASE}/chat/admin/reply`, {
+      const res = await fetch(`${API_BASE}/chat/admin/reply`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
         body: JSON.stringify({ chatId: selectedChatId, message: text }),
       });
-    } catch (e) {}
-    setIsSending(false);
+
+      console.log("[Native Support Admin] API response status:", res.status);
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        alert(`❌ Reply failed (${res.status}): ${errData.error || "Permission denied or session expired. Please log in again."}`);
+        setIsSending(false);
+        return;
+      }
+
+      const savedMsg = await res.json();
+      setReplyText("");
+      setChatHistory(prev => {
+        if (prev.some(m => m.id === savedMsg.id)) return prev;
+        return [...prev, savedMsg];
+      });
+
+      setThreads(prev => {
+        const idx = prev.findIndex(t => t.chatId === selectedChatId);
+        if (idx !== -1) {
+          const updated = [...prev];
+          updated[idx] = { ...updated[idx], lastMessage: text, lastSender: "Admin", updatedAt: savedMsg.createdAt || new Date().toISOString() };
+          return updated.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+        }
+        return prev;
+      });
+    } catch (err: any) {
+      alert(`❌ Network error sending reply: ${err?.message || "Failed to reach backend."}`);
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const formatTime = (dateStr?: string) => {
@@ -10895,201 +13968,528 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
     return d.toLocaleDateString("en-BD", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   };
 
+  // Metrics calculation
+  const totalCount = threads.length;
+  const openCount = threads.filter(t => (threadStatuses[t.chatId] || "Open") === "Open").length;
+  const pendingCount = threads.filter(t => threadStatuses[t.chatId] === "Pending").length;
+  const resolvedCount = threads.filter(t => threadStatuses[t.chatId] === "Resolved").length;
+  const unreadCount = threads.filter(t => t.lastSender === "Customer").length;
+
+  // Filtered threads
+  const filteredThreads = useMemo(() => {
+    return threads.filter(t => {
+      const status = threadStatuses[t.chatId] || "Open";
+      if (statusFilter !== "All" && status !== statusFilter) return false;
+      if (searchFilter.trim()) {
+        const q = searchFilter.toLowerCase().trim();
+        const name = (t.customerName || t.displayName || "").toLowerCase();
+        const phone = (t.customerPhone || "").toLowerCase();
+        const msg = (t.lastMessage || "").toLowerCase();
+        const id = (t.chatId || "").toLowerCase();
+        return name.includes(q) || phone.includes(q) || msg.includes(q) || id.includes(q);
+      }
+      return true;
+    });
+  }, [threads, threadStatuses, statusFilter, searchFilter]);
+
   const selectedThread = threads.find(t => t.chatId === selectedChatId);
+  const currentStatus = selectedChatId ? (threadStatuses[selectedChatId] || "Open") : "Open";
 
   return (
-    <div style={{ display: "flex", height: "calc(100vh - 132px)", gap: "0", backgroundColor: "#fff", borderRadius: "12px", border: "1px solid #e2e8f0", overflow: "hidden" }}>
-
-      {/* Left: Thread List */}
-      <div style={{ width: "300px", flexShrink: 0, borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column" }}>
-        <div style={{ padding: "16px 20px", borderBottom: "1px solid #e2e8f0", background: "linear-gradient(135deg, #e63b7a 0%, #ff758c 100%)" }}>
-          <h2 style={{ margin: 0, fontSize: "15px", fontWeight: "800", color: "#fff", display: "flex", alignItems: "center", gap: "8px" }}>
-            <MessageSquare size={18} /> Live Chat Support
-          </h2>
-          <p style={{ margin: "4px 0 0 0", fontSize: "11px", color: "rgba(255,255,255,0.85)", fontWeight: "600" }}>
-            {threads.length} active conversation{threads.length !== 1 ? "s" : ""}
+    <div style={{ display: "flex", flexDirection: "column", gap: "16px", height: "calc(100vh - 120px)" }}>
+      {/* Top Header Metrics & Tawk.to Launch Bar */}
+      <div style={{ backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", borderTop: "4px solid #e63b7a" }}>
+        <div>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <h1 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>
+              🎧 Customer Support Center
+            </h1>
+            <span style={{ backgroundColor: "#dcfce7", color: "#166534", fontSize: "11px", fontWeight: "800", padding: "2px 8px", borderRadius: "12px" }}>
+              ● Live Realtime Sync
+            </span>
+          </div>
+          <p style={{ color: "#64748b", fontSize: "12px", margin: "4px 0 0 0" }}>
+            Centralized customer live chats, Tawk.to integration management, and instant response auto-replies.
           </p>
         </div>
-        <div style={{ flex: 1, overflowY: "auto" }}>
-          {isLoading ? (
-            <div style={{ padding: "40px 20px", textAlign: "center", color: "#94a3b8", fontSize: "13px" }}>Loading threads...</div>
-          ) : threads.length === 0 ? (
-            <div style={{ padding: "60px 20px", textAlign: "center" }}>
-              <div style={{ fontSize: "36px", marginBottom: "10px" }}>💬</div>
-              <div style={{ color: "#94a3b8", fontSize: "13px", fontWeight: "600" }}>No conversations yet</div>
-              <div style={{ color: "#cbd5e1", fontSize: "11px", marginTop: "4px" }}>Customer messages will appear here</div>
-            </div>
-          ) : (
-            threads.map((thread) => (
-              <div
-                key={thread.chatId}
-                onClick={() => setSelectedChatId(thread.chatId)}
-                style={{
-                  padding: "14px 16px",
-                  cursor: "pointer",
-                  backgroundColor: selectedChatId === thread.chatId ? "#fdf2f8" : "transparent",
-                  borderLeft: selectedChatId === thread.chatId ? "3px solid #e63b7a" : "3px solid transparent",
-                  borderBottom: "1px solid #f1f5f9",
-                  transition: "background 0.15s",
-                }}
-                onMouseEnter={e => { if (selectedChatId !== thread.chatId) e.currentTarget.style.backgroundColor = "#f8fafc"; }}
-                onMouseLeave={e => { if (selectedChatId !== thread.chatId) e.currentTarget.style.backgroundColor = "transparent"; }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <div style={{ width: "36px", height: "36px", borderRadius: "50%", background: "linear-gradient(135deg, #e63b7a, #ff758c)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", fontWeight: "800", flexShrink: 0 }}>
-                    {(thread.displayName || thread.customerName || "C").charAt(0).toUpperCase()}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: "800", fontSize: "13px", color: "#1e293b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {thread.displayName || thread.customerName || thread.chatId}
-                    </div>
-                    {thread.customerPhone && (
-                      <div style={{ fontSize: "10.5px", color: "#64748b", fontWeight: "600" }}>📞 {thread.customerPhone}</div>
-                    )}
-                    <div style={{ fontSize: "11px", color: thread.lastSender === "Customer" ? "#475569" : "#059669", fontWeight: "600", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: "2px" }}>
-                      {thread.lastSender === "Admin" ? "You: " : ""}
-                      {thread.lastMessage?.startsWith("data:image") ? "📷 Image" : thread.lastMessage?.substring(0, 40)}
-                    </div>
-                  </div>
-                  <div style={{ fontSize: "10px", color: "#94a3b8", fontWeight: "600", flexShrink: 0 }}>
-                    {formatDate(thread.updatedAt)}
-                  </div>
-                </div>
-                {thread.lastSender === "Customer" && (
-                  <div style={{ marginTop: "6px", marginLeft: "46px" }}>
-                    <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "9px", fontWeight: "800", padding: "2px 7px", borderRadius: "10px" }}>NEW</span>
-                  </div>
-                )}
-              </div>
-            ))
-          )}
+
+        {/* Tawk.to Controls & Quick Actions */}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          {/* Chat Mode Switcher */}
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", backgroundColor: "#f8fafc", padding: "4px 8px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+            <span style={{ fontSize: "11px", fontWeight: "700", color: "#64748b" }}>Storefront Chat:</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  localStorage.setItem("gg_chat_mode", "tawk");
+                  alert("✓ Storefront set to Tawk.to Free Live Chat!\nCustomers will see the Tawk.to widget, and messages will arrive on your Android Tawk.to app.");
+                }
+              }}
+              style={{
+                padding: "4px 10px",
+                borderRadius: "6px",
+                fontSize: "11px",
+                fontWeight: "800",
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: "#059669",
+                color: "#fff"
+              }}
+            >
+              🟢 Tawk.to (App)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  localStorage.setItem("gg_chat_mode", "native");
+                  alert("✓ Storefront set to Native GlowGoodly Chat (Socket.IO)!\nCustomers will chat directly with this Admin Support Inbox in real time.");
+                }
+              }}
+              style={{
+                padding: "4px 10px",
+                borderRadius: "6px",
+                fontSize: "11px",
+                fontWeight: "800",
+                border: "none",
+                cursor: "pointer",
+                backgroundColor: "#e63b7a",
+                color: "#fff"
+              }}
+            >
+              🟣 Native Socket.IO
+            </button>
+          </div>
+
+          <button
+            onClick={() => window.open("https://dashboard.tawk.to", "_blank")}
+            style={{
+              backgroundColor: "#059669",
+              color: "#ffffff",
+              padding: "8px 16px",
+              borderRadius: "6px",
+              border: "none",
+              fontSize: "12.5px",
+              fontWeight: "800",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              boxShadow: "0 2px 6px rgba(5,150,105,0.2)"
+            }}
+          >
+            <ExternalLink size={14} /> Open Tawk.to Live Inbox
+          </button>
+          <button
+            onClick={() => setShowTawkGuide(!showTawkGuide)}
+            style={{
+              backgroundColor: "#f1f5f9",
+              color: "#334155",
+              padding: "8px 14px",
+              borderRadius: "6px",
+              border: "1px solid #cbd5e1",
+              fontSize: "12px",
+              fontWeight: "700",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px"
+            }}
+          >
+            📱 Mobile App Guide
+          </button>
         </div>
       </div>
 
-      {/* Right: Conversation */}
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", backgroundColor: "#f8fafc" }}>
-        {!selectedChatId ? (
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px" }}>
-            <div style={{ fontSize: "56px" }}>💬</div>
-            <div style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b" }}>Select a conversation</div>
-            <div style={{ fontSize: "13px", color: "#94a3b8", fontWeight: "600" }}>Click on a customer thread on the left to start replying</div>
+      {/* Tawk.to Mobile Guide Banner (Collapsible) */}
+      {showTawkGuide && (
+        <div style={{ backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "8px", padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px" }}>
+          <div style={{ fontSize: "12.5px", color: "#166534", lineHeight: "1.6" }}>
+            <div style={{ fontWeight: "800", fontSize: "13px", marginBottom: "4px" }}>📱 Tawk.to Mobile Agent Setup (100% Free Plan)</div>
+            1. Install <b>Tawk.to</b> from Google Play Store or Apple App Store.<br/>
+            2. Log in with your GlowGoodly support email.<br/>
+            3. Select property: <b>GlowGoodly</b> (Property ID: <code style={{ backgroundColor: "#dcfce7", padding: "1px 5px", borderRadius: "4px" }}>6b069014398c563cb23977c4</code>, Widget: <code style={{ backgroundColor: "#dcfce7", padding: "1px 5px", borderRadius: "4px" }}>1k88q5k7e</code>).<br/>
+            4. Enable push notifications to instantly reply to customer questions from your phone 24/7 without opening this Admin Panel!
           </div>
-        ) : (
-          <>
-            {/* Chat Header */}
-            <div style={{ padding: "14px 20px", backgroundColor: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: "12px" }}>
-              <div style={{ width: "36px", height: "36px", borderRadius: "50%", background: "linear-gradient(135deg, #e63b7a, #ff758c)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", fontWeight: "800" }}>
-                {(selectedThread?.displayName || selectedThread?.customerName || "C").charAt(0).toUpperCase()}
-              </div>
-              <div>
-                <div style={{ fontWeight: "800", fontSize: "14px", color: "#1e293b", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <span>{selectedThread?.displayName || selectedThread?.customerName || selectedChatId}</span>
-                  {selectedThread?.customerPhone && (
-                    <span style={{ fontSize: "12px", color: "#64748b", fontWeight: "600" }}>📞 {selectedThread.customerPhone}</span>
-                  )}
-                </div>
-                <div style={{ fontSize: "11px", color: "#059669", fontWeight: "600", display: "flex", alignItems: "center", gap: "4px" }}>
-                  <span style={{ width: "6px", height: "6px", borderRadius: "50%", backgroundColor: "#059669", display: "inline-block" }} />
-                  Active Customer Session ({selectedChatId})
-                </div>
-              </div>
-              <div style={{ marginLeft: "auto", display: "flex", gap: "10px", alignItems: "center" }}>
-                <select
-                  value={assignedAgents[selectedChatId || ""] || ""}
-                  style={{ padding: "6px 12px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700" }}
-                  onChange={async (e) => {
-                    const agent = e.target.value;
-                    if (agent && selectedChatId) {
-                      setAssignedAgents(prev => ({ ...prev, [selectedChatId]: agent }));
-                      try {
-                        await fetch(`${API_BASE}/chat/admin/assign`, {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                          body: JSON.stringify({ chatId: selectedChatId, staffName: agent }),
-                        });
-                      } catch (err) {}
-                    }
-                  }}
-                >
-                  <option value="">👤 Assign Staff Member</option>
-                  {staffList && staffList.length > 0 ? (
-                    staffList.map((s: any) => (
-                      <option key={s.id || s.email} value={s.name}>{s.name} ({s.role || "Staff"})</option>
-                    ))
-                  ) : (
-                    <>
-                      <option value="Sabrina (Beauty Specialist)">Sabrina (Beauty Specialist)</option>
-                      <option value="Tariq (Customer Support)">Tariq (Customer Support)</option>
-                      <option value="Nusrat (Skincare Consultant)">Nusrat (Skincare Consultant)</option>
-                    </>
-                  )}
-                </select>
-                <button
-                  onClick={() => setSelectedChatId(null)}
-                  style={{ background: "#f1f5f9", border: "none", padding: "6px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer", color: "#475569" }}
-                >
-                  ✕ Close
-                </button>
-              </div>
-            </div>
+          <button onClick={() => setShowTawkGuide(false)} style={{ border: "none", background: "none", fontSize: "14px", cursor: "pointer", color: "#166534", fontWeight: "800" }}>✕</button>
+        </div>
+      )}
 
-            {/* Messages */}
-            <div style={{ flex: 1, overflowY: "auto", padding: "16px", display: "flex", flexDirection: "column", gap: "8px" }}>
-              {chatHistory.length === 0 ? (
-                <div style={{ textAlign: "center", marginTop: "60px", color: "#94a3b8", fontSize: "13px", fontWeight: "600" }}>No messages yet in this conversation</div>
-              ) : (
-                chatHistory.map((msg, idx) => {
-                  const isAdmin = msg.sender === "Admin";
-                  const isImg = msg.message?.startsWith("data:image/");
-                  return (
-                    <div key={msg.id || idx} style={{ display: "flex", flexDirection: "column", alignItems: isAdmin ? "flex-end" : "flex-start" }}>
-                      <div style={{ fontSize: "10px", color: "#94a3b8", fontWeight: "700", marginBottom: "3px", padding: "0 4px" }}>
-                        {isAdmin ? "You (Admin)" : "Customer"} • {formatTime(msg.createdAt)}
+      {/* Metrics Row */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "12px" }}>
+        <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+          <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b" }}>TOTAL CONVERSATIONS</div>
+          <div style={{ fontSize: "20px", fontWeight: "800", color: "#0f172a", marginTop: "4px" }}>{totalCount}</div>
+        </div>
+        <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #e2e8f0", borderLeft: "4px solid #3b82f6" }}>
+          <div style={{ fontSize: "11px", fontWeight: "700", color: "#2563eb" }}>OPEN INQUIRIES</div>
+          <div style={{ fontSize: "20px", fontWeight: "800", color: "#1e3a8a", marginTop: "4px" }}>{openCount}</div>
+        </div>
+        <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #e2e8f0", borderLeft: "4px solid #f59e0b" }}>
+          <div style={{ fontSize: "11px", fontWeight: "700", color: "#d97706" }}>PENDING FOLLOW-UP</div>
+          <div style={{ fontSize: "20px", fontWeight: "800", color: "#78350f", marginTop: "4px" }}>{pendingCount}</div>
+        </div>
+        <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #e2e8f0", borderLeft: "4px solid #10b981" }}>
+          <div style={{ fontSize: "11px", fontWeight: "700", color: "#059669" }}>RESOLVED</div>
+          <div style={{ fontSize: "20px", fontWeight: "800", color: "#064e3b", marginTop: "4px" }}>{resolvedCount}</div>
+        </div>
+        <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #e2e8f0", borderLeft: "4px solid #ec4899" }}>
+          <div style={{ fontSize: "11px", fontWeight: "700", color: "#db2777" }}>NEW CUSTOMER MSGS</div>
+          <div style={{ fontSize: "20px", fontWeight: "800", color: "#831843", marginTop: "4px" }}>{unreadCount}</div>
+        </div>
+      </div>
+
+      {/* Three-Panel Support Center Layout */}
+      <div style={{ display: "flex", flex: 1, minHeight: 0, backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", overflow: "hidden" }}>
+        
+        {/* PANEL 1: FOLDERS & SEARCH (Leftmost - 220px) */}
+        <div style={{ width: "220px", flexShrink: 0, borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column", backgroundColor: "#f8fafc" }}>
+          <div style={{ padding: "14px 14px", borderBottom: "1px solid #e2e8f0" }}>
+            <input
+              type="text"
+              placeholder="🔍 Search chat..."
+              value={searchFilter}
+              onChange={e => setSearchFilter(e.target.value)}
+              style={{ width: "100%", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", outline: "none", backgroundColor: "#ffffff" }}
+            />
+          </div>
+          <div style={{ padding: "10px", display: "flex", flexDirection: "column", gap: "4px", flex: 1, overflowY: "auto" }}>
+            <div style={{ fontSize: "10px", fontWeight: "800", color: "#94a3b8", padding: "6px 10px", textTransform: "uppercase", letterSpacing: "0.5px" }}>Status Inboxes</div>
+            {[
+              { id: "All", label: "All Inquiries", count: totalCount, icon: "📁" },
+              { id: "Open", label: "Open Chats", count: openCount, icon: "💬" },
+              { id: "Pending", label: "Pending", count: pendingCount, icon: "⏳" },
+              { id: "Resolved", label: "Resolved", count: resolvedCount, icon: "✅" }
+            ].map(f => (
+              <button
+                key={f.id}
+                onClick={() => setStatusFilter(f.id as any)}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  border: "none",
+                  backgroundColor: statusFilter === f.id ? "#e63b7a" : "transparent",
+                  color: statusFilter === f.id ? "#ffffff" : "#334155",
+                  fontWeight: statusFilter === f.id ? "800" : "600",
+                  fontSize: "12.5px",
+                  cursor: "pointer",
+                  textAlign: "left"
+                }}
+              >
+                <span>{f.icon} {f.label}</span>
+                <span style={{ fontSize: "10.5px", padding: "1px 6px", borderRadius: "8px", backgroundColor: statusFilter === f.id ? "rgba(255,255,255,0.25)" : "#e2e8f0", color: statusFilter === f.id ? "#ffffff" : "#475569" }}>
+                  {f.count}
+                </span>
+              </button>
+            ))}
+
+            <div style={{ fontSize: "10px", fontWeight: "800", color: "#94a3b8", padding: "14px 10px 4px 10px", textTransform: "uppercase", letterSpacing: "0.5px" }}>Channels</div>
+            <div style={{ padding: "6px 10px", fontSize: "12px", color: "#475569", fontWeight: "600", display: "flex", alignItems: "center", gap: "6px" }}>
+              <span>🌐</span> Website Chat <span style={{ marginLeft: "auto", fontSize: "10px", color: "#059669", fontWeight: "800" }}>Active</span>
+            </div>
+            <div style={{ padding: "6px 10px", fontSize: "12px", color: "#475569", fontWeight: "600", display: "flex", alignItems: "center", gap: "6px" }}>
+              <span>🟢</span> Tawk.to Widget <span style={{ marginLeft: "auto", fontSize: "10px", color: "#059669", fontWeight: "800" }}>Free</span>
+            </div>
+          </div>
+        </div>
+
+        {/* PANEL 2: THREAD LIST (Middle - 300px) */}
+        <div style={{ width: "300px", flexShrink: 0, borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column" }}>
+          <div style={{ padding: "12px 16px", borderBottom: "1px solid #e2e8f0", backgroundColor: "#ffffff", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontSize: "13px", fontWeight: "800", color: "#0f172a" }}>
+              {statusFilter === "All" ? "All Conversations" : `${statusFilter} Conversations`}
+            </span>
+            <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>{filteredThreads.length}</span>
+          </div>
+
+          <div style={{ flex: 1, overflowY: "auto" }}>
+            {isLoading && filteredThreads.length === 0 ? (
+              <div style={{ padding: "40px 20px", textAlign: "center", color: "#94a3b8", fontSize: "13px" }}>Loading conversations...</div>
+            ) : filteredThreads.length === 0 ? (
+              <div style={{ padding: "60px 20px", textAlign: "center" }}>
+                <div style={{ fontSize: "32px", marginBottom: "8px" }}>💬</div>
+                <div style={{ color: "#475569", fontSize: "13px", fontWeight: "700" }}>No conversations found</div>
+                <div style={{ color: "#94a3b8", fontSize: "11px", marginTop: "4px" }}>Customer live chats will appear here</div>
+              </div>
+            ) : (
+              filteredThreads.map((thread) => {
+                const custName = thread.customerName || thread.displayName || ("Customer #" + (thread.customerPhone || thread.chatId.replace(/^chat_/, "").slice(-5).toUpperCase()));
+                const initial = (thread.customerName ? thread.customerName.trim().charAt(0) : "C").toUpperCase();
+                const isSelected = selectedChatId === thread.chatId;
+                const status = threadStatuses[thread.chatId] || "Open";
+
+                return (
+                  <div
+                    key={thread.chatId}
+                    onClick={() => setSelectedChatId(thread.chatId)}
+                    style={{
+                      padding: "12px 14px",
+                      cursor: "pointer",
+                      backgroundColor: isSelected ? "#fff0f5" : "#ffffff",
+                      borderLeft: isSelected ? "4px solid #e63b7a" : "4px solid transparent",
+                      borderBottom: "1px solid #f1f5f9",
+                      transition: "background-color 0.1s ease",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      <div style={{ width: "34px", height: "34px", borderRadius: "50%", backgroundColor: isSelected ? "#e63b7a" : "#1e293b", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "13px", fontWeight: "800", flexShrink: 0 }}>
+                        {initial}
                       </div>
-                      <div style={{
-                        backgroundColor: isAdmin ? "#e63b7a" : "#ffffff",
-                        color: isAdmin ? "#fff" : "#1e293b",
-                        padding: isImg ? "6px" : "10px 15px",
-                        borderRadius: isAdmin ? "16px 4px 16px 16px" : "4px 16px 16px 16px",
-                        maxWidth: "70%",
-                        fontSize: "13px",
-                        fontWeight: "500",
-                        lineHeight: "1.5",
-                        boxShadow: isAdmin ? "0 2px 8px rgba(230,59,122,0.25)" : "0 1px 4px rgba(0,0,0,0.07)",
-                        wordBreak: "break-word",
-                      }}>
-                        {isImg ? (
-                          <img src={msg.message} alt="Attachment" style={{ maxWidth: "200px", maxHeight: "200px", borderRadius: "8px", display: "block", objectFit: "cover" }} />
-                        ) : msg.message}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <span style={{ fontWeight: "800", fontSize: "12.5px", color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {custName}
+                          </span>
+                          <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "600" }}>
+                            {formatDate(thread.updatedAt)}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: "11px", color: thread.lastSender === "Customer" ? "#334155" : "#059669", fontWeight: "600", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: "2px" }}>
+                          {thread.lastSender === "Admin" ? "You: " : ""}
+                          {thread.lastMessage?.startsWith("data:image") ? "📷 Image" : thread.lastMessage?.substring(0, 35)}
+                        </div>
+                        <div style={{ display: "flex", gap: "6px", alignItems: "center", marginTop: "4px" }}>
+                          <span style={{ fontSize: "9px", fontWeight: "800", padding: "1px 5px", borderRadius: "4px", backgroundColor: status === "Resolved" ? "#dcfce7" : status === "Pending" ? "#fef3c7" : "#dbeafe", color: status === "Resolved" ? "#166534" : status === "Pending" ? "#92400e" : "#1e40af" }}>
+                            {status}
+                          </span>
+                          {thread.lastSender === "Customer" && (
+                            <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "9px", fontWeight: "800", padding: "1px 5px", borderRadius: "4px" }}>
+                              NEW
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  );
-                })
-              )}
-              <div ref={chatBottomRef} />
-            </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
 
-            {/* Reply Input */}
-            <form onSubmit={handleSendReply} style={{ padding: "12px 16px", backgroundColor: "#fff", borderTop: "1px solid #e2e8f0", display: "flex", gap: "10px", alignItems: "center" }}>
-              <input
-                type="text"
-                placeholder="Type your reply..."
-                value={replyText}
-                onChange={e => setReplyText(e.target.value)}
-                style={{ flex: 1, padding: "10px 16px", borderRadius: "24px", border: "1.5px solid #e2e8f0", fontSize: "13px", fontWeight: "500", outline: "none", backgroundColor: "#f8fafc", color: "#1e293b", transition: "border-color 0.2s" }}
-                onFocus={e => (e.currentTarget.style.borderColor = "#e63b7a")}
-                onBlur={e => (e.currentTarget.style.borderColor = "#e2e8f0")}
-              />
-              <button
-                type="submit"
-                disabled={isSending || !replyText.trim()}
-                style={{ width: "40px", height: "40px", borderRadius: "50%", background: replyText.trim() ? "linear-gradient(135deg, #e63b7a, #ff758c)" : "#e2e8f0", color: replyText.trim() ? "#fff" : "#94a3b8", border: "none", cursor: replyText.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.2s", flexShrink: 0 }}
-              >
-                <Send size={16} />
-              </button>
-            </form>
-          </>
-        )}
+        {/* PANEL 3: CONVERSATION & CUSTOMER PROFILE (Right - Flex 1) */}
+        <div style={{ flex: 1, display: "flex", minWidth: 0, backgroundColor: "#f8fafc" }}>
+          {!selectedChatId ? (
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "40px" }}>
+              <div style={{ fontSize: "48px" }}>💬</div>
+              <div style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b" }}>Select a conversation to reply</div>
+              <div style={{ fontSize: "13px", color: "#64748b", textAlign: "center", maxWidth: "340px" }}>
+                Choose any customer from the list on the left to start live messaging or view their support profile.
+              </div>
+            </div>
+          ) : (
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+              {/* Conversation Top Header */}
+              <div style={{ padding: "12px 18px", backgroundColor: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                <div style={{ width: "36px", height: "36px", borderRadius: "50%", backgroundColor: "#e63b7a", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", fontWeight: "800" }}>
+                  {(selectedThread?.customerName ? selectedThread.customerName.trim().charAt(0) : "C").toUpperCase()}
+                </div>
+                <div>
+                  <div style={{ fontWeight: "800", fontSize: "13.5px", color: "#0f172a" }}>
+                    {selectedThread?.customerName || selectedThread?.displayName || "Customer"}
+                  </div>
+                  <div style={{ fontSize: "11px", color: "#059669", fontWeight: "700", display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span style={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: "#059669", display: "inline-block" }} />
+                    {selectedThread?.customerPhone ? `Mobile: ${selectedThread.customerPhone}` : "Customer Session Active"}
+                  </div>
+                </div>
+
+                <div style={{ marginLeft: "auto", display: "flex", gap: "8px", alignItems: "center" }}>
+                  {/* Status Dropdown */}
+                  <select
+                    value={currentStatus}
+                    onChange={e => updateThreadStatus(selectedChatId, e.target.value as any)}
+                    style={{ padding: "5px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700", backgroundColor: "#fff", cursor: "pointer" }}
+                  >
+                    <option value="Open">Status: Open</option>
+                    <option value="Pending">Status: Pending</option>
+                    <option value="Resolved">Status: Resolved</option>
+                  </select>
+
+                  {/* Assign Staff */}
+                  <select
+                    value={assignedAgents[selectedChatId || ""] || ""}
+                    onChange={e => updateAssignedAgent(selectedChatId, e.target.value)}
+                    style={{ padding: "5px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700", backgroundColor: "#fff", cursor: "pointer" }}
+                  >
+                    <option value="">👤 Assign Agent</option>
+                    {staffList && staffList.length > 0 ? (
+                      staffList.map((s: any) => (
+                        <option key={s.id || s.email} value={s.name}>{s.name} ({s.role || "Staff"})</option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="Sabrina (Beauty Specialist)">Sabrina (Beauty Specialist)</option>
+                        <option value="Tariq (Customer Support)">Tariq (Customer Support)</option>
+                        <option value="Nusrat (Skincare Consultant)">Nusrat (Skincare Consultant)</option>
+                      </>
+                    )}
+                  </select>
+
+                  <button
+                    onClick={() => setSelectedChatId(null)}
+                    style={{ background: "#f1f5f9", border: "1px solid #cbd5e1", padding: "5px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer", color: "#475569" }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              {/* Messages Body */}
+              <div style={{ flex: 1, overflowY: "auto", padding: "16px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                {chatHistory.length === 0 ? (
+                  <div style={{ textAlign: "center", marginTop: "50px", color: "#94a3b8", fontSize: "13px", fontWeight: "600" }}>No messages yet in this conversation</div>
+                ) : (
+                  chatHistory.map((msg, idx) => {
+                    const isAdmin = msg.sender === "Admin";
+                    const isImg = msg.message?.startsWith("data:image/");
+                    return (
+                      <div key={msg.id || idx} style={{ display: "flex", flexDirection: "column", alignItems: isAdmin ? "flex-end" : "flex-start" }}>
+                        <div style={{ fontSize: "10px", color: "#64748b", fontWeight: "700", marginBottom: "3px", padding: "0 4px" }}>
+                          {isAdmin ? "You (Admin)" : (selectedThread?.customerName || "Customer")} • {formatTime(msg.createdAt)}
+                        </div>
+                        <div style={{
+                          backgroundColor: isAdmin ? "#e63b7a" : "#ffffff",
+                          color: isAdmin ? "#ffffff" : "#1e293b",
+                          padding: isImg ? "6px" : "10px 14px",
+                          borderRadius: isAdmin ? "12px 2px 12px 12px" : "2px 12px 12px 12px",
+                          maxWidth: "70%",
+                          fontSize: "13px",
+                          fontWeight: "500",
+                          lineHeight: "1.5",
+                          border: isAdmin ? "none" : "1px solid #e2e8f0",
+                          wordBreak: "break-word",
+                          boxShadow: "0 1px 2px rgba(0,0,0,0.04)"
+                        }}>
+                          {isImg ? (
+                            <img src={msg.message} alt="Attachment" style={{ maxWidth: "200px", maxHeight: "200px", borderRadius: "6px", display: "block", objectFit: "cover" }} />
+                          ) : msg.message}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={chatBottomRef} />
+              </div>
+
+              {/* Quick Reply / Auto Reply Templates Bar (Including Sub-Area) */}
+              <div style={{ padding: "8px 16px", backgroundColor: "#fdf2f8", borderTop: "1px solid #fbcfe8", display: "flex", gap: "8px", overflowX: "auto", alignItems: "center" }}>
+                <span style={{ fontSize: "11px", fontWeight: "800", color: "#e63b7a", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "4px" }}>
+                  ⚡ Auto Replies:
+                </span>
+                {[
+                  { label: "🚚 ডেলিভারি চার্জ ও সময় (সব এরিয়া)", text: "আসসালামু আলাইকুম। ঢাকার ভেতরে ডেলিভারি চার্জ ৭০ টাকা (১-২ দিন), সাব-এরিয়া (সাভার, গাজীপুর, কেরানীগঞ্জ, নারায়ণগঞ্জ) ১০০ টাকা (২-৩ দিন) এবং ঢাকার বাইরে ১৩০ টাকা (২-৩ দিন)। ক্যাশ অন ডেলিভারি (Cash on Delivery) সুবিধা আছে।" },
+                  { label: "💯 ১০০% অরিজিনাল কিনা", text: "জি, GlowGoodly-এর প্রতিটি পণ্য শতভাগ আসল ও অথেন্টিক। আমরা সরাসরি অফিসিয়াল ব্র্যান্ড ও অনুমোদিত সোর্স থেকে পণ্য আমদানি করি।" },
+                  { label: "💳 পেমেন্ট পদ্ধতি", text: "আমরা ক্যাশ অন ডেলিভারি (Cash on Delivery) এবং বিকাশ (bKash) পেমেন্ট সুবিধা দিচ্ছি।" },
+                  { label: "📦 অর্ডার করার নিয়ম", text: "অর্ডার নিশ্চিত করতে অনুগ্রহ করে আপনার নাম, সম্পূর্ণ ঠিকানা এবং সচল মোবাইল নম্বরটি লিখে পাঠিয়ে দিন।" },
+                  { label: "🌸 অর্ডার কনফার্মেশন", text: "আপনার অর্ডারটি সফলভাবে গ্রহণ করা হয়েছে। খুব শীঘ্রই আমাদের প্রতিনিধি আপনার সাথে যোগাযোগ করবেন। ধন্যবাদ!" },
+                  { label: "👋 বিদায় / ধন্যবাদ", text: "GlowGoodly-এর সাথে থাকার জন্য ধন্যবাদ! আপনার আর কোনো জিজ্ঞাসা থাকলে নির্দ্বিধায় জানান।" }
+                ].map((tpl, tIdx) => (
+                  <button
+                    key={tIdx}
+                    type="button"
+                    onClick={() => setReplyText(tpl.text)}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "16px",
+                      border: "1px solid #f472b6",
+                      backgroundColor: "#ffffff",
+                      color: "#9d174d",
+                      fontSize: "11px",
+                      fontWeight: "700",
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                      transition: "all 0.15s ease"
+                    }}
+                    onMouseEnter={e => { e.currentTarget.style.backgroundColor = "#e63b7a"; e.currentTarget.style.color = "#ffffff"; }}
+                    onMouseLeave={e => { e.currentTarget.style.backgroundColor = "#ffffff"; e.currentTarget.style.color = "#9d174d"; }}
+                    title="Click to insert auto reply template"
+                  >
+                    {tpl.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Reply Input Form */}
+              <form onSubmit={handleSendReply} style={{ padding: "12px 16px", backgroundColor: "#fff", borderTop: "1px solid #e2e8f0", display: "flex", gap: "10px", alignItems: "center" }}>
+                <input
+                  type="text"
+                  placeholder="Type your reply to customer..."
+                  value={replyText}
+                  onChange={e => setReplyText(e.target.value)}
+                  style={{ flex: 1, padding: "10px 16px", borderRadius: "6px", border: "1.5px solid #cbd5e1", fontSize: "13px", fontWeight: "500", outline: "none", backgroundColor: "#ffffff", color: "#1e293b" }}
+                />
+                <button
+                  type="submit"
+                  disabled={isSending || !replyText.trim()}
+                  style={{ height: "40px", padding: "0 18px", borderRadius: "6px", backgroundColor: replyText.trim() ? "#e63b7a" : "#e2e8f0", color: replyText.trim() ? "#ffffff" : "#94a3b8", border: "none", cursor: replyText.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", fontWeight: "700", fontSize: "13px" }}
+                >
+                  <Send size={15} /> Send
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* Customer Dossier Drawer (Rightmost Column when thread selected) */}
+          {selectedChatId && selectedThread && (
+            <div style={{ width: "240px", flexShrink: 0, borderLeft: "1px solid #e2e8f0", backgroundColor: "#ffffff", padding: "16px", display: "flex", flexDirection: "column", gap: "16px", overflowY: "auto" }}>
+              <div>
+                <div style={{ fontSize: "11px", fontWeight: "800", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.5px" }}>Customer Profile</div>
+                <div style={{ fontSize: "14px", fontWeight: "800", color: "#0f172a", marginTop: "4px" }}>
+                  {selectedThread.customerName || selectedThread.displayName || "Anonymous Customer"}
+                </div>
+                {selectedThread.customerPhone && (
+                  <div style={{ fontSize: "12px", color: "#2563eb", fontWeight: "700", marginTop: "2px" }}>
+                    📞 {selectedThread.customerPhone}
+                  </div>
+                )}
+                <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px", fontFamily: "monospace" }}>
+                  ID: {selectedThread.chatId}
+                </div>
+              </div>
+
+              {selectedThread.customerPhone && (
+                <div style={{ display: "flex", gap: "6px" }}>
+                  <a
+                    href={`tel:${selectedThread.customerPhone}`}
+                    style={{ flex: 1, textAlign: "center", padding: "6px 8px", borderRadius: "6px", backgroundColor: "#eff6ff", color: "#1d4ed8", fontSize: "11px", fontWeight: "800", textDecoration: "none" }}
+                  >
+                    Call Customer
+                  </a>
+                  <a
+                    href={`https://wa.me/880${selectedThread.customerPhone.replace(/^0+/, "")}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ flex: 1, textAlign: "center", padding: "6px 8px", borderRadius: "6px", backgroundColor: "#ecfdf5", color: "#047857", fontSize: "11px", fontWeight: "800", textDecoration: "none" }}
+                  >
+                    WhatsApp
+                  </a>
+                </div>
+              )}
+
+              <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "12px" }}>
+                <div style={{ fontSize: "11px", fontWeight: "800", color: "#94a3b8", textTransform: "uppercase" }}>Channel Info</div>
+                <div style={{ fontSize: "12px", color: "#334155", fontWeight: "600", marginTop: "4px" }}>
+                  🌐 GlowGoodly Storefront Chat
+                </div>
+                <div style={{ fontSize: "11px", color: "#059669", marginTop: "2px" }}>
+                  Socket.IO Active Room: <code style={{ fontSize: "10px" }}>chat_{selectedThread.chatId}</code>
+                </div>
+              </div>
+
+              <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "12px" }}>
+                <div style={{ fontSize: "11px", fontWeight: "800", color: "#94a3b8", textTransform: "uppercase" }}>Assigned Agent</div>
+                <div style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a", marginTop: "4px" }}>
+                  {assignedAgents[selectedThread.chatId] || "Unassigned"}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -11105,10 +14505,10 @@ function AbandonedCartsPanel({ token }: { token: string | null }) {
   const fetchCarts = async () => {
     try {
       const res = await fetch(`${API_BASE}/admin/abandoned-carts`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeader(token)
       });
       if (res.ok) setCarts(await res.json());
-    } catch (e) {}
+    } catch (e) { }
     setLoading(false);
   };
 
@@ -11118,7 +14518,7 @@ function AbandonedCartsPanel({ token }: { token: string | null }) {
     try {
       const res = await fetch(`${API_BASE}/admin/abandoned-carts/notify`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
         body: JSON.stringify({ cartId, method: "Email & SMS" })
       });
       if (res.ok) {
@@ -11159,7 +14559,7 @@ function AbandonedCartsPanel({ token }: { token: string | null }) {
                   <div key={idx} style={{ fontSize: "12px" }}>• {i.productName} (x{i.quantity})</div>
                 ))}
               </td>
-              <td style={{ padding: "10px", fontWeight: "800", color: "#e63b7a" }}>৳{c.cartTotal}</td>
+              <td style={{ padding: "10px", fontWeight: "800", color: "#e63b7a" }}>Tk {c.cartTotal}</td>
               <td style={{ padding: "10px" }}>
                 <span className={`badge ${c.reminderSent ? "badge-info" : "badge-warning"}`}>
                   {c.reminderSent ? "Notified" : "Abandoned"}
@@ -11192,7 +14592,7 @@ function UpsellOffersPanel({ token }: { token: string | null }) {
     try {
       const res = await fetch(`${API_BASE}/admin/upsells`);
       if (res.ok) setRules(await res.json());
-    } catch (e) {}
+    } catch (e) { }
   };
 
   useEffect(() => { fetchUpsells(); }, []);
@@ -11202,7 +14602,7 @@ function UpsellOffersPanel({ token }: { token: string | null }) {
     try {
       const res = await fetch(`${API_BASE}/admin/upsells`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
         body: JSON.stringify(form)
       });
       if (res.ok) {
@@ -11210,7 +14610,7 @@ function UpsellOffersPanel({ token }: { token: string | null }) {
         setForm({ triggerProduct: "", suggestedProduct: "", discountPercentage: "15", offerMessage: "" });
         fetchUpsells();
       }
-    } catch (e) {}
+    } catch (e) { }
   };
 
   return (
@@ -11273,10 +14673,10 @@ function InfluencersPanel({ token }: { token: string | null }) {
   const fetchInfluencers = async () => {
     try {
       const res = await fetch(`${API_BASE}/admin/influencers`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeader(token)
       });
       if (res.ok) setList(await res.json());
-    } catch (e) {}
+    } catch (e) { }
   };
 
   useEffect(() => { fetchInfluencers(); }, [token]);
@@ -11286,7 +14686,7 @@ function InfluencersPanel({ token }: { token: string | null }) {
     try {
       const res = await fetch(`${API_BASE}/admin/influencers`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
         body: JSON.stringify(form)
       });
       if (res.ok) {
@@ -11294,7 +14694,7 @@ function InfluencersPanel({ token }: { token: string | null }) {
         setForm({ name: "", email: "", promoCode: "", commissionRate: "10" });
         fetchInfluencers();
       }
-    } catch (e) {}
+    } catch (e) { }
   };
 
   return (
@@ -11317,8 +14717,8 @@ function InfluencersPanel({ token }: { token: string | null }) {
                 <td style={{ padding: "10px", fontWeight: "700" }}>{inf.name}<br /><span style={{ fontSize: "11px", color: "#64748b" }}>{inf.email}</span></td>
                 <td style={{ padding: "10px" }}><span className="badge badge-info" style={{ fontFamily: "monospace", fontSize: "13px" }}>{inf.promoCode}</span></td>
                 <td style={{ padding: "10px", fontWeight: "700" }}>{inf.commissionRate}%</td>
-                <td style={{ padding: "10px", fontWeight: "800", color: "#059669" }}>৳{inf.totalSalesGenerated?.toLocaleString()}</td>
-                <td style={{ padding: "10px", fontWeight: "800", color: "#e63b7a" }}>৳{inf.totalCommissionEarned?.toLocaleString()}</td>
+                <td style={{ padding: "10px", fontWeight: "800", color: "#059669" }}>Tk {inf.totalSalesGenerated?.toLocaleString()}</td>
+                <td style={{ padding: "10px", fontWeight: "800", color: "#e63b7a" }}>Tk {inf.totalCommissionEarned?.toLocaleString()}</td>
               </tr>
             ))}
           </tbody>
@@ -11341,28 +14741,33 @@ function InfluencersPanel({ token }: { token: string | null }) {
 // TOP CUSTOMERS LEADERBOARD PANEL
 // ═══════════════════════════════════════════
 function TopCustomersPanel({ customerList, orders }: { customerList: any[]; orders: any[] }) {
-  const topList = useMemo(() => {
-    if (customerList && customerList.length > 0) {
-      return customerList.map((c) => {
-        const custOrders = orders.filter(o => (o.customerEmail && o.customerEmail === c.email) || (o.customerPhone && o.customerPhone === c.phone));
-        const totalSpend = custOrders.reduce((sum, o) => sum + (parseFloat(o.total || o.totalAmount) || 0), 0) || Math.floor(Math.random() * 25000) + 3000;
-        const orderCount = custOrders.length || Math.floor(Math.random() * 8) + 1;
-        return { ...c, totalSpend, orderCount };
-      }).sort((a, b) => b.totalSpend - a.totalSpend);
+  const [availableOffers, setAvailableOffers] = useState<any[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("glowgoodly_available_offers");
+        if (saved) return JSON.parse(saved);
+      } catch (e) { }
     }
+    return [];
+  });
 
-    // Fallback: Aggregate directly from real orders!
+  const topList = useMemo(() => {
+    // Group and aggregate real customer purchase history strictly from orders!
     const custMap = new Map<string, { id: string; name: string; phone: string; email: string; orderCount: number; totalSpend: number }>();
+
     orders.forEach((o, idx) => {
-      const key = o.customerPhone || o.customerEmail || o.customerName || `cust-${idx}`;
-      const name = o.customerName || o.name || "Valued Customer";
       const phone = o.customerPhone || o.phone || "";
       const email = o.customerEmail || o.email || "";
+      const name = o.customerName || o.name || (phone ? `Customer (${phone})` : "Valued Customer");
+      const key = (phone || email || name || `cust-${idx}`).toLowerCase().trim();
       const spend = parseFloat(o.total || o.totalAmount || 0) || 0;
 
       const existing = custMap.get(key) || { id: key, name, phone, email, orderCount: 0, totalSpend: 0 };
       existing.orderCount += 1;
       existing.totalSpend += spend;
+      if (!existing.phone && phone) existing.phone = phone;
+      if (!existing.email && email) existing.email = email;
+      if ((!existing.name || existing.name === "Valued Customer") && name) existing.name = name;
       custMap.set(key, existing);
     });
 
@@ -11370,55 +14775,79 @@ function TopCustomersPanel({ customerList, orders }: { customerList: any[]; orde
       return Array.from(custMap.values()).sort((a, b) => b.totalSpend - a.totalSpend);
     }
 
-    return [
-      { id: "cust-1", name: "Sadia Rahman", phone: "01711223344", email: "sadia@gmail.com", orderCount: 8, totalSpend: 18450 },
-      { id: "cust-2", name: "Tania Akter", phone: "01822334455", email: "tania@gmail.com", orderCount: 6, totalSpend: 14200 },
-      { id: "cust-3", name: "Farhana Islam", phone: "01933445566", email: "farhana@gmail.com", orderCount: 5, totalSpend: 11800 },
-      { id: "cust-4", name: "Nusrat Jahan", phone: "01644556677", email: "nusrat@gmail.com", orderCount: 4, totalSpend: 9500 },
-      { id: "cust-5", name: "Mehnaz Chowdhury", phone: "01555667788", email: "mehnaz@gmail.com", orderCount: 3, totalSpend: 7200 }
-    ];
-  }, [customerList, orders]);
+    return [];
+  }, [orders]);
+
+  const handleSendOfferEmail = (c: any) => {
+    const offerSummary = availableOffers.length > 0
+      ? availableOffers.map(o => `• ${o.title}: Coupon Code "${o.code}" (${o.discountAmount}${o.discountType === 'percentage' ? '%' : ' Tk'} OFF${o.minOrderAmount ? `, Min Order Tk ${o.minOrderAmount}` : ''})`).join('\n')
+      : "• VIP Exclusive: Coupon Code 'GLOWVIP15' for 15% OFF your next order!";
+
+    const emailSubject = `Special VIP Gift for ${c.name} 🌸 Exclusive GlowGoodly Offers`;
+    const emailBody = `Dear ${c.name},\n\nThank you for being one of our most valued customers at GlowGoodly!\n\nAs a token of our appreciation, here are our current exclusive offers and discount codes just for you:\n\n${offerSummary}\n\nVisit our online store to enjoy 100% authentic Korean & international beauty essentials:\nhttps://glowgoodly.com\n\nWarm regards,\nGlowGoodly Customer Care`;
+
+    if (c.email && c.email.includes("@") && !c.email.includes("@glowgoodly.customer")) {
+      window.open(`mailto:${c.email}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`);
+    } else {
+      const msg = `Dispatching offer to ${c.name} (${c.phone || "VIP"}):\n\n${offerSummary}`;
+      alert(msg);
+    }
+  };
 
   return (
-    <div style={{ backgroundColor: "#fff", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "24px" }}>
-      <h2 style={{ fontSize: "18px", fontWeight: "800", marginBottom: "16px" }}>🏆 Top Loyal Customer Leaderboard</h2>
-      <table className="admin-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-        <thead>
-          <tr style={{ backgroundColor: "#f8fafc", textAlign: "left" }}>
-            <th style={{ padding: "10px" }}>Rank</th>
-            <th style={{ padding: "10px" }}>Customer Name</th>
-            <th style={{ padding: "10px" }}>Contact</th>
-            <th style={{ padding: "10px", textAlign: "center" }}>Total Orders</th>
-            <th style={{ padding: "10px", textAlign: "right" }}>Lifetime Spend</th>
-            <th style={{ padding: "10px", textAlign: "center" }}>Loyalty Tier</th>
-            <th style={{ padding: "10px", textAlign: "center" }}>Send Offer</th>
-          </tr>
-        </thead>
-        <tbody>
-          {topList.map((c, idx) => (
-            <tr key={c.id || idx} style={{ borderBottom: "1px solid #edf2f7" }}>
-              <td style={{ padding: "10px", fontWeight: "900" }}>#{idx + 1}</td>
-              <td style={{ padding: "10px", fontWeight: "700" }}>{c.name}</td>
-              <td style={{ padding: "10px" }}>{c.phone || c.email}</td>
-              <td style={{ padding: "10px", textAlign: "center", fontWeight: "700" }}>{c.orderCount} orders</td>
-              <td style={{ padding: "10px", textAlign: "right", fontWeight: "900", color: "#e63b7a" }}>৳{c.totalSpend.toLocaleString()}</td>
-              <td style={{ padding: "10px", textAlign: "center" }}>
-                <span className={`badge ${idx === 0 ? "badge-danger" : idx < 3 ? "badge-warning" : "badge-info"}`}>
-                  {idx === 0 ? "VIP Platinum 👑" : idx < 3 ? "Gold Member ⭐" : "Silver Customer"}
-                </span>
-              </td>
-              <td style={{ padding: "10px", textAlign: "center" }}>
-                <button onClick={() => {
-                  const promo = prompt(`Send VIP Exclusive Offer SMS/Email to ${c.name} (${c.phone || c.email}):`, "Get 15% OFF with VIP Coupon: GLOWVIP15");
-                  if (promo) alert(`Offer dispatched to ${c.name} via Host API Gateway!`);
-                }} style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>
-                  🎁 Send Offer
-                </button>
-              </td>
+    <div style={{ backgroundColor: "#fff", borderRadius: "8px", border: "1px solid #e2e8f0", padding: "24px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
+        <div>
+          <h2 style={{ fontSize: "18px", fontWeight: "800", margin: 0, color: "#0f172a" }}>🏆 Top Loyal Customer Leaderboard</h2>
+          <p style={{ fontSize: "12.5px", color: "#64748b", margin: "4px 0 0 0" }}>Ranked strictly by total purchase volume in BDT from real completed customer orders.</p>
+        </div>
+      </div>
+
+      {topList.length === 0 ? (
+        <div style={{ textAlign: "center", padding: "60px 20px", color: "#64748b" }}>
+          <div style={{ fontSize: "36px", marginBottom: "8px" }}>👑</div>
+          <div style={{ fontSize: "15px", fontWeight: "700", color: "#0f172a" }}>No Customer Purchases Recorded Yet</div>
+          <p style={{ fontSize: "13px", color: "#94a3b8", margin: "4px 0 0 0" }}>As real customer orders are placed, the top purchasers will automatically rank here without any mock data.</p>
+        </div>
+      ) : (
+        <table className="admin-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+          <thead>
+            <tr style={{ backgroundColor: "#f8fafc", textAlign: "left" }}>
+              <th style={{ padding: "10px" }}>Rank</th>
+              <th style={{ padding: "10px" }}>Customer Name</th>
+              <th style={{ padding: "10px" }}>Contact</th>
+              <th style={{ padding: "10px", textAlign: "center" }}>Total Orders</th>
+              <th style={{ padding: "10px", textAlign: "right" }}>Lifetime Spend</th>
+              <th style={{ padding: "10px", textAlign: "center" }}>Loyalty Tier</th>
+              <th style={{ padding: "10px", textAlign: "center" }}>Send Offer</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {topList.map((c, idx) => (
+              <tr key={c.id || idx} style={{ borderBottom: "1px solid #edf2f7" }}>
+                <td style={{ padding: "10px", fontWeight: "900" }}>#{idx + 1}</td>
+                <td style={{ padding: "10px", fontWeight: "700", color: "#0f172a" }}>{c.name}</td>
+                <td style={{ padding: "10px", color: "#475569" }}>{c.phone || c.email || "N/A"}</td>
+                <td style={{ padding: "10px", textAlign: "center", fontWeight: "700" }}>{c.orderCount} orders</td>
+                <td style={{ padding: "10px", textAlign: "right", fontWeight: "900", color: "#e63b7a" }}>Tk {c.totalSpend.toLocaleString()}</td>
+                <td style={{ padding: "10px", textAlign: "center" }}>
+                  <span className={`badge ${idx === 0 ? "badge-danger" : idx < 3 ? "badge-warning" : "badge-info"}`}>
+                    {idx === 0 ? "VIP Platinum 👑" : idx < 3 ? "Gold Member ⭐" : "Silver Customer"}
+                  </span>
+                </td>
+                <td style={{ padding: "10px", textAlign: "center" }}>
+                  <button
+                    onClick={() => handleSendOfferEmail(c)}
+                    style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "6px 14px", borderRadius: "4px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                  >
+                    ✉️ Send Offer
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
@@ -11443,10 +14872,27 @@ function DamageProductsPanel({ logs, setLogs }: { logs: Array<any>; setLogs: Rea
       lossAmount: parseFloat(form.lossAmount) || 0,
       date: new Date().toISOString().slice(0, 10)
     };
-    setLogs(prev => [newItem, ...prev]);
+    const updated = [newItem, ...logs];
+    setLogs(updated);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("gg_damaged_products_log", JSON.stringify(updated));
+      } catch (e) { }
+    }
     setForm({ productName: "", qty: "1", type: "Damaged in Shipping", lossAmount: "" });
     setShowModal(false);
-    alert("Damage & Return entry logged successfully!");
+    alert(`Damaged item logged! Tk ${newItem.lossAmount} has been deducted from your store net profit calculations.`);
+  };
+
+  const handleDelete = (id: string) => {
+    if (!confirm("Are you sure you want to delete this damage log? The financial deduction will be removed and restored to your calculation.")) return;
+    const updated = logs.filter(x => x.id !== id);
+    setLogs(updated);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("gg_damaged_products_log", JSON.stringify(updated));
+      } catch (e) { }
+    }
   };
 
   return (
@@ -11454,7 +14900,7 @@ function DamageProductsPanel({ logs, setLogs }: { logs: Array<any>; setLogs: Rea
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
         <div>
           <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>📦 Damage & Returned Products Loss Log</h2>
-          <p style={{ fontSize: "13px", color: "#64748b", margin: "4px 0 0 0" }}>Track broken, damaged in courier, or returned items and calculate financial loss (৳).</p>
+          <p style={{ fontSize: "13px", color: "#64748b", margin: "4px 0 0 0" }}>Track broken, damaged in courier, or returned items and calculate financial loss (BDT).</p>
         </div>
         <button onClick={() => setShowModal(true)} style={{ backgroundColor: "#ef4444", color: "#fff", border: "none", padding: "10px 18px", borderRadius: "6px", fontWeight: "800", cursor: "pointer" }}>
           + LOG DAMAGED / RETURNED ITEM
@@ -11463,8 +14909,8 @@ function DamageProductsPanel({ logs, setLogs }: { logs: Array<any>; setLogs: Rea
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "16px", marginBottom: "20px" }}>
         <div style={{ padding: "16px", backgroundColor: "#fee2e2", borderRadius: "8px", border: "1px solid #fca5a5" }}>
-          <div style={{ fontSize: "12px", fontWeight: "800", color: "#991b1b" }}>TOTAL FINANCIAL LOSS (৳)</div>
-          <div style={{ fontSize: "24px", fontWeight: "900", color: "#dc2626", marginTop: "4px" }}>৳{totalLoss.toLocaleString()}</div>
+          <div style={{ fontSize: "12px", fontWeight: "800", color: "#991b1b" }}>TOTAL FINANCIAL LOSS (BDT)</div>
+          <div style={{ fontSize: "24px", fontWeight: "900", color: "#dc2626", marginTop: "4px" }}>Tk {totalLoss.toLocaleString()}</div>
         </div>
         <div style={{ padding: "16px", backgroundColor: "#fef3c7", borderRadius: "8px", border: "1px solid #fde68a" }}>
           <div style={{ fontSize: "12px", fontWeight: "800", color: "#92400e" }}>TOTAL LOGGED ITEMS</div>
@@ -11484,7 +14930,7 @@ function DamageProductsPanel({ logs, setLogs }: { logs: Array<any>; setLogs: Rea
             <th style={{ textAlign: "center" }}>QTY</th>
             <th>REASON / TYPE</th>
             <th>DATE LOGGED</th>
-            <th>FINANCIAL LOSS (৳)</th>
+            <th>FINANCIAL LOSS (BDT)</th>
             <th style={{ textAlign: "center" }}>ACTION</th>
           </tr>
         </thead>
@@ -11496,9 +14942,9 @@ function DamageProductsPanel({ logs, setLogs }: { logs: Array<any>; setLogs: Rea
               <td style={{ textAlign: "center", fontWeight: "800", color: "#ef4444" }}>{item.qty} pcs</td>
               <td><span className="badge badge-warning">{item.type}</span></td>
               <td>{item.date}</td>
-              <td style={{ fontWeight: "900", color: "#dc2626" }}>৳{item.lossAmount}</td>
+              <td style={{ fontWeight: "900", color: "#dc2626" }}>Tk {item.lossAmount}</td>
               <td style={{ textAlign: "center" }}>
-                <button onClick={() => setLogs(logs.filter(x => x.id !== item.id))} style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>Delete</button>
+                <button onClick={() => handleDelete(item.id)} style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "6px 14px", borderRadius: "4px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}>Delete</button>
               </td>
             </tr>
           ))}
@@ -11519,7 +14965,7 @@ function DamageProductsPanel({ logs, setLogs }: { logs: Array<any>; setLogs: Rea
                 <input type="number" required min="1" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px" }} />
               </div>
               <div>
-                <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Total Loss (৳) *</label>
+                <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Total Loss (BDT) *</label>
                 <input type="number" required placeholder="290" value={form.lossAmount} onChange={e => setForm({ ...form, lossAmount: e.target.value })} style={{ width: "100%", padding: "8px", border: "1px solid #cbd5e1", borderRadius: "6px" }} />
               </div>
             </div>
@@ -11552,10 +14998,10 @@ function SupportTicketsPanel({ token }: { token: string | null }) {
   const fetchTickets = async () => {
     try {
       const res = await fetch(`${API_BASE}/admin/tickets`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeader(token)
       });
       if (res.ok) setTickets(await res.json());
-    } catch (e) {}
+    } catch (e) { }
   };
 
   useEffect(() => { fetchTickets(); }, [token]);
@@ -11564,11 +15010,11 @@ function SupportTicketsPanel({ token }: { token: string | null }) {
     try {
       const res = await fetch(`${API_BASE}/admin/tickets/${id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
         body: JSON.stringify({ status })
       });
       if (res.ok) { fetchTickets(); }
-    } catch (e) {}
+    } catch (e) { }
   };
 
   return (
@@ -11670,9 +15116,9 @@ function MenuBuilderPanel() {
   const [newFooterTitle, setNewFooterTitle] = useState("");
   const [newFooterUrl, setNewFooterUrl] = useState("");
 
-  const [localCategories, setLocalCategories] = useState<{id: string; name: string; parentId?: string; slug?: string}[]>([]);
+  const [localCategories, setLocalCategories] = useState<{ id: string; name: string; parentId?: string; slug?: string }[]>([]);
   React.useEffect(() => {
-    fetch(`${API_BASE}/categories`).then(r => r.json()).then(d => setLocalCategories(d.data || d || [])).catch(() => {});
+    fetch(`${API_BASE}/categories`).then(r => r.json()).then(d => setLocalCategories(d.data || d || [])).catch(() => { });
   }, []);
 
   const handleAddHeaderLink = (e: React.FormEvent) => {
@@ -11830,10 +15276,10 @@ function AuditLogsPanel({ token }: { token: string | null }) {
     const fetchLogs = async () => {
       try {
         const res = await fetch(`${API_BASE}/admin/audit-logs`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: getAuthHeader(token)
         });
         if (res.ok) setLogs(await res.json());
-      } catch (e) {}
+      } catch (e) { }
     };
     fetchLogs();
   }, [token]);
@@ -11913,10 +15359,10 @@ function BatchExpiryPanel({ token }: { token: string | null }) {
   const fetchBatches = async () => {
     try {
       const res = await fetch(`${API_BASE}/admin/batches`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeader(token)
       });
       if (res.ok) setBatches(await res.json());
-    } catch (e) {}
+    } catch (e) { }
   };
 
   useEffect(() => { fetchBatches(); }, [token]);
@@ -11926,7 +15372,7 @@ function BatchExpiryPanel({ token }: { token: string | null }) {
     try {
       const res = await fetch(`${API_BASE}/admin/batches`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
         body: JSON.stringify(form)
       });
       if (res.ok) {
@@ -11934,7 +15380,7 @@ function BatchExpiryPanel({ token }: { token: string | null }) {
         setForm({ productName: "", brandName: "", quantityReceived: "50", expiryDate: "" });
         fetchBatches();
       }
-    } catch (e) {}
+    } catch (e) { }
   };
 
   return (
@@ -11994,10 +15440,10 @@ function SubscriptionsPanel({ token }: { token: string | null }) {
     const fetchSubs = async () => {
       try {
         const res = await fetch(`${API_BASE}/admin/subscriptions`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: getAuthHeader(token)
         });
         if (res.ok) setSubs(await res.json());
-      } catch (e) {}
+      } catch (e) { }
     };
     fetchSubs();
   }, [token]);
@@ -12022,7 +15468,7 @@ function SubscriptionsPanel({ token }: { token: string | null }) {
               <td style={{ padding: "10px", fontWeight: "700" }}>{s.customerName}<br /><span style={{ fontSize: "11px", color: "#64748b" }}>{s.customerPhone}</span></td>
               <td style={{ padding: "10px", fontWeight: "700", color: "#e63b7a" }}>{s.planName}</td>
               <td style={{ padding: "10px" }}>{s.frequency}</td>
-              <td style={{ padding: "10px", fontWeight: "800" }}>৳{s.monthlyPrice} <span style={{ fontSize: "11px", color: "#059669" }}>({s.discountPercent}% OFF)</span></td>
+              <td style={{ padding: "10px", fontWeight: "800" }}>Tk {s.monthlyPrice} <span style={{ fontSize: "11px", color: "#059669" }}>({s.discountPercent}% OFF)</span></td>
               <td style={{ padding: "10px", fontWeight: "700" }}>{s.nextDeliveryDate}</td>
               <td style={{ padding: "10px" }}><span className="badge badge-success">{s.status}</span></td>
             </tr>
@@ -12073,10 +15519,10 @@ function CustomerWalletPanel({ token, customerList }: { token: string | null; cu
   const fetchWallets = async () => {
     try {
       const res = await fetch(`${API_BASE}/admin/wallet`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeader(token)
       });
       if (res.ok) setWallets(await res.json());
-    } catch (e) {}
+    } catch (e) { }
   };
 
   useEffect(() => { fetchWallets(); }, [token]);
@@ -12086,7 +15532,7 @@ function CustomerWalletPanel({ token, customerList }: { token: string | null; cu
     try {
       const res = await fetch(`${API_BASE}/admin/wallet/credit`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
         body: JSON.stringify(creditForm)
       });
       if (res.ok) {
@@ -12094,7 +15540,7 @@ function CustomerWalletPanel({ token, customerList }: { token: string | null; cu
         setCreditForm({ customerPhone: "", customerName: "", amount: "", reason: "Store Credit Refund" });
         fetchWallets();
       }
-    } catch (e) {}
+    } catch (e) { }
   };
 
   return (
@@ -12115,7 +15561,7 @@ function CustomerWalletPanel({ token, customerList }: { token: string | null; cu
               <tr key={w.id} style={{ borderBottom: "1px solid #edf2f7" }}>
                 <td style={{ padding: "10px", fontWeight: "700" }}>{w.customerName}</td>
                 <td style={{ padding: "10px" }}>{w.customerPhone}<br /><span style={{ fontSize: "11px", color: "#64748b" }}>{w.customerEmail}</span></td>
-                <td style={{ padding: "10px", fontWeight: "900", color: "#e63b7a", fontSize: "14px" }}>৳{w.walletBalance}</td>
+                <td style={{ padding: "10px", fontWeight: "900", color: "#e63b7a", fontSize: "14px" }}>Tk {w.walletBalance}</td>
                 <td style={{ padding: "10px", fontSize: "12px" }}>{w.lastTransaction}</td>
               </tr>
             ))}
@@ -12145,10 +15591,10 @@ function SystemHealthPanel({ token }: { token: string | null }) {
     const fetchHealth = async () => {
       try {
         const res = await fetch(`${API_BASE}/admin/system-health`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: getAuthHeader(token)
         });
         if (res.ok) setHealth(await res.json());
-      } catch (e) {}
+      } catch (e) { }
     };
     fetchHealth();
   }, [token]);
@@ -12156,7 +15602,7 @@ function SystemHealthPanel({ token }: { token: string | null }) {
   return (
     <div style={{ backgroundColor: "#fff", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "24px" }}>
       <h2 style={{ fontSize: "18px", fontWeight: "800", marginBottom: "16px" }}>🖥️ Server Health & Technical Error Logs</h2>
-      
+
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: "16px", marginBottom: "24px" }}>
         <div style={{ padding: "16px", backgroundColor: "#f0fdf4", borderRadius: "8px", border: "1px solid #bbf7d0" }}>
           <div style={{ fontSize: "12px", fontWeight: "700", color: "#166534" }}>CPU Load</div>
@@ -12195,10 +15641,10 @@ function RmaWorkflowPanel({ token }: { token: string | null }) {
   const fetchRMA = async () => {
     try {
       const res = await fetch(`${API_BASE}/admin/rma`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeader(token)
       });
       if (res.ok) setRmas(await res.json());
-    } catch (e) {}
+    } catch (e) { }
   };
 
   useEffect(() => { fetchRMA(); }, [token]);
@@ -12207,11 +15653,11 @@ function RmaWorkflowPanel({ token }: { token: string | null }) {
     try {
       const res = await fetch(`${API_BASE}/admin/rma/${id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
         body: JSON.stringify({ rmaStep })
       });
       if (res.ok) fetchRMA();
-    } catch (e) {}
+    } catch (e) { }
   };
 
   return (
@@ -12295,7 +15741,7 @@ function MenuManagementPanel({ token }: { token: string | null }) {
     try {
       const res = await fetch(`${API_BASE}/admin/menus`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
         body: JSON.stringify(form)
       });
       if (res.ok) {
@@ -12320,7 +15766,7 @@ function MenuManagementPanel({ token }: { token: string | null }) {
     try {
       const res = await fetch(`${API_BASE}/admin/menus/${editingItem.id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
         body: JSON.stringify(editingItem)
       });
       if (res.ok) {
@@ -12342,7 +15788,7 @@ function MenuManagementPanel({ token }: { token: string | null }) {
     try {
       const res = await fetch(`${API_BASE}/admin/menus/${id}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeader(token)
       });
       if (res.ok) {
         alert("Menu item deleted!");
@@ -12362,7 +15808,7 @@ function MenuManagementPanel({ token }: { token: string | null }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
         <div>
           <h2 style={{ fontSize: "20px", fontWeight: "900", color: "#0f172a", margin: 0 }}>
-            📑 Header & Footer Menu Management (ওয়েবসাইট মেন্যু ম্যানেজার)
+            📑 Header & Footer Menu Management
           </h2>
           <p style={{ fontSize: "13px", color: "#64748b", margin: "4px 0 0 0" }}>
             Add, Edit, Rename, Reorder, or Remove any link item from the Website Header or Footer navigation menus.

@@ -1,5 +1,5 @@
 import { emitStorefrontUpdate } from "../utils/socketSync";
-import { Router, Request, Response } from "express";
+import { Router, Response } from "express";
 import db, { invalidatePrismaCache } from "../firebase";
 import prisma from "../prisma";
 import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middleware/auth";
@@ -13,14 +13,11 @@ import { cleanAllDummyData } from "../clean-dummy-products";
 
 const router = Router();
 
-// POST /api/admin/clean-dummy-data (Admin only)
-router.post("/clean-dummy-data", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const report = await cleanAllDummyData();
-    res.json({ message: "All dummy data cleaned successfully", report });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
+// POST /api/admin/clean-dummy-data (Permanently disabled for data safety)
+router.post("/clean-dummy-data", authenticateJWT as any, requireRole(["SuperAdmin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+  res.status(403).json({
+    error: "Automatic dummy data cleanup is permanently disabled to prevent data loss. Please use verified database migrations."
+  });
 });
 
 // GET /api/admin/reviews (Admin only - Get all or unapproved reviews)
@@ -371,7 +368,7 @@ const handleUpdateUserOrStaff = async (req: AuthenticatedRequest, res: Response)
 
     // Allow user to edit their own profile OR SuperAdmin/Manager to edit any user
     const currentUserId = req.user?.id;
-    const currentUserRole = req.user?.role || "Admin";
+    const currentUserRole = req.user?.role || "Customer";
     const isSelf = currentUserId === id || (doc.exists && doc.data()?.email === req.user?.email);
     const isAuthorizedRole = ["SuperAdmin", "Manager", "Admin"].includes(currentUserRole);
 
@@ -967,41 +964,6 @@ router.delete("/contact-messages/:id", authenticateJWT as any, requireRole(["Sup
   }
 });
 
-// POST /api/admin/contact-messages/:id/reply (Admin - Reply to contact message)
-router.post(["/contact-messages/:id/reply", "/api/admin/contact-messages/:id/reply"], async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { replyText, senderName } = req.body;
-    if (!replyText) {
-      res.status(400).json({ error: "replyText is required" });
-      return;
-    }
-    const docRef = db.collection("contact_messages").doc(id as string);
-    const docSnap = await docRef.get();
-    if (!docSnap.exists) {
-      res.status(404).json({ error: "Message not found" });
-      return;
-    }
-    const existingData = docSnap.data() || {};
-    const replies = Array.isArray(existingData.replies) ? existingData.replies : [];
-    const newReply = {
-      id: "reply_" + Date.now(),
-      sender: senderName || "Admin (GlowGoodly Support)",
-      message: replyText,
-      createdAt: new Date().toISOString()
-    };
-    replies.push(newReply);
-    await docRef.update({
-      replies,
-      status: "Replied",
-      updatedAt: new Date().toISOString()
-    });
-    res.json({ message: "Reply sent successfully", reply: newReply });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
 // GET /api/admin/categories (Admin - View all categories with popup images)
 router.get("/categories", async (req: any, res: any) => {
   try {
@@ -1065,7 +1027,7 @@ router.get("/blogs", async (req: any, res: any) => {
 });
 
 // POST /api/admin/blogs
-router.post("/blogs", async (req: any, res: any) => {
+router.post("/blogs", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
   try {
     const { id, title, description, imageUrl } = req.body || {};
     if (!title) return res.status(400).json({ error: "Title is required" });
@@ -1086,7 +1048,7 @@ router.post("/blogs", async (req: any, res: any) => {
 });
 
 // DELETE /api/admin/blogs/:id
-router.delete("/blogs/:id", async (req: any, res: any) => {
+router.delete("/blogs/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
   try {
     const { id } = req.params;
     await db.collection("blogs").doc(id).delete();
@@ -1121,7 +1083,7 @@ router.get("/brands", async (req: any, res: any) => {
 });
 
 // POST /api/admin/brands (Add/Update Brand with image upload support)
-router.post("/brands", async (req: any, res: any) => {
+router.post("/brands", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
   try {
     const { id, name, logoUrl, originCountry } = req.body || {};
     if (!name) return res.status(400).json({ error: "Brand name is required" });
@@ -1220,11 +1182,11 @@ const handleUpdateBrand = async (req: any, res: any) => {
     res.status(500).json({ error: error.message });
   }
 };
-router.put("/brands/:id", handleUpdateBrand);
-router.patch("/brands/:id", handleUpdateBrand);
+router.put("/brands/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, handleUpdateBrand);
+router.patch("/brands/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, handleUpdateBrand);
 
 // DELETE /api/admin/brands/:id
-router.delete("/brands/:id", async (req: any, res: any) => {
+router.delete("/brands/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
   try {
     const { id } = req.params;
     await db.collection("brands").doc(id).delete();

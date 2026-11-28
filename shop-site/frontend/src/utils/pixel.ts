@@ -23,42 +23,6 @@ export const trackPixelEvent = (eventName: string, params?: Record<string, any>)
         customData: params || {},
       }),
     }).catch(() => {});
-
-    // 3. Google Analytics 4 (GA4) Standard E-commerce Events
-    const gtag = (window as any).gtag;
-    if (typeof gtag === "function") {
-      if (eventName === "PageView") {
-        gtag("event", "page_view");
-      } else if (eventName === "ViewContent") {
-        gtag("event", "view_item", {
-          items: [{ item_id: params?.content_ids?.[0], item_name: params?.content_name, price: params?.value }],
-          value: params?.value,
-          currency: "BDT"
-        });
-      } else if (eventName === "AddToCart") {
-        gtag("event", "add_to_cart", {
-          items: [{ item_id: params?.content_ids?.[0], item_name: params?.content_name, price: params?.value }],
-          value: params?.value,
-          currency: "BDT"
-        });
-      } else if (eventName === "InitiateCheckout") {
-        gtag("event", "begin_checkout", {
-          value: params?.value,
-          currency: "BDT",
-          items: (params?.content_ids || []).map((id: string) => ({ item_id: id }))
-        });
-      } else if (eventName === "Purchase") {
-        gtag("event", "purchase", {
-          transaction_id: params?.order_id,
-          value: params?.value,
-          currency: "BDT"
-        });
-      } else if (eventName === "Search") {
-        gtag("event", "search", {
-          search_term: params?.search_string
-        });
-      }
-    }
   }
 };
 

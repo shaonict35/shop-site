@@ -3,13 +3,14 @@
 import React, { useEffect, useState } from "react";
 import { fetchWithCache, API_BASE, API_ROOT, getProductUrl, subscribeToDataSync, safeImageUrl, idbGet, MASTER_HOMEPAGE_BANNERS } from "../utils/api";
 import { registerFcmToken } from "../utils/fcm";
+import { io } from "socket.io-client";
+
 import Header from "../components/Header";
 import PromoBanner from "../components/PromoBanner";
 import MobileNavbar from "../components/MobileNavbar";
 import Footer from "../components/Footer";
 import { useApp } from "../context/AppContext";
 import Link from "next/link";
-import { getSharedSocket } from "../utils/socket";
 
 interface Product {
   id: string;
@@ -25,40 +26,10 @@ interface Product {
 
 const FALLBACK_PRODUCT_IMG = "/placeholder-product.svg";
 
-const DEFAULT_HERO_SLIDES: any[] = [
-  {
-    id: "hero-slide-1",
-    title: "Nirvana Makeup Grand Glow",
-    desc: "Exclusive festival collections with 100% authentic cosmetics",
-    mediaUrl: "/images/sliders/slider-1.png",
-    mediaType: "image",
-    img: "/images/sliders/slider-1.png",
-    mobileImg: "/images/sliders/slider-1.png",
-    tabletImg: "/images/sliders/slider-1.png",
-    link: "/shop?brand=nirvana"
-  },
-  {
-    id: "hero-slide-2",
-    title: "July Jaw Droppers - Mega Savings",
-    desc: "Special deals on top international skincare & cosmetics",
-    mediaUrl: "/images/sliders/slider-2.png",
-    mediaType: "image",
-    img: "/images/sliders/slider-2.png",
-    mobileImg: "/images/sliders/slider-2.png",
-    tabletImg: "/images/sliders/slider-2.png",
-    link: "/shop?deal=jaw-droppers"
-  },
-  {
-    id: "hero-slide-3",
-    title: "Treasure of Glow - Authentic K-Beauty",
-    desc: "Korean glass skin formulas with nationwide cash on delivery",
-    mediaUrl: "/images/sliders/slider-3.png",
-    mediaType: "image",
-    img: "/images/sliders/slider-3.png",
-    mobileImg: "/images/sliders/slider-3.png",
-    tabletImg: "/images/sliders/slider-3.png",
-    link: "/shop?deal=treasure-of-glow"
-  }
+const DEFAULT_HERO_SLIDES = [
+  { img: "/images/sliders/slider-1.png", title: "Nirvana Makeup", desc: "Special offers", link: "/shop?brand=nirvana" },
+  { img: "/images/sliders/slider-2.png", title: "July Jaw Droppers", desc: "Special deals on international brands", link: "/shop?deal=jaw-droppers" },
+  { img: "/images/sliders/slider-3.png", title: "Treasure of Glow", desc: "Premium skincare", link: "/shop?deal=treasure-of-glow" }
 ];
 
 const defaultHomepageBanners: Record<string, any[]> = {
@@ -77,7 +48,7 @@ const getProductImage = (p: any): string => {
 
 // Helper to load frontend hero banners directly from localStorage
 const loadFrontendHeroBanners = () => {
-  if (typeof window === "undefined") return DEFAULT_HERO_SLIDES;
+  if (typeof window === "undefined") return [];
   try {
     const stored = localStorage.getItem("gg_frontend_hero_banners");
     if (stored) {
@@ -107,106 +78,155 @@ const loadFrontendHeroBanners = () => {
       }
     }
   } catch (e) { }
-  return DEFAULT_HERO_SLIDES;
+  return [];
 };
 
-const computeSectionsFromBanners = (banners: any[]): Record<string, any[]> => {
-  const sections: Record<string, any[]> = {
-    DEALS_YOU_CANNOT_MISS: [],
-    TOP_BRANDS_OFFERS: [],
-    LIMITED_TIME_OFFERS: [],
-    SHOP_BY_CATEGORY: [],
-    SHOP_BY_CONCERN: [],
-    PROMO_BANNER: [],
-  };
-  (banners || []).forEach((b: any) => {
-    if (!b) return;
-    const p = (b.page || "").toLowerCase();
-    const id = (b.id || "").toLowerCase();
-    if (p.includes("category") || id.startsWith("cat-card-") || id.startsWith("cat-")) {
-      sections.SHOP_BY_CATEGORY.push(b);
-    } else if (p.includes("concern") || id.startsWith("concern-card-") || id.startsWith("concern-")) {
-      sections.SHOP_BY_CONCERN.push(b);
-    } else if (p.includes("deal") || id.startsWith("deal-")) {
-      sections.DEALS_YOU_CANNOT_MISS.push(b);
-    } else if (p.includes("brand offer") || id.startsWith("brand-offer-")) {
-      sections.TOP_BRANDS_OFFERS.push(b);
-    } else if (p.includes("bogo") || p.includes("combo") || p.includes("offers") || p.includes("clearance") || id.startsWith("lto-") || id.startsWith("limited-")) {
-      sections.LIMITED_TIME_OFFERS.push(b);
-    } else if (p.includes("wide") || p.includes("promo") || id.includes("wide") || id.startsWith("promo-")) {
-      sections.PROMO_BANNER = [b];
+// Helper to load cached homepage products directly from localStorage
+const loadCachedProducts = (): Product[] => {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem("gg_cached_homepage_products");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
-  });
-  return sections;
+  } catch (e) { }
+  return [];
 };
 
-const getInitialHomepageBanners = (): any[] => {
-  if (typeof window === "undefined") return Array.isArray(MASTER_HOMEPAGE_BANNERS) ? MASTER_HOMEPAGE_BANNERS : [];
+// Helper to load cached categories from localStorage
+const loadCachedCategories = (): any[] => {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem("gg_cached_categories");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) { }
+  return [];
+};
+
+// Helper to load cached brands from localStorage
+const loadCachedBrands = (): any[] => {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem("gg_cached_brands");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (e) { }
+  return [];
+};
+
+// Helper to load initial homepage banners directly from master + localStorage
+const loadInitialHomeBanners = () => {
+  const master = Array.isArray(MASTER_HOMEPAGE_BANNERS) ? MASTER_HOMEPAGE_BANNERS : [];
+  if (typeof window === "undefined") return master;
   try {
     const deletedRaw = localStorage.getItem("gg_deleted_banner_ids");
     const deletedIds: string[] = deletedRaw ? JSON.parse(deletedRaw) : [];
-    const stored = localStorage.getItem("gg_frontend_home_banners");
-    const storedBanners = stored ? JSON.parse(stored) : [];
-    const map = new Map();
-    (MASTER_HOMEPAGE_BANNERS || []).forEach((item: any) => {
-      const isDeleted = deletedIds.includes(item.id) || deletedIds.includes(item.page);
-      if (!isDeleted) map.set(item.id, item);
-    });
-    if (Array.isArray(storedBanners)) {
-      storedBanners.forEach((b: any) => {
-        if (!b || !b.id) return;
-        const isDeleted = deletedIds.includes(b.id) || (b.page && deletedIds.includes(b.page));
-        if (isDeleted) {
-          map.delete(b.id);
-        } else {
-          map.set(b.id, { ...(map.get(b.id) || {}), ...b });
-        }
-      });
+    let storedBanners: any[] = [];
+    const storedBannersRaw = localStorage.getItem("gg_frontend_home_banners") || localStorage.getItem("gg_synced_homepage_banners");
+    if (storedBannersRaw) {
+      try {
+        const parsed = JSON.parse(storedBannersRaw);
+        if (Array.isArray(parsed) && parsed.length > 0) storedBanners = parsed;
+      } catch (e) { }
     }
+
+    const map = new Map();
+    master.forEach((item) => {
+      const isDeleted = deletedIds.includes(item.id) || deletedIds.includes(item.page);
+      map.set(item.id, {
+        ...item,
+        imageUrl: isDeleted ? "" : item.imageUrl
+      });
+    });
+
+    storedBanners.forEach((b: any) => {
+      if (!b || !b.id) return;
+      const isDeleted = deletedIds.includes(b.id) || (b.page && deletedIds.includes(b.page));
+      if (map.has(b.id)) {
+        const existing = map.get(b.id);
+        map.set(b.id, {
+          ...existing,
+          ...b,
+          imageUrl: isDeleted ? "" : (b.imageUrl ?? existing.imageUrl)
+        });
+      } else {
+        if (!isDeleted) map.set(b.id, b);
+      }
+    });
+
     return Array.from(map.values());
-  } catch {
-    return Array.isArray(MASTER_HOMEPAGE_BANNERS) ? MASTER_HOMEPAGE_BANNERS : [];
+  } catch (e) {
+    return master;
   }
 };
 
-
-const STATIC_CATEGORY_IMAGES: Record<string, string> = {
-  "makeup": "/images/categories/makeup.png",
-  "skin": "/images/categories/skincare.png",
-  "skincare": "/images/categories/skincare.png",
-  "hair": "/images/categories/haircare.png",
-  "haircare": "/images/categories/haircare.png",
-  "personal-care": "/images/categories/personal-care.png",
-  "mom-baby": "/images/categories/mom-baby.png",
-  "fragrance": "/images/categories/fragrance.png",
-  "undergarments": "/images/categories/undergarments.png",
-  "combo": "/images/categories/combo.png",
-  "k-beauty": "/images/categories/k-beauty.png",
-  "accessories": "/images/categories/accessories.png"
-};
-
-const STATIC_CONCERN_CARDS = [
-  { id: "Concern: Acne", title: "Acne Treatment", img: "/images/concerns/acne-treatment.png", icon: "🌿", color: "#ecfdf5", border: "#a7f3d0", link: "/shop?category=skincare&sub=Acne%20Treatment", extra: false },
-  { id: "Concern: Anti Aging", title: "Anti Aging Treatment", img: "/images/concerns/anti-aging.png", icon: "✨", color: "#fffbeb", border: "#fde68a", link: "/shop?category=skincare&sub=Anti%20Aging", extra: false },
-  { id: "Concern: Dandruff", title: "Dandruff Solution", img: "/images/concerns/dandruff.png", icon: "💧", color: "#eff6ff", border: "#bfdbfe", link: "/shop?category=haircare&sub=Dandruff", extra: false },
-  { id: "Concern: Dry Skin", title: "Dry Skin Treatment", img: "/images/concerns/dry-skin.png", icon: "🧴", color: "#fef2f2", border: "#fecaca", link: "/shop?category=skincare&sub=Dry%20Skin", extra: false },
-  { id: "Concern: Hair Fall", title: "Hair Fall Treatment", img: "/images/concerns/hair-fall.png", icon: "💇‍♀️", color: "#faf5ff", border: "#e9d5ff", link: "/shop?category=haircare&sub=Hair%20Fall", extra: true },
-  { id: "Concern: Oil Control", title: "Oil Control Treatment", img: "/images/concerns/oil-control.png", icon: "🍃", color: "#f0fdf4", border: "#bbf7d0", link: "/shop?category=skincare", extra: true },
-  { id: "Concern: Pore Care", title: "Pore Care", img: "/images/concerns/pore-care.png", icon: "🫧", color: "#f0f9ff", border: "#bae6fd", link: "/shop?category=skincare&sub=Pore%20Care", extra: true },
-  { id: "Concern: Spot Treatment", title: "Spot Treatment", img: "/images/concerns/spot-treatment.png", icon: "🎯", color: "#fdf4ff", border: "#f5d0fe", link: "/shop?category=skincare", extra: true },
-  { id: "Concern: Hair Thinning", title: "Hair Thinning Solution", img: "/images/concerns/hair-thinning.png", icon: "🌾", color: "#fff7ed", border: "#fed7aa", link: "/shop?category=haircare", extra: true },
-  { id: "Concern: Sun Burn", title: "Sun Burn Treatment", img: "/images/concerns/sun-burn.png", icon: "☀️", color: "#fff1f2", border: "#fecdd3", link: "/shop?category=skincare", extra: true }
-];
+function ProductSectionSkeleton({ title }: { title: string }) {
+  return (
+    <section style={{ margin: "30px 0", backgroundColor: "#ffffff", padding: "10px 0" }}>
+      <div style={{ position: "relative", marginBottom: "20px" }}>
+        <h2 style={{ fontSize: "14px", fontWeight: "800", textAlign: "center", textTransform: "uppercase", letterSpacing: "1.5px", color: "#000", margin: 0 }}>
+          {title}
+        </h2>
+      </div>
+      <div className="homepage-product-grid mobile-limit-2">
+        {[1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "12px",
+              border: "1px solid #f1f5f9",
+              minHeight: "360px",
+              display: "flex",
+              flexDirection: "column",
+              padding: "16px",
+              position: "relative",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                height: "200px",
+                backgroundColor: "#f8fafc",
+                borderRadius: "8px",
+                marginBottom: "16px",
+              }}
+            />
+            <div style={{ height: "14px", width: "80%", backgroundColor: "#f1f5f9", borderRadius: "4px", margin: "0 auto 10px auto" }} />
+            <div style={{ height: "12px", width: "40%", backgroundColor: "#f1f5f9", borderRadius: "4px", margin: "0 auto 12px auto" }} />
+            <div style={{ height: "16px", width: "50%", backgroundColor: "#f1f5f9", borderRadius: "4px", margin: "0 auto" }} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export default function Home() {
   const { addToCart, wishlist, toggleWishlist } = useApp();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [brands, setBrands] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [dynamicSlides, setDynamicSlides] = useState<any[]>(DEFAULT_HERO_SLIDES);
-  const [homepageBanners, setHomepageBanners] = useState<any[]>(MASTER_HOMEPAGE_BANNERS);
-  const [dynamicSections, setDynamicSections] = useState<Record<string, any[]>>(() => computeSectionsFromBanners(MASTER_HOMEPAGE_BANNERS));
+  const [loading, setLoading] = useState<boolean>(false);
+  const [dynamicSlides, setDynamicSlides] = useState<any[]>([]);
+  const [homepageBanners, setHomepageBanners] = useState<any[]>(() => {
+    return Array.isArray(MASTER_HOMEPAGE_BANNERS) ? MASTER_HOMEPAGE_BANNERS : [];
+  });
+  const [dynamicSections, setDynamicSections] = useState<Record<string, any[]>>({
+    DEALS_YOU_CANNOT_MISS: [],
+    TOP_BRANDS_OFFERS: [],
+    LIMITED_TIME_OFFERS: [],
+    SHOP_BY_CATEGORY: [],
+    SHOP_BY_CONCERN: [],
+    PROMO_BANNER: [],
+  });
   const [deletedBannerIds, setDeletedBannerIds] = useState<string[]>([]);
   const [cardLinks, setCardLinks] = useState<Record<string, string>>({});
   const [isClientMounted, setIsClientMounted] = useState<boolean>(false);
@@ -253,6 +273,16 @@ export default function Home() {
       if (cleanTerm.startsWith("category")) {
         const sub = cleanTerm.replace("category", "");
         if (cleanId === `catcard${sub}` || cleanId === `cat${sub}` || cleanP === `category${sub}`) return true;
+
+        // Enhanced Semantic Category Matching (Fixes empty cards for Cosmetics, Skin Care, Bath & Body, Fregnance)
+        if ((sub === "skincare" || sub === "skin") && (cleanId.includes("skin") || cleanP.includes("skin"))) return true;
+        if (sub === "cosmetics" && (cleanId.includes("cosmetic") || cleanP.includes("cosmetic") || cleanId.includes("kbeauty") || cleanP.includes("kbeauty"))) return true;
+        if (sub === "makeup" && (cleanId.includes("makeup") || cleanP.includes("makeup"))) return true;
+        if ((sub === "bathandbody" || sub === "bathbody" || sub === "personalcare") && (cleanId.includes("personal") || cleanP.includes("personal") || cleanId.includes("bath") || cleanP.includes("bath"))) return true;
+        if ((sub === "fragrance" || sub === "fregnance" || sub === "perfume") && (cleanId.includes("fragran") || cleanP.includes("fragran") || cleanId.includes("fregnan") || cleanP.includes("fregnan"))) return true;
+        if ((sub === "haircare" || sub === "hair") && (cleanId.includes("hair") || cleanP.includes("hair"))) return true;
+        if ((sub === "mombaby" || sub === "mombabycare") && (cleanId.includes("mom") || cleanP.includes("mom"))) return true;
+        if (sub.includes("undergarment") && (cleanId.includes("undergarment") || cleanP.includes("undergarment"))) return true;
       }
       // Concerns
       if (cleanTerm.startsWith("concern")) {
@@ -263,11 +293,7 @@ export default function Home() {
       return false;
     });
 
-    if (found && (found.isActive === false || String(found.isActive) === "false")) {
-      return { img: "", mobileImg: "", tabletImg: "", title: "", link: fallbackLink };
-    }
-
-    if (deletedBannerIds.length > 0 && !cleanTerm.includes("widebanner")) {
+    if (deletedBannerIds.length > 0) {
       if (
         deletedBannerIds.includes(term) ||
         deletedBannerIds.includes(rawTerm) ||
@@ -339,6 +365,20 @@ export default function Home() {
     if (local.length > 0) {
       setDynamicSlides(local);
     }
+
+    // Instantly hydrate cached products, categories, and brands on client mount
+    const cachedProds = loadCachedProducts();
+    if (cachedProds.length > 0) {
+      setProducts(cachedProds);
+    } else {
+      setLoading(true);
+    }
+
+    const cachedCats = loadCachedCategories();
+    if (cachedCats.length > 0) setCategories(cachedCats);
+
+    const cachedBr = loadCachedBrands();
+    if (cachedBr.length > 0) setBrands(cachedBr);
     if (typeof window !== "undefined") {
       idbGet("gg_frontend_hero_banners").then((stored) => {
         if (Array.isArray(stored) && stored.length > 0) {
@@ -346,7 +386,7 @@ export default function Home() {
           const deletedIds: string[] = deletedRaw ? JSON.parse(deletedRaw) : [];
           const active = stored.filter((b: any) => b && !deletedIds.includes(b.id) && b.isActive !== false);
           if (active.length > 0) {
-            setDynamicSlides(active.map((b: any, idx: number) => {
+            const mapped = active.map((b: any, idx: number) => {
               const rawUrl = b.mediaUrl || b.imageUrl || b.url || b.img;
               const resolvedUrl = safeImageUrl(rawUrl);
               return {
@@ -360,7 +400,11 @@ export default function Home() {
                 tabletImg: b.tabletImageUrl || resolvedUrl,
                 link: b.ctaLink || b.linkUrl || b.link || "/shop"
               };
-            }));
+            });
+            setDynamicSlides((prev) => {
+              if (JSON.stringify(prev) === JSON.stringify(mapped)) return prev;
+              return mapped;
+            });
           }
         }
       });
@@ -421,8 +465,10 @@ export default function Home() {
       if (typeof window === "undefined") return;
       try {
         const deletedRaw = localStorage.getItem("gg_deleted_banner_ids");
-        let deletedIds: string[] = deletedRaw ? JSON.parse(deletedRaw) : [];
-        deletedIds = deletedIds.filter(id => id !== "homepage-wide-banner" && id !== "Homepage Wide Banner" && id !== "widebanner1");
+        const deletedIds: string[] = deletedRaw ? JSON.parse(deletedRaw) : [];
+        const cardLinksRaw = localStorage.getItem("gg_card_links");
+        const cardLinks: Record<string, string> = cardLinksRaw ? JSON.parse(cardLinksRaw) : {};
+
         setDeletedBannerIds(deletedIds);
         setCardLinks(cardLinks);
 
@@ -486,7 +532,7 @@ export default function Home() {
             map.set(b.id, {
               ...existing,
               ...b,
-              imageUrl: isDeleted ? "" : (b.imageUrl ?? existing.imageUrl)
+              imageUrl: isDeleted ? "" : (b.imageUrl || existing.imageUrl)
             });
           } else {
             if (!isDeleted) map.set(b.id, b);
@@ -565,7 +611,12 @@ export default function Home() {
                 });
                 idbBanners.forEach((b: any) => {
                   if (b && b.id && !deletedIds.includes(b.id) && !deletedIds.includes(b.page)) {
-                    map.set(b.id, { ...(map.get(b.id) || {}), ...b });
+                    const existing = map.get(b.id) || {};
+                    map.set(b.id, {
+                      ...existing,
+                      ...b,
+                      imageUrl: b.imageUrl || existing.imageUrl
+                    });
                   }
                 });
                 return Array.from(map.values());
@@ -585,101 +636,25 @@ export default function Home() {
     const fetchMetadata = async (bypass: boolean = true) => {
       try {
         const timestamp = Date.now();
-        // Fetch categories, brands, hero-banners and promo-banners from backend MySQL API
-        const [categoriesRes, brandsRes, heroRes, bannersRes] = await Promise.all([
+        // Fetch categories and brands strictly from backend API for product filtering
+        const [categoriesRes, brandsRes] = await Promise.all([
           fetchWithCache(`${API_BASE}/categories?t=${timestamp}`, true).catch(() => null),
           fetchWithCache(`${API_BASE}/brands?t=${timestamp}`, true).catch(() => null),
-          fetchWithCache(`${API_BASE}/hero-banners?t=${timestamp}`, true).catch(() => null),
-          fetchWithCache(`${API_BASE}/banners?t=${timestamp}`, true).catch(() => null),
         ]);
 
         if (Array.isArray(categoriesRes) && categoriesRes.length > 0) {
           setCategories(categoriesRes);
+          try { localStorage.setItem("gg_cached_categories", JSON.stringify(categoriesRes)); } catch (e) { }
         }
         if (Array.isArray(brandsRes) && brandsRes.length > 0) {
           setBrands(brandsRes);
+          try { localStorage.setItem("gg_cached_brands", JSON.stringify(brandsRes)); } catch (e) { }
         }
 
-        // Dynamic Hero Banners from MySQL API (fallback to local/default if offline)
-        if (Array.isArray(heroRes) && heroRes.length > 0) {
-          const activeSlides = heroRes.filter((b: any) => b.isActive !== false).map((b: any) => ({
-            id: b.id,
-            title: b.title,
-            desc: b.subtitle || "",
-            mediaUrl: safeImageUrl(b.mediaUrl),
-            mediaType: b.mediaType || "image",
-            img: safeImageUrl(b.mediaUrl),
-            mobileImg: safeImageUrl(b.mediaUrl),
-            tabletImg: safeImageUrl(b.mediaUrl),
-            link: b.ctaLink || b.linkUrl || "/shop"
-          }));
-          if (activeSlides.length > 0) {
-            setDynamicSlides(activeSlides);
-          }
-        } else {
-          const localHeroSlides = loadFrontendHeroBanners();
-          if (localHeroSlides.length > 0) {
-            setDynamicSlides(localHeroSlides);
-          }
-        }
-
-        // Dynamic Promotional Banners from MySQL API
-        if (Array.isArray(bannersRes) && bannersRes.length > 0) {
-          setHomepageBanners((prev) => {
-            const map = new Map();
-            (prev || []).forEach((item: any) => {
-              if (item && item.id) map.set(item.id, item);
-            });
-            bannersRes.forEach((b: any) => {
-              if (b && b.id) {
-                const existing = map.get(b.id) || {};
-                map.set(b.id, { ...existing, ...b });
-              }
-            });
-            return Array.from(map.values());
-          });
-
-          // Update Homepage Promotional Sections
-          setDynamicSections((prev: any) => {
-            const updated = { ...prev };
-            bannersRes.forEach((b: any) => {
-              if (!b || b.isActive === false) return;
-              const p = (b.page || "").toLowerCase();
-              const id = (b.id || "").toLowerCase();
-              const bannerObj = {
-                id: b.id,
-                title: b.title,
-                page: b.page,
-                imageUrl: b.imageUrl,
-                mobileImageUrl: b.mobileImageUrl || b.imageUrl,
-                tabletImageUrl: b.tabletImageUrl || b.imageUrl,
-                linkUrl: b.linkUrl || "/shop"
-              };
-
-              if (p.includes("deal") || id.startsWith("deal-")) {
-                const list = [...(updated.DEALS_YOU_CANNOT_MISS || [])];
-                const idx = list.findIndex(c => c.id === b.id || (b.page && c.page && b.page.toLowerCase().trim() === c.page.toLowerCase().trim()));
-                if (idx >= 0) list[idx] = { ...list[idx], ...bannerObj };
-                else list.push(bannerObj);
-                updated.DEALS_YOU_CANNOT_MISS = list;
-              } else if (p.includes("brand offer") || id.startsWith("brand-offer-")) {
-                const list = [...(updated.TOP_BRANDS_OFFERS || [])];
-                const idx = list.findIndex(c => c.id === b.id || (b.page && c.page && b.page.toLowerCase().trim() === c.page.toLowerCase().trim()));
-                if (idx >= 0) list[idx] = { ...list[idx], ...bannerObj };
-                else list.push(bannerObj);
-                updated.TOP_BRANDS_OFFERS = list;
-              } else if (p.includes("bogo") || p.includes("combo") || p.includes("offers") || p.includes("clearance") || id.startsWith("lto-") || id.startsWith("limited-")) {
-                const list = [...(updated.LIMITED_TIME_OFFERS || [])];
-                const idx = list.findIndex(c => c.id === b.id || (id.includes("bogo") && c.id.includes("bogo")) || (id.includes("combo") && c.id.includes("combo")));
-                if (idx >= 0) list[idx] = { ...list[idx], ...bannerObj };
-                else list.push(bannerObj);
-                updated.LIMITED_TIME_OFFERS = list;
-              } else if (p.includes("wide") || id.includes("wide") || id.startsWith("homepage-wide")) {
-                updated.PROMO_BANNER = [bannerObj];
-              }
-            });
-            return updated;
-          });
+        // Hero banners strictly load from frontend LocalStorage (no backend banner fetch)
+        const localHeroSlides = loadFrontendHeroBanners();
+        if (localHeroSlides.length > 0) {
+          setDynamicSlides((prev) => (JSON.stringify(prev) === JSON.stringify(localHeroSlides) ? prev : localHeroSlides));
         }
 
         const notifRes = await fetchWithCache(`${API_BASE}/notifications/active?t=${timestamp}`, true).catch(() => null);
@@ -698,20 +673,52 @@ export default function Home() {
     };
     fetchMetadata(true);
 
-    let onSectionUpdate: any = null;
-    let onBannerUpdate: any = null;
-    let onContentUpdate: any = null;
     let socket: any = null;
-
+    let handlePageHide: any = null;
+    let handlePageShow: any = null;
+    let handleVisibilityChange: any = null;
     try {
-      socket = getSharedSocket();
-      onSectionUpdate = () => fetchMetadata(true);
-      onBannerUpdate = () => fetchMetadata(true);
-      onContentUpdate = () => fetchMetadata(true);
+      socket = io(API_ROOT, {
+        transports: ["websocket", "polling"],
+        timeout: 6000,
+        reconnection: true,
+        reconnectionAttempts: 5,
+        reconnectionDelay: 2000,
+        reconnectionDelayMax: 10000,
+      });
+      socket.on("homepage_sections:updated", () => {
+        fetchMetadata(true);
+      });
+      socket.on("banners:updated", () => {
+        fetchMetadata(true);
+      });
+      socket.on("content_updated", () => {
+        fetchMetadata(true);
+      });
 
-      socket.on("homepage_sections:updated", onSectionUpdate);
-      socket.on("banners:updated", onBannerUpdate);
-      socket.on("content_updated", onContentUpdate);
+      // BFCache graceful lifecycle handling
+      handlePageHide = () => {
+        try {
+          if (socket) socket.disconnect();
+        } catch (_) { }
+      };
+      handlePageShow = (e: PageTransitionEvent) => {
+        try {
+          if (e.persisted && socket && !socket.connected) {
+            socket.connect();
+          }
+        } catch (_) { }
+      };
+      handleVisibilityChange = () => {
+        try {
+          if (document.visibilityState === "visible" && socket && !socket.connected) {
+            socket.connect();
+          }
+        } catch (_) { }
+      };
+      window.addEventListener("pagehide", handlePageHide);
+      window.addEventListener("pageshow", handlePageShow);
+      document.addEventListener("visibilitychange", handleVisibilityChange);
     } catch (e) { }
 
     const unsub = subscribeToDataSync(() => fetchMetadata(true));
@@ -719,12 +726,11 @@ export default function Home() {
     return () => {
       window.removeEventListener("gg_home_banners_updated", applyFrontendBanners);
       window.removeEventListener("storage", applyFrontendBanners);
+      if (handlePageHide) window.removeEventListener("pagehide", handlePageHide);
+      if (handlePageShow) window.removeEventListener("pageshow", handlePageShow);
+      if (handleVisibilityChange) document.removeEventListener("visibilitychange", handleVisibilityChange);
       unsub();
-      if (socket) {
-        if (onSectionUpdate) socket.off("homepage_sections:updated", onSectionUpdate);
-        if (onBannerUpdate) socket.off("banners:updated", onBannerUpdate);
-        if (onContentUpdate) socket.off("content_updated", onContentUpdate);
-      }
+      if (socket) socket.disconnect();
     };
   }, []);
 
@@ -741,7 +747,13 @@ export default function Home() {
         if (sortOption) url += `sort=${sortOption}&`;
 
         const data = await fetchWithCache(url, true);
-        setProducts(Array.isArray(data) ? data : []);
+        const valid = Array.isArray(data) ? data : [];
+        setProducts(valid);
+        if (typeof window !== "undefined" && valid.length > 0 && !activeCategory && !activeBrand && !searchQuery) {
+          try {
+            localStorage.setItem("gg_cached_homepage_products", JSON.stringify(valid.slice(0, 80)));
+          } catch (e) { }
+        }
       } catch (e) {
         console.error("Error loading products", e);
       } finally {
@@ -836,7 +848,7 @@ export default function Home() {
             >
               {activeSlidesList.map((slide, idx) => {
                 const isVideo = slide?.mediaType === "video" || slide?.mediaUrl?.includes(".mp4") || slide?.mediaUrl?.includes(".webm");
-                const slideImg = slide?.img || slide?.mediaUrl || "";
+                const slideImg = slide?.img || slide?.mediaUrl || DEFAULT_HERO_SLIDES[idx % DEFAULT_HERO_SLIDES.length].img;
                 const slideMobileImg = slide?.mobileImg || slideImg;
                 const slideTabletImg = slide?.tabletImg || slideImg;
                 const isExternal = slide?.link?.startsWith("http");
@@ -1032,7 +1044,7 @@ export default function Home() {
 
         {/* Wide horizontal promo banner ad: Beauty Must Haves Exclusive Savings */}
         {(() => {
-          const wideBanner = getBannerForPage("Homepage Wide Banner", "/banners/lux-royale-promo.jpg", "Beauty Must Haves Exclusive Savings", "/shop");
+          const wideBanner = getBannerForPage("Homepage Wide Banner", "", "Beauty Must Haves Exclusive Savings", "/shop");
           if (!wideBanner.img) return null;
           return (
             <Link href={wideBanner.link} style={{ margin: "10px 0 35px 0", borderRadius: "8px", overflow: "hidden", cursor: "pointer", display: "block" }} className="promo-card-hover">
@@ -1051,17 +1063,110 @@ export default function Home() {
                     height: "auto",
                     display: "block",
                   }}
-                  onError={(e) => {
-                    const target = e.currentTarget as HTMLImageElement;
-                    if (!target.src.includes("/banners/lux-royale-promo.jpg") && !target.src.includes("/hero-slide-1.png")) {
-                      target.src = "/banners/lux-royale-promo.jpg";
-                    }
-                  }}
                 />
               </picture>
             </Link>
           );
         })()}
+
+        {/* NEW ARRIVALS & TRENDING PRODUCTS (Live from database) */}
+        {products && products.length > 0 ? (
+          <section style={{ margin: "25px 0 35px 0", backgroundColor: "#ffffff", padding: "10px 0" }}>
+            <div style={{ position: "relative", marginBottom: "20px" }}>
+              <h2 style={{ fontSize: "14px", fontWeight: "800", textAlign: "center", textTransform: "uppercase", letterSpacing: "1.5px", color: "#000", margin: 0 }}>
+                NEW ARRIVALS & TRENDING
+              </h2>
+              <Link href="/shop" style={{ position: "absolute", right: "0", top: "50%", transform: "translateY(-50%)", backgroundColor: "#e2136e", color: "#ffffff", padding: "6px 14px", borderRadius: "20px", fontSize: "11.5px", fontWeight: "800", textDecoration: "none", boxShadow: "0 2px 8px rgba(226,19,110,0.25)" }}>
+                SEE ALL ›
+              </Link>
+            </div>
+
+            <div className="homepage-product-grid mobile-limit-2">
+              {products.slice(0, 4).map((p) => {
+                const primaryImage = getProductImage(p);
+                const primaryVariant = p.variants?.[0];
+                const oldPrice = primaryVariant?.price || (p as any).price || 0;
+                const currentPrice = primaryVariant?.discountPrice || primaryVariant?.price || (p as any).discountPrice || (p as any).price || 0;
+                const hasDiscount = Boolean(primaryVariant?.discountPrice && primaryVariant.discountPrice < primaryVariant.price);
+                const discountPercent = hasDiscount && oldPrice > 0 ? Math.round(((oldPrice - currentPrice) / oldPrice) * 100) : 0;
+                const sizeLabel = (primaryVariant as any)?.size || (primaryVariant?.name && !primaryVariant.name.toLowerCase().includes("default") ? primaryVariant.name : "");
+
+                return (
+                  <div key={`new-${p.id}`} className="product-card" style={{ backgroundColor: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "space-between", position: "relative" }}>
+                    {hasDiscount && discountPercent > 0 ? (
+                      <div style={{ backgroundColor: "#e2136e", color: "#fff", fontSize: "11px", fontWeight: "800", padding: "4px 10px", borderRadius: "0 0 10px 0", position: "absolute", top: 0, left: 0, zIndex: 5 }}>
+                        {discountPercent}% OFF
+                      </div>
+                    ) : (
+                      <div style={{ backgroundColor: "#0284c7", color: "#fff", fontSize: "10.5px", fontWeight: "800", padding: "4px 10px", borderRadius: "0 0 10px 0", position: "absolute", top: 0, left: 0, zIndex: 5 }}>
+                        NEW
+                      </div>
+                    )}
+
+                    <div className={`wishlist-btn ${wishlist.includes(p.id) ? "active" : ""}`} onClick={() => toggleWishlist(p.id)}>
+                      <svg fill={wishlist.includes(p.id) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" width="18" height="18">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"></path>
+                      </svg>
+                    </div>
+                    <Link href={getProductUrl(p)} className="card-image" style={{ height: "230px", backgroundColor: "#ffffff", padding: "16px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <img src={primaryImage} alt={p.name} loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).src = FALLBACK_PRODUCT_IMG; }} style={{ maxHeight: "100%", maxWidth: "100%", objectFit: "contain" }} />
+                    </Link>
+                    <div className="card-body" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", flex: 1, justifyContent: "space-between" }}>
+                      <Link href={getProductUrl(p)} className="card-title" style={{ fontSize: "14px", fontWeight: "600", color: "#1e293b", textDecoration: "none", lineHeight: "1.3", marginBottom: "8px", height: "38px", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+                        {p.name}
+                      </Link>
+                      <span style={{ backgroundColor: "#f1f5f9", color: "#475569", fontSize: "10px", fontWeight: "800", padding: "3px 10px", borderRadius: "12px", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "8px" }}>
+                        {p.brand?.name || "AUTHENTIC"}
+                      </span>
+                      <div className="card-price-row" style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+                        {hasDiscount && (
+                          <span className="old-price" style={{ fontSize: "13px", color: "#94a3b8", textDecoration: "line-through", fontWeight: "600" }}>
+                            ৳{oldPrice.toFixed(2)}
+                          </span>
+                        )}
+                        <span className="price" style={{ fontSize: "16px", fontWeight: "800", color: "#e2136e" }}>
+                          ৳{currentPrice.toFixed(2)}
+                        </span>
+                      </div>
+                      <div style={{ color: "#f59e0b", fontSize: "13px", display: "flex", gap: "2px", marginBottom: "4px" }}>
+                        ★ ★ ★ ★ ★
+                      </div>
+                      {sizeLabel && (
+                        <div style={{ fontSize: "13px", fontWeight: "700", color: "#1e293b", marginBottom: "10px" }}>
+                          {sizeLabel}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      className="add-to-cart-btn"
+                      onClick={() => handleAddToCart(p)}
+                      disabled={addingToCartId === p.id}
+                      style={{
+                        backgroundColor: addingToCartId === p.id ? "#059669" : "#581c87",
+                        color: "#ffffff",
+                        border: "none",
+                        padding: "12px",
+                        fontWeight: "800",
+                        fontSize: "13px",
+                        letterSpacing: "0.5px",
+                        cursor: addingToCartId === p.id ? "default" : "pointer",
+                        width: "100%",
+                        borderRadius: "0 0 12px 12px",
+                        transition: "all 0.2s ease"
+                      }}
+                    >
+                      {addingToCartId === p.id ? "✓ ADDED!" : "ADD TO CART"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : isClientMounted && loading ? (
+          <ProductSectionSkeleton title="NEW ARRIVALS & TRENDING" />
+        ) : null}
+
+
 
         {/* CLEARANCE SALE Section (Top Section) */}
         {(() => {
@@ -1069,7 +1174,10 @@ export default function Home() {
             .filter(p => p.category?.name?.toLowerCase().includes("clearance") || p.campaignName?.toLowerCase().includes("clearance") || p.name?.toLowerCase().includes("clearance"))
             .slice(0, 4);
 
-          if (clearanceProducts.length === 0) return null;
+          if (clearanceProducts.length === 0) {
+            if (isClientMounted && loading) return <ProductSectionSkeleton title="CLEARANCE SALE" />;
+            return null;
+          }
 
           return (
             <section style={{ margin: "30px 0", backgroundColor: "#ffffff", padding: "10px 0" }}>
@@ -1167,7 +1275,7 @@ export default function Home() {
           <h2 style={{ fontSize: "14px", fontWeight: "800", textAlign: "center", textTransform: "uppercase", letterSpacing: "1.5px", marginBottom: "20px", color: "#000" }}>
             DEALS YOU CANNOT MISS
           </h2>
-          <div className="dycm-grid">
+          <div className="dycm-grid" suppressHydrationWarning>
             {/* Card 1 */}
             {(() => {
               const b = getBannerForPage("Deal Card 1", "", "Ombre 30% Off", "/shop?deal=ombre");
@@ -1253,7 +1361,10 @@ export default function Home() {
             .filter(p => p.category?.name?.toLowerCase().includes("skin") || p.name?.toLowerCase().includes("serum") || p.name?.toLowerCase().includes("cream") || p.name?.toLowerCase().includes("sunscreen") || p.name?.toLowerCase().includes("moisturizer") || p.name?.toLowerCase().includes("toner") || p.name?.toLowerCase().includes("face wash"))
             .slice(0, 4);
 
-          if (skincareProducts.length === 0) return null;
+          if (skincareProducts.length === 0) {
+            if (isClientMounted && loading) return <ProductSectionSkeleton title="SKIN CARE" />;
+            return null;
+          }
 
           return (
             <section style={{ margin: "40px 0", backgroundColor: "#ffffff", padding: "10px 0" }}>
@@ -1351,7 +1462,7 @@ export default function Home() {
           <h2 style={{ fontSize: "14px", fontWeight: "800", textAlign: "center", textTransform: "uppercase", letterSpacing: "1.5px", marginBottom: "16px", color: "#000" }}>
             TOP BRANDS & OFFERS
           </h2>
-          <div className="top-brands-grid">
+          <div className="top-brands-grid" suppressHydrationWarning>
             {/* Banner 1 */}
             {(() => {
               const b = getBannerForPage("Brand Offer 1", "", "The Ordinary", "/shop?brand=the-ordinary");
@@ -1437,7 +1548,10 @@ export default function Home() {
             .filter(p => p.category?.name?.toLowerCase().includes("bogo") || p.name?.toLowerCase().includes("bogo") || p.name?.toLowerCase().includes("buy 1") || p.campaignName === "BOGO")
             .slice(0, 4);
 
-          if (bogoProducts.length === 0) return null;
+          if (bogoProducts.length === 0) {
+            if (isClientMounted && loading) return <ProductSectionSkeleton title="BOGO" />;
+            return null;
+          }
 
           return (
             <section style={{ margin: "40px 0", backgroundColor: "#ffffff", padding: "10px 0" }}>
@@ -1536,7 +1650,10 @@ export default function Home() {
             .filter(p => (p.category?.name?.toLowerCase().includes("makeup") && !p.category?.name?.toLowerCase().includes("tool")) || p.name?.toLowerCase().includes("lipstick") || p.name?.toLowerCase().includes("mascara") || p.name?.toLowerCase().includes("powder") || p.name?.toLowerCase().includes("foundation") || p.name?.toLowerCase().includes("primer") || p.name?.toLowerCase().includes("gloss"))
             .slice(0, 4);
 
-          if (makeupProducts.length === 0) return null;
+          if (makeupProducts.length === 0) {
+            if (isClientMounted && loading) return <ProductSectionSkeleton title="MAKEUP" />;
+            return null;
+          }
 
           return (
             <section style={{ margin: "40px 0", backgroundColor: "#ffffff", padding: "10px 0" }}>
@@ -1634,7 +1751,7 @@ export default function Home() {
           <h2 style={{ fontSize: "14px", fontWeight: "800", textAlign: "center", textTransform: "uppercase", letterSpacing: "1.5px", marginBottom: "20px", color: "#000" }}>
             LIMITED TIME OFFERS
           </h2>
-          <div className="limited-offers-grid">
+          <div className="limited-offers-grid" suppressHydrationWarning>
             {/* Card 1: BOGO */}
             {(() => {
               const b = getBannerForPage("BOGO", "", "BOGO Deals", "/shop?campaign=BOGO");
@@ -1725,7 +1842,10 @@ export default function Home() {
             })
             .slice(0, 4);
 
-          if (comboProducts.length === 0) return null;
+          if (comboProducts.length === 0) {
+            if (isClientMounted && loading) return <ProductSectionSkeleton title="PERFECT MATCH WITH COMBO" />;
+            return null;
+          }
 
           return (
             <section style={{ margin: "40px 0", backgroundColor: "#ffffff", padding: "10px 0" }}>
@@ -1824,7 +1944,10 @@ export default function Home() {
             .filter(p => p.category?.name?.toLowerCase().includes("tool") || p.name?.toLowerCase().includes("brush") || p.name?.toLowerCase().includes("sponge") || p.name?.toLowerCase().includes("curler") || p.name?.toLowerCase().includes("applicator"))
             .slice(0, 4);
 
-          if (toolProducts.length === 0) return null;
+          if (toolProducts.length === 0) {
+            if (isClientMounted && loading) return <ProductSectionSkeleton title="MAKEUP TOOLS" />;
+            return null;
+          }
 
           return (
             <section style={{ margin: "40px 0", backgroundColor: "#ffffff", padding: "10px 0" }}>
@@ -1919,15 +2042,16 @@ export default function Home() {
 
         {/* SHOP BEAUTY PRODUCTS BY CATEGORY Section */}
         {(() => {
-          const displayCats = [
-            { name: "Makeup", slug: "makeup" },
-            { name: "Skin", slug: "skin" },
-            { name: "Hair", slug: "hair" },
-            { name: "Skin Care", slug: "skincare" },
-            { name: "Hair Care", slug: "haircare" },
-            { name: "Personal Care", slug: "personal-care" },
-            { name: "Mom & Baby", slug: "mom-baby" },
-            { name: "Fragrance", slug: "fragrance" }
+          // 8 Canonical Categories aligned with Admin Panel CARD_SLOTS, Official Banners & Image Assets
+          const CANONICAL_CATEGORY_SLOTS = [
+            { slotId: "cat-card-cosmetics", name: "Cosmetics", slug: "cosmetics", pageName: "Category: Cosmetics", defaultImg: "/banners/1795248298104-1.png", aliases: ["cosmetics", "cosmetic", "cat-card-cosmetics", "cat-cosmetics", "kbeauty", "k-beauty"] },
+            { slotId: "cat-card-makeup", name: "Makeup", slug: "makeup", pageName: "Category: Makeup", defaultImg: "/banners/1795246745435-8.png", aliases: ["makeup", "cat-card-makeup", "cat-makeup"] },
+            { slotId: "cat-card-skin", name: "Skin Care", slug: "skincare", pageName: "Category: Skin", defaultImg: "/banners/1795248428897-3.png", aliases: ["skin", "skincare", "skin care", "cat-card-skin", "cat-skin"] },
+            { slotId: "cat-card-hair", name: "Hair Care", slug: "haircare", pageName: "Category: Hair", defaultImg: "/banners/1795248333712-4.png", aliases: ["hair", "haircare", "hair care", "cat-card-hair", "cat-hair"] },
+            { slotId: "cat-card-personal-care", name: "Bath & Body", slug: "personal-care", pageName: "Category: Personal Care", defaultImg: "/banners/1795248447541-2.png", aliases: ["bath", "bath & body", "bath and body", "personal care", "personal-care", "cat-card-personal-care"] },
+            { slotId: "cat-card-mom-baby", name: "Mom & Baby", slug: "mom-baby", pageName: "Category: Mom & Baby", defaultImg: "/banners/1795248375067-5.png", aliases: ["mom", "mom & baby", "mom and baby", "mombaby", "cat-card-mom-baby"] },
+            { slotId: "cat-card-fragrance", name: "Fragrance", slug: "fragrance", pageName: "Category: Fragrance", defaultImg: "/banners/1795248468415-6.png", aliases: ["fragrance", "fregnance", "perfume", "cat-card-fragrance"] },
+            { slotId: "cat-card-undergarments", name: "Undergarments", slug: "undergarments", pageName: "Category: Undergarments", defaultImg: "/banners/1795248459173-7.png", aliases: ["undergarments", "undergarment", "cat-card-undergarments"] },
           ];
 
           return (
@@ -1935,25 +2059,69 @@ export default function Home() {
               <h2 style={{ fontSize: "14px", fontWeight: "800", textAlign: "center", textTransform: "uppercase", letterSpacing: "1.5px", marginBottom: "20px", color: "#000" }}>
                 SHOP BEAUTY PRODUCTS BY CATEGORY
               </h2>
-              <div className="categories-grid">
-                {displayCats.map((cat: any) => {
-                  const catLink = `/shop?category=${encodeURIComponent(cat.slug)}`;
-                  const staticImg = STATIC_CATEGORY_IMAGES[cat.slug] || `/images/categories/${cat.slug}.png`;
+              <div className="categories-grid" suppressHydrationWarning>
+                {CANONICAL_CATEGORY_SLOTS.map((slot) => {
+                  const defaultLink = `/shop?category=${encodeURIComponent(slot.slug)}`;
+                  // Priority 1: Card Links saved in localStorage
+                  let targetLink = cardLinks[slot.slotId] || defaultLink;
+
+                  // Priority 2: Look up banner image from homepageBanners
+                  const bannerInfo = getBannerForPage(slot.pageName, "", slot.name, targetLink);
+                  if (bannerInfo.link && bannerInfo.link !== "#") {
+                    targetLink = bannerInfo.link;
+                  }
+
+                  // Priority 2: Look up custom banner image from homepageBanners
+                  const isSlotDeleted = deletedBannerIds.includes(slot.slotId) || deletedBannerIds.includes(slot.pageName);
+                  let catImg = (!isSlotDeleted && bannerInfo.img) ? safeImageUrl(bannerInfo.img, "") : "";
+
+                  // Priority 3: Fallback to preloaded official category artwork (guarantees artwork always shows)
+                  if (!catImg && slot.defaultImg) {
+                    catImg = safeImageUrl(slot.defaultImg, "");
+                  }
+
+                  // Priority 4: Fallback to category image from database
+                  if (!catImg) {
+                    const matchedCat = categories.find((c: any) => {
+                      const cName = (c.name || "").toLowerCase().trim();
+                      const cSlug = (c.slug || "").toLowerCase().trim();
+                      return slot.aliases.some(a => cName === a || cSlug === a || cName.includes(a));
+                    });
+                    if (matchedCat && (matchedCat.imageUrl || matchedCat.image)) {
+                      catImg = safeImageUrl(matchedCat.imageUrl || matchedCat.image, "");
+                    }
+                  }
+
                   return (
                     <Link
-                      key={cat.slug}
-                      href={catLink}
+                      key={slot.slotId}
+                      href={targetLink}
                       style={{ display: "block", borderRadius: "10px", overflow: "hidden", cursor: "pointer", textDecoration: "none" }}
                       className="promo-card-hover"
                     >
-                      <img
-                        src={staticImg}
-                        alt={cat.name}
-                        style={{ width: "100%", height: "auto", aspectRatio: "1 / 1", objectFit: "cover", display: "block", borderRadius: "10px" }}
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = "/placeholder-product.svg";
-                        }}
-                      />
+                      {catImg ? (
+                        <img
+                          src={catImg}
+                          alt={slot.name}
+                          onError={(e) => {
+                            if (slot.defaultImg && e.currentTarget.src !== slot.defaultImg) {
+                              e.currentTarget.src = slot.defaultImg;
+                            }
+                          }}
+                          style={{ width: "100%", height: "auto", aspectRatio: "1 / 1", objectFit: "cover", display: "block", borderRadius: "10px" }}
+                        />
+                      ) : slot.defaultImg ? (
+                        <img
+                          src={slot.defaultImg}
+                          alt={slot.name}
+                          style={{ width: "100%", height: "auto", aspectRatio: "1 / 1", objectFit: "cover", display: "block", borderRadius: "10px" }}
+                        />
+                      ) : (
+                        <div style={{ width: "100%", aspectRatio: "1 / 1", background: "linear-gradient(135deg, #fdf2f8, #fbcfe8)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", borderRadius: "10px", padding: "10px" }}>
+                          <span style={{ fontSize: "28px", marginBottom: "4px" }}>✨</span>
+                          <span style={{ fontSize: "12px", fontWeight: "800", color: "#db2777", textAlign: "center" }}>{slot.name}</span>
+                        </div>
+                      )}
                     </Link>
                   );
                 })}
@@ -1968,7 +2136,10 @@ export default function Home() {
             .filter(p => p.category?.name?.toLowerCase().includes("hair") || p.name?.toLowerCase().includes("hair") || p.name?.toLowerCase().includes("shampoo") || p.name?.toLowerCase().includes("conditioner"))
             .slice(0, 4);
 
-          if (hairProducts.length === 0) return null;
+          if (hairProducts.length === 0) {
+            if (isClientMounted && loading) return <ProductSectionSkeleton title="HAIR CARE" />;
+            return null;
+          }
 
           return (
             <section style={{ margin: "40px 0", backgroundColor: "#ffffff", padding: "10px 0" }}>
@@ -2061,106 +2232,6 @@ export default function Home() {
           );
         })()}
 
-        {/* PERSONAL CARE Section */}
-        {(() => {
-          const personalCareProducts = products
-            .filter(p => p.category?.name?.toLowerCase().includes("personal") || p.category?.name?.toLowerCase().includes("bath") || p.name?.toLowerCase().includes("soap") || p.name?.toLowerCase().includes("handwash") || p.name?.toLowerCase().includes("shower gel") || p.name?.toLowerCase().includes("body wash"))
-            .slice(0, 4);
-
-          if (personalCareProducts.length === 0) return null;
-
-          return (
-            <section style={{ margin: "40px 0", backgroundColor: "#ffffff", padding: "10px 0" }}>
-              <div style={{ position: "relative", marginBottom: "20px" }}>
-                <h2 style={{ fontSize: "14px", fontWeight: "800", textAlign: "center", textTransform: "uppercase", letterSpacing: "1.5px", color: "#000", margin: 0 }}>
-                  PERSONAL CARE
-                </h2>
-                <Link href="/shop?category=personal-care" style={{ position: "absolute", right: "0", top: "50%", transform: "translateY(-50%)", backgroundColor: "#e2136e", color: "#ffffff", padding: "6px 14px", borderRadius: "20px", fontSize: "11.5px", fontWeight: "800", textDecoration: "none", boxShadow: "0 2px 8px rgba(226,19,110,0.25)" }}>
-                  SEE ALL ›
-                </Link>
-              </div>
-
-              <div className="homepage-product-grid mobile-limit-2">
-                {personalCareProducts.map((p, idx) => {
-                  const primaryImage = getProductImage(p);
-                  const primaryVariant = p.variants?.[0];
-                  const oldPrice = primaryVariant?.price || 0;
-                  const currentPrice = primaryVariant?.discountPrice || primaryVariant?.price || 0;
-                  const hasDiscount = Boolean(primaryVariant?.discountPrice && primaryVariant.discountPrice < primaryVariant.price);
-                  const discountPercent = hasDiscount && oldPrice > 0 ? Math.round(((oldPrice - currentPrice) / oldPrice) * 100) : 0;
-                  const sizeLabel = (primaryVariant as any)?.size || (primaryVariant?.name && !primaryVariant.name.toLowerCase().includes("default") ? primaryVariant.name : "");
-
-                  return (
-                    <div key={p.id ? `${p.id}-${idx}` : idx} className="product-card" style={{ backgroundColor: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "space-between", position: "relative" }}>
-                      {hasDiscount && discountPercent > 0 && (
-                        <div style={{ backgroundColor: "#e2136e", color: "#fff", fontSize: "11px", fontWeight: "800", padding: "4px 10px", borderRadius: "0 0 10px 0", position: "absolute", top: 0, left: 0, zIndex: 5 }}>
-                          {discountPercent}% OFF
-                        </div>
-                      )}
-
-                      <div className={`wishlist-btn ${wishlist.includes(p.id) ? "active" : ""}`} onClick={() => toggleWishlist(p.id)}>
-                        <svg fill={wishlist.includes(p.id) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" width="18" height="18">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"></path>
-                        </svg>
-                      </div>
-                      <Link href={getProductUrl(p)} className="card-image" style={{ height: "230px", backgroundColor: "#ffffff", padding: "16px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <img src={primaryImage} alt={p.name} loading="lazy" onError={(e) => { (e.currentTarget as HTMLImageElement).src = FALLBACK_PRODUCT_IMG; }} style={{ maxHeight: "100%", maxWidth: "100%", objectFit: "contain" }} />
-                      </Link>
-                      <div className="card-body" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", flex: 1, justifyContent: "space-between" }}>
-                        <Link href={getProductUrl(p)} className="card-title" style={{ fontSize: "14px", fontWeight: "600", color: "#1e293b", textDecoration: "none", lineHeight: "1.3", marginBottom: "8px", height: "38px", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
-                          {p.name}
-                        </Link>
-                        <span style={{ backgroundColor: "#e2136e", color: "#ffffff", fontSize: "10px", fontWeight: "900", padding: "3px 12px", borderRadius: "12px", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "8px" }}>
-                          PERSONAL CARE
-                        </span>
-                        <div className="card-price-row" style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
-                          {hasDiscount && (
-                            <span className="card-old-price" style={{ textDecoration: "line-through", color: "#94a3b8", fontSize: "13px", fontWeight: "600" }}>
-                              ৳{oldPrice}
-                            </span>
-                          )}
-                          <span className="card-price" style={{ fontSize: "16px", fontWeight: "800", color: "#000000" }}>
-                            ৳{currentPrice}
-                          </span>
-                        </div>
-                        {sizeLabel && (
-                          <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "8px", fontWeight: "500" }}>
-                            {sizeLabel}
-                          </div>
-                        )}
-                        <div style={{ display: "flex", alignItems: "center", gap: "2px", marginBottom: "12px" }}>
-                          {[1, 2, 3, 4, 5].map((s) => (
-                            <span key={s} style={{ color: "#f59e0b", fontSize: "12px" }}>★</span>
-                          ))}
-                          <span style={{ fontSize: "11px", color: "#94a3b8", marginLeft: "4px" }}>(5.0)</span>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => handleAddToCart(p)}
-                        style={{
-                          backgroundColor: addingToCartId === p.id ? "#10b981" : "#e2136e",
-                          color: "#ffffff",
-                          border: "none",
-                          padding: "12px",
-                          fontWeight: "800",
-                          fontSize: "13px",
-                          letterSpacing: "0.5px",
-                          cursor: addingToCartId === p.id ? "default" : "pointer",
-                          width: "100%",
-                          borderRadius: "0 0 12px 12px",
-                          transition: "all 0.2s ease"
-                        }}
-                      >
-                        {addingToCartId === p.id ? "✓ ADDED!" : "ADD TO CART"}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })()}
-
         {/* Promotional Banner (Lux Royale Promo) */}
         {(() => {
           const promo = getBannerForPage("Promo Banner", "/banners/lux-royale-promo.jpg", "Promotional Offer", "/shop");
@@ -2198,12 +2269,14 @@ export default function Home() {
           );
         })()}
 
-        {/* JUST ARRIVED / NEW ARRIVALS Section (Hidden per user request) */}
+        {/* JUST ARRIVED / NEW ARRIVALS Section */}
         {(() => {
-          return null;
-          const sorted = [...products].sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+          const sorted = [...products].sort((a, b) => new Date((b as any).createdAt || 0).getTime() - new Date((a as any).createdAt || 0).getTime());
           const newArrivals = sorted.slice(0, 4);
-          if (newArrivals.length === 0) return null;
+          if (newArrivals.length === 0) {
+            if (isClientMounted && loading) return <ProductSectionSkeleton title="JUST ARRIVED" />;
+            return null;
+          }
 
           return (
             <section style={{ margin: "35px 0 35px 0" }}>
@@ -2301,23 +2374,50 @@ export default function Home() {
           <h2 style={{ fontSize: "14px", fontWeight: "800", textAlign: "center", textTransform: "uppercase", letterSpacing: "1.5px", marginBottom: "20px", color: "#000" }}>
             SHOP BY CONCERN
           </h2>
-          <div className="concerns-grid">
-            {STATIC_CONCERN_CARDS.map((concern) => {
+          <div className="concerns-grid" suppressHydrationWarning>
+            {[
+              { id: "Concern: Acne", title: "Acne Treatment", icon: "🌿", color: "#ecfdf5", border: "#a7f3d0", link: "/shop?category=skincare&sub=Acne%20Treatment", extra: false },
+              { id: "Concern: Anti Aging", title: "Anti Aging Treatment", icon: "✨", color: "#fffbeb", border: "#fde68a", link: "/shop?category=skincare&sub=Anti%20Aging", extra: false },
+              { id: "Concern: Dandruff", title: "Dandruff Solution", icon: "💧", color: "#eff6ff", border: "#bfdbfe", link: "/shop?category=haircare&sub=Dandruff", extra: false },
+              { id: "Concern: Dry Skin", title: "Dry Skin Treatment", icon: "🧴", color: "#fef2f2", border: "#fecaca", link: "/shop?category=skincare&sub=Dry%20Skin", extra: false },
+              { id: "Concern: Hair Fall", title: "Hair Fall Treatment", icon: "💇‍♀️", color: "#faf5ff", border: "#e9d5ff", link: "/shop?category=haircare&sub=Hair%20Fall", extra: true },
+              { id: "Concern: Oil Control", title: "Oil Control Treatment", icon: "🍃", color: "#f0fdf4", border: "#bbf7d0", link: "/shop?category=skincare", extra: true },
+              { id: "Concern: Pore Care", title: "Pore Care", icon: "🫧", color: "#f0f9ff", border: "#bae6fd", link: "/shop?category=skincare&sub=Pore%20Care", extra: true },
+              { id: "Concern: Spot Treatment", title: "Spot Treatment", icon: "🎯", color: "#fdf4ff", border: "#f5d0fe", link: "/shop?category=skincare", extra: true },
+              { id: "Concern: Hair Thinning", title: "Hair Thinning Solution", icon: "🌾", color: "#fff7ed", border: "#fed7aa", link: "/shop?category=haircare", extra: true },
+              { id: "Concern: Sun Burn", title: "Sun Burn Treatment", icon: "☀️", color: "#fff1f2", border: "#fecdd3", link: "/shop?category=skincare", extra: true }
+            ].map((concern) => {
+              const banner = getBannerForPage(concern.id, "", concern.title, concern.link);
               return (
                 <Link
                   key={concern.id}
-                  href={concern.link}
+                  href={banner.link}
                   style={{ display: "block", overflow: "hidden", borderRadius: "10px", textDecoration: "none" }}
                   className={`promo-card-hover ${concern.extra ? "concern-card-extra" : ""}`}
                 >
-                  <img
-                    src={concern.img}
-                    alt={concern.title}
-                    style={{ width: "100%", height: "auto", aspectRatio: "1 / 1", objectFit: "cover", display: "block", borderRadius: "10px" }}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = "/placeholder-product.svg";
-                    }}
-                  />
+                  {banner.img ? (
+                    <img
+                      src={banner.img}
+                      alt={concern.title}
+                      style={{ width: "100%", height: "auto", aspectRatio: "1 / 1", objectFit: "cover", display: "block", borderRadius: "10px" }}
+                    />
+                  ) : (
+                    <div style={{
+                      aspectRatio: "1 / 1",
+                      backgroundColor: concern.color,
+                      border: `1.5px solid ${concern.border}`,
+                      borderRadius: "10px",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: "10px",
+                      boxShadow: "0 2px 6px rgba(0,0,0,0.03)"
+                    }}>
+                      <span style={{ fontSize: "24px", marginBottom: "4px" }}>{concern.icon}</span>
+                      <span style={{ fontSize: "11px", fontWeight: "800", color: "#1e293b", textAlign: "center", lineHeight: "1.2" }}>{concern.title}</span>
+                    </div>
+                  )}
                 </Link>
               );
             })}

@@ -56,235 +56,9 @@ function notifyRealtimeSync(req: Request, type: string, extra?: any) {
   } catch (e) {}
 }
 
-const INITIAL_PROMO_BANNERS = [
-  {
-    id: "homepage-wide-banner",
-    title: "Homepage Wide Banner - Beauty Must Haves",
-    page: "Homepage Wide Banner",
-    imageUrl: "/banners/lux-royale-promo.jpg",
-    mobileImageUrl: "/banners/lux-royale-promo.jpg",
-    tabletImageUrl: "/banners/lux-royale-promo.jpg",
-    linkUrl: "/shop",
-    isActive: true,
-    sortOrder: 1,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "promo-banner-lux",
-    title: "Promotional Banner (Lux Royale Campaign)",
-    page: "Promo Banner",
-    imageUrl: "/banners/lux-royale-promo.jpg",
-    mobileImageUrl: "/banners/lux-royale-promo.jpg",
-    tabletImageUrl: "/banners/lux-royale-promo.jpg",
-    linkUrl: "/shop",
-    isActive: true,
-    sortOrder: 2,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "deal-card-1",
-    title: "Deal Card 1 - Ombre 30% Off",
-    page: "Deal Card 1",
-    imageUrl: "/images/deals/deal-1.png",
-    mobileImageUrl: "/images/deals/deal-1.png",
-    tabletImageUrl: "/images/deals/deal-1.png",
-    linkUrl: "/shop?deal=ombre",
-    isActive: true,
-    sortOrder: 3,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "deal-card-2",
-    title: "Deal Card 2 - Serum Flat 25% Off",
-    page: "Deal Card 2",
-    imageUrl: "/images/deals/deal-2.png",
-    mobileImageUrl: "/images/deals/deal-2.png",
-    tabletImageUrl: "/images/deals/deal-2.png",
-    linkUrl: "/shop?deal=serum",
-    isActive: true,
-    sortOrder: 4,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "deal-card-3",
-    title: "Deal Card 3 - Lipstick Buy 1 Get 1",
-    page: "Deal Card 3",
-    imageUrl: "/images/deals/deal-3.png",
-    mobileImageUrl: "/images/deals/deal-3.png",
-    tabletImageUrl: "/images/deals/deal-3.png",
-    linkUrl: "/shop?deal=lipstick",
-    isActive: true,
-    sortOrder: 5,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "deal-card-4",
-    title: "Deal Card 4 - Sunscreen Special",
-    page: "Deal Card 4",
-    imageUrl: "/images/deals/deal-4.png",
-    mobileImageUrl: "/images/deals/deal-4.png",
-    tabletImageUrl: "/images/deals/deal-4.png",
-    linkUrl: "/shop?deal=sunscreen",
-    isActive: true,
-    sortOrder: 6,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "brand-offer-1",
-    title: "Brand Offer 1 - The Ordinary",
-    page: "Brand Offer 1",
-    imageUrl: "/images/brands/brand-1.png",
-    mobileImageUrl: "/images/brands/brand-1.png",
-    tabletImageUrl: "/images/brands/brand-1.png",
-    linkUrl: "/shop?brand=the-ordinary",
-    isActive: true,
-    sortOrder: 7,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "brand-offer-2",
-    title: "Brand Offer 2 - Cerave",
-    page: "Brand Offer 2",
-    imageUrl: "/images/brands/brand-2.png",
-    mobileImageUrl: "/images/brands/brand-2.png",
-    tabletImageUrl: "/images/brands/brand-2.png",
-    linkUrl: "/shop?brand=cerave",
-    isActive: true,
-    sortOrder: 8,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "brand-offer-3",
-    title: "Brand Offer 3 - Cosrx",
-    page: "Brand Offer 3",
-    imageUrl: "/images/brands/brand-3.png",
-    mobileImageUrl: "/images/brands/brand-3.png",
-    tabletImageUrl: "/images/brands/brand-3.png",
-    linkUrl: "/shop?brand=cosrx",
-    isActive: true,
-    sortOrder: 9,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "brand-offer-4",
-    title: "Brand Offer 4 - Cetaphil",
-    page: "Brand Offer 4",
-    imageUrl: "/images/brands/brand-4.png",
-    mobileImageUrl: "/images/brands/brand-4.png",
-    tabletImageUrl: "/images/brands/brand-4.png",
-    linkUrl: "/shop?brand=cetaphil",
-    isActive: true,
-    sortOrder: 10,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "lto-banner-1",
-    title: "Limited Offer 1 - Korean Glass Skin Routine",
-    page: "Limited Offer 1",
-    imageUrl: "/images/deals/deal-1.png",
-    mobileImageUrl: "/images/deals/deal-1.png",
-    tabletImageUrl: "/images/deals/deal-1.png",
-    linkUrl: "/shop?deal=korean-glass-skin",
-    isActive: true,
-    sortOrder: 11,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "lto-banner-2",
-    title: "Limited Offer 2 - Acne Defense Regimen",
-    page: "Limited Offer 2",
-    imageUrl: "/images/deals/deal-2.png",
-    mobileImageUrl: "/images/deals/deal-2.png",
-    tabletImageUrl: "/images/deals/deal-2.png",
-    linkUrl: "/shop?deal=acne-defense",
-    isActive: true,
-    sortOrder: 12,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "lto-banner-3",
-    title: "Limited Offer 3 - Hair Revival Trio",
-    page: "Limited Offer 3",
-    imageUrl: "/images/deals/deal-3.png",
-    mobileImageUrl: "/images/deals/deal-3.png",
-    tabletImageUrl: "/images/deals/deal-3.png",
-    linkUrl: "/shop?deal=hair-revival",
-    isActive: true,
-    sortOrder: 13,
-    bgColor: "#1a1a2e"
-  },
-  {
-    id: "lto-banner-4",
-    title: "Limited Offer 4 - Bridal Radiance Kit",
-    page: "Limited Offer 4",
-    imageUrl: "/images/deals/deal-4.png",
-    mobileImageUrl: "/images/deals/deal-4.png",
-    tabletImageUrl: "/images/deals/deal-4.png",
-    linkUrl: "/shop?deal=bridal-radiance",
-    isActive: true,
-    sortOrder: 14,
-    bgColor: "#1a1a2e"
-  }
-];
-
-async function isImageUsedElsewhere(imageUrl?: string | null, excludeId?: string): Promise<boolean> {
-  if (!imageUrl || !imageUrl.includes("/uploads/banners/")) return true;
-  try {
-    const promoCount = await prisma.promoBanner.count({
-      where: {
-        id: { not: excludeId || "" },
-        OR: [
-          { imageUrl: imageUrl },
-          { mobileImageUrl: imageUrl },
-          { tabletImageUrl: imageUrl }
-        ]
-      }
-    });
-    return promoCount > 0;
-  } catch (e) {
-    return true;
-  }
-}
-
 async function ensureInitialBanners() {
-  try {
-    const count = await prisma.promoBanner.count();
-    if (count === 0) {
-      console.log("🌱 Seeding initial MySQL PromoBanner records...");
-      for (const b of INITIAL_PROMO_BANNERS) {
-        await prisma.promoBanner.upsert({
-          where: { id: b.id },
-          update: {
-            title: b.title,
-            page: b.page,
-            imageUrl: b.imageUrl,
-            mobileImageUrl: b.mobileImageUrl,
-            tabletImageUrl: b.tabletImageUrl,
-            linkUrl: b.linkUrl,
-            isActive: b.isActive,
-            sortOrder: b.sortOrder,
-            bgColor: b.bgColor,
-            updatedAt: new Date(),
-          },
-          create: {
-            id: b.id,
-            title: b.title,
-            page: b.page,
-            imageUrl: b.imageUrl,
-            mobileImageUrl: b.mobileImageUrl,
-            tabletImageUrl: b.tabletImageUrl,
-            linkUrl: b.linkUrl,
-            isActive: b.isActive,
-            sortOrder: b.sortOrder,
-            bgColor: b.bgColor,
-          }
-        });
-      }
-      console.log(`✅ Successfully seeded ${INITIAL_PROMO_BANNERS.length} initial promotional banners.`);
-    }
-  } catch (err) {
-    console.error("ensureInitialBanners error:", err);
-  }
+  // Safe preservation: Never delete banners or uploaded banner files
+  return;
 }
 
 function cleanBannerData(data: any): any {
@@ -309,11 +83,6 @@ function cleanBannerData(data: any): any {
     if (!url || typeof url !== "string") return "";
     const clean = url.trim();
     if (clean.startsWith("http://") || clean.startsWith("https://") || clean.startsWith("data:")) return clean;
-    // Only prepend backend host for dynamic files uploaded to /uploads/
-    // All static assets (/images/..., /banners/..., /hero-slide-1.png, etc.) must remain relative to frontend domain
-    if (!clean.startsWith("/uploads/") && !clean.startsWith("uploads/")) {
-      return clean.startsWith("/") ? clean : `/${clean}`;
-    }
     const pathPart = clean.startsWith("/") ? clean : `/${clean}`;
     const host = req.get("host") || "localhost:5000";
     const proto = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
@@ -327,34 +96,19 @@ function cleanBannerData(data: any): any {
   // ─── GET /api/banners — Public: get all ACTIVE banners ───────────────────────
   router.get("/banners", async (req: AuthenticatedRequest, res: Response) => {
     try {
-      if (!hasEnsuredBanners) {
-        await ensureInitialBanners();
-        hasEnsuredBanners = true;
-      }
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       res.setHeader("Pragma", "no-cache");
       res.setHeader("Expires", "0");
-
-      if (publicBannersCache && Date.now() < publicBannersCache.expiry) {
-        return res.json(publicBannersCache.data);
-      }
-
-      const banners = await prisma.promoBanner.findMany({
-        where: { isActive: true },
-        orderBy: { sortOrder: "asc" }
-      });
-
-      const formatted = banners.map(b => ({
-        ...b,
-        imageUrl: resolveFullUrl(req, b.imageUrl),
-        mobileImageUrl: resolveFullUrl(req, b.mobileImageUrl || b.imageUrl),
-        tabletImageUrl: resolveFullUrl(req, b.tabletImageUrl || b.imageUrl),
-      }));
-
-      publicBannersCache = { data: formatted, expiry: Date.now() + 30000 };
-      res.json(formatted);
+      let bannersList: any[] = [];
+      try {
+        bannersList = await prisma.promoBanner.findMany({
+          where: { isActive: true },
+          orderBy: { sortOrder: "asc" }
+        });
+      } catch (_) {}
+      res.json(bannersList);
     } catch (err) {
-      console.error("GET /api/banners error:", err);
+      console.error(err);
       res.json([]);
     }
   });
@@ -362,26 +116,16 @@ function cleanBannerData(data: any): any {
   // ─── GET /api/admin/banners & /api/banners/all — Admin: get ALL banners for admin panel list ───
   const getAllBannersHandler = async (req: Request, res: Response) => {
     try {
-      if (!hasEnsuredBanners) {
-        await ensureInitialBanners();
-        hasEnsuredBanners = true;
-      }
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-
-      const banners = await prisma.promoBanner.findMany({
-        orderBy: { sortOrder: "asc" }
-      });
-
-      const formatted = banners.map(b => ({
-        ...b,
-        imageUrl: resolveFullUrl(req, b.imageUrl),
-        mobileImageUrl: resolveFullUrl(req, b.mobileImageUrl || b.imageUrl),
-        tabletImageUrl: resolveFullUrl(req, b.tabletImageUrl || b.imageUrl),
-      }));
-
-      res.json(formatted);
+      let bannersList: any[] = [];
+      try {
+        bannersList = await prisma.promoBanner.findMany({
+          orderBy: { sortOrder: "asc" }
+        });
+      } catch (_) {}
+      res.json(bannersList);
     } catch (err) {
-      console.error("getAllBannersHandler error:", err);
+      console.error(err);
       res.json([]);
     }
   };
@@ -390,38 +134,20 @@ function cleanBannerData(data: any): any {
   router.get("/banners/all", getAllBannersHandler as any);
 
 
-  // ─── POST /api/banners & /api/admin/banners — Admin: create new banner ────────────
-  const handleCreateBanner = async (req: Request, res: Response) => {
+  // ─── POST /api/banners — Admin: create new banner ────────────────────────────
+  router.post("/banners", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: Request, res: Response) => {
     try {
       const { id, title, imageUrl, mobileImageUrl, tabletImageUrl, linkUrl, bgColor, page, isActive, sortOrder } = req.body;
-      
-      // Check for file uploads via multer (FormData multipart)
-      let uploadedImg = "";
-      let uploadedMobileImg = "";
-      let uploadedTabletImg = "";
-
-      if (req.files) {
-        const fileList = Array.isArray(req.files) ? req.files : Object.values(req.files).flat();
-        for (const file of fileList as Express.Multer.File[]) {
-          if (file.fieldname === "image" || file.fieldname === "file") {
-            uploadedImg = `/uploads/banners/${file.filename}`;
-          } else if (file.fieldname === "mobileImage") {
-            uploadedMobileImg = `/uploads/banners/${file.filename}`;
-          } else if (file.fieldname === "tabletImage") {
-            uploadedTabletImg = `/uploads/banners/${file.filename}`;
-          }
-        }
+      if (!title || !imageUrl) {
+        res.status(400).json({ error: "title and imageUrl are required" });
+        return;
       }
 
-      const finalImg = uploadedImg || (imageUrl ? saveBase64ToFile(imageUrl, "banner") : "");
-      const finalMobileImg = uploadedMobileImg || (mobileImageUrl ? saveBase64ToFile(mobileImageUrl, "banner-mob") : finalImg);
-      const finalTabletImg = uploadedTabletImg || (tabletImageUrl ? saveBase64ToFile(tabletImageUrl, "banner-tab") : finalImg);
+      const finalImg = saveBase64ToFile(imageUrl, "banner");
+      const finalMobileImg = saveBase64ToFile(mobileImageUrl || imageUrl, "banner-mob");
+      const finalTabletImg = saveBase64ToFile(tabletImageUrl || imageUrl, "banner-tab");
 
-      if (!title || !finalImg) {
-        return res.status(400).json({ error: "title and banner image are required" });
-      }
-
-      const bannerId = (id && String(id).trim()) || `banner-${Date.now()}`;
+      const bannerId = (id && String(id).trim()) || db.collection("banners").doc().id;
       const docRef = db.collection("banners").doc(bannerId);
       const banner = {
         id: bannerId,
@@ -432,13 +158,13 @@ function cleanBannerData(data: any): any {
         linkUrl: linkUrl || null,
         bgColor: bgColor || "#1a1a2e",
         page: page || "Homepage",
-        isActive: isActive !== undefined ? (isActive === true || isActive === "true") : true,
-        sortOrder: sortOrder !== undefined ? Number(sortOrder) || 0 : 0,
+        isActive: isActive !== undefined ? Boolean(isActive) : true,
+        sortOrder: sortOrder ? Number(sortOrder) : 0,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
 
-      // 1. Save to Prisma
+      // 1. Save to Prisma (upsert so it never fails on duplicate key)
       try {
         await prisma.promoBanner.upsert({
           where: { id: banner.id },
@@ -468,28 +194,23 @@ function cleanBannerData(data: any): any {
           }
         });
       } catch (prismaErr) {
-        console.warn("Prisma banner create error:", prismaErr);
+        console.warn("Prisma banner create fallback:", prismaErr);
       }
 
       // 2. Save to Firestore bridge
-      try {
-        await docRef.set(banner);
-        await unmarkBannerAsDeleted(banner.id);
-      } catch (_) {}
+      await docRef.set(banner);
+      await unmarkBannerAsDeleted(docRef.id);
 
       invalidateBannersCache();
       invalidatePrismaCache("banners");
-      notifyRealtimeSync(req, "banners", { id: banner.id, action: "create" });
+      notifyRealtimeSync(req, "banners", { id: docRef.id, action: "create" });
 
       res.status(201).json(banner);
-    } catch (err: any) {
-      console.error("handleCreateBanner error:", err);
-      res.status(500).json({ error: err.message || "Failed to create banner" });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: "Failed to create banner" });
     }
-  };
-
-  router.post("/banners", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, uploadBannerImage.any(), handleCreateBanner);
-  router.post("/admin/banners", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, uploadBannerImage.any(), handleCreateBanner);
+  });
 
   // ─── PATCH & PUT /api/banners/:id & /api/admin/banners/:id — Admin: update banner ───
   const handleUpdateBanner = async (req: Request, res: Response) => {
@@ -497,16 +218,10 @@ function cleanBannerData(data: any): any {
       const { id } = req.params;
       const { title, imageUrl, mobileImageUrl, tabletImageUrl, linkUrl, bgColor, page, isActive, sortOrder } = req.body;
 
-      let current: any = null;
-      try {
-        current = await prisma.promoBanner.findUnique({ where: { id: id as string } });
-      } catch (_) {}
+      const docRef = db.collection("banners").doc(id as string);
+      const doc = await docRef.get();
 
-      if (!current) {
-        const docRef = db.collection("banners").doc(id as string);
-        const doc = await docRef.get();
-        current = doc.exists ? doc.data() as any : {};
-      }
+      const current = doc.exists ? doc.data() as any : {};
 
       // Check for file uploads via multer (FormData multipart)
       let uploadedImg = "";
@@ -526,23 +241,20 @@ function cleanBannerData(data: any): any {
         }
       }
 
-      // Delete old local image files ONLY if replaced by new uploaded files AND not used elsewhere
-      if (uploadedImg && current?.imageUrl && current.imageUrl !== uploadedImg) {
-        const isUsed = await isImageUsedElsewhere(current.imageUrl, id as string);
-        if (!isUsed) deleteUploadedFile(current.imageUrl);
+      // Delete old local image files if replaced by new uploaded files
+      if (uploadedImg && current.imageUrl && current.imageUrl !== uploadedImg) {
+        deleteUploadedFile(current.imageUrl);
       }
-      if (uploadedMobileImg && current?.mobileImageUrl && current.mobileImageUrl !== uploadedMobileImg) {
-        const isUsed = await isImageUsedElsewhere(current.mobileImageUrl, id as string);
-        if (!isUsed) deleteUploadedFile(current.mobileImageUrl);
+      if (uploadedMobileImg && current.mobileImageUrl && current.mobileImageUrl !== uploadedMobileImg) {
+        deleteUploadedFile(current.mobileImageUrl);
       }
-      if (uploadedTabletImg && current?.tabletImageUrl && current.tabletImageUrl !== uploadedTabletImg) {
-        const isUsed = await isImageUsedElsewhere(current.tabletImageUrl, id as string);
-        if (!isUsed) deleteUploadedFile(current.tabletImageUrl);
+      if (uploadedTabletImg && current.tabletImageUrl && current.tabletImageUrl !== uploadedTabletImg) {
+        deleteUploadedFile(current.tabletImageUrl);
       }
 
-      const finalImg = uploadedImg || (imageUrl !== undefined ? (imageUrl.startsWith("data:") ? saveBase64ToFile(imageUrl, "banner") : imageUrl) : current?.imageUrl);
-      const finalMobileImg = uploadedMobileImg || (mobileImageUrl !== undefined ? (mobileImageUrl.startsWith("data:") ? saveBase64ToFile(mobileImageUrl, "banner-mob") : mobileImageUrl) : current?.mobileImageUrl);
-      const finalTabletImg = uploadedTabletImg || (tabletImageUrl !== undefined ? (tabletImageUrl.startsWith("data:") ? saveBase64ToFile(tabletImageUrl, "banner-tab") : tabletImageUrl) : current?.tabletImageUrl);
+      const finalImg = uploadedImg || (imageUrl !== undefined ? saveBase64ToFile(imageUrl, "banner") : current.imageUrl);
+      const finalMobileImg = uploadedMobileImg || (mobileImageUrl !== undefined ? saveBase64ToFile(mobileImageUrl, "banner-mob") : current.mobileImageUrl);
+      const finalTabletImg = uploadedTabletImg || (tabletImageUrl !== undefined ? saveBase64ToFile(tabletImageUrl, "banner-tab") : current.tabletImageUrl);
 
       const nowIso = new Date().toISOString();
       const updated = {
@@ -555,8 +267,8 @@ function cleanBannerData(data: any): any {
         ...(linkUrl !== undefined && { linkUrl }),
         ...(bgColor !== undefined && { bgColor }),
         ...(page !== undefined && { page }),
-        ...(isActive !== undefined && { isActive: (isActive === true || isActive === "true") }),
-        ...(sortOrder !== undefined && { sortOrder: Number(sortOrder) || 0 }),
+        ...(isActive !== undefined && { isActive: Boolean(isActive) }),
+        ...(sortOrder !== undefined && { sortOrder: Number(sortOrder) }),
         updatedAt: nowIso,
       };
 
@@ -572,8 +284,8 @@ function cleanBannerData(data: any): any {
             ...(linkUrl !== undefined && { linkUrl }),
             ...(bgColor !== undefined && { bgColor }),
             ...(page !== undefined && { page }),
-            ...(isActive !== undefined && { isActive: (isActive === true || isActive === "true") }),
-            ...(sortOrder !== undefined && { sortOrder: Number(sortOrder) || 0 }),
+            ...(isActive !== undefined && { isActive: Boolean(isActive) }),
+            ...(sortOrder !== undefined && { sortOrder: Number(sortOrder) }),
             updatedAt: new Date(),
           },
           create: {
@@ -595,11 +307,8 @@ function cleanBannerData(data: any): any {
       }
 
       // 2. Save to Firestore bridge
-      try {
-        const docRef = db.collection("banners").doc(id as string);
-        await docRef.set(updated, { merge: true });
-        await unmarkBannerAsDeleted(id as string);
-      } catch (_) {}
+      await docRef.set(updated, { merge: true });
+      await unmarkBannerAsDeleted(id as string);
 
       invalidateBannersCache();
       invalidatePrismaCache("banners");
@@ -617,56 +326,79 @@ function cleanBannerData(data: any): any {
   router.patch("/admin/banners/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, uploadBannerImage.any(), handleUpdateBanner);
   router.put("/admin/banners/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, uploadBannerImage.any(), handleUpdateBanner);
 
-  // ─── POST /api/banners/reorder & /api/admin/banners/reorder ─────────────────
-  const handleReorderBanners = async (req: Request, res: Response) => {
+  // ─── POST /api/admin/banners — Admin alias ──────────────────────────────────
+  router.post("/admin/banners", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: Request, res: Response) => {
     try {
-      const items = req.body?.items || req.body;
-      if (Array.isArray(items)) {
-        for (const item of items) {
-          if (item.id && item.sortOrder !== undefined) {
-            try {
-              await prisma.promoBanner.update({
-                where: { id: item.id },
-                data: { sortOrder: Number(item.sortOrder) || 0, updatedAt: new Date() }
-              });
-            } catch (_) {}
-          }
-        }
-        invalidateBannersCache();
-        invalidatePrismaCache("banners");
-        notifyRealtimeSync(req, "banners", { action: "reorder" });
+      const { id, title, imageUrl, mobileImageUrl, tabletImageUrl, linkUrl, bgColor, page, isActive, sortOrder } = req.body;
+      if (!title || !imageUrl) {
+        res.status(400).json({ error: "title and imageUrl are required" });
+        return;
       }
-      res.json({ success: true, message: "Banners reordered successfully" });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  };
 
-  router.post("/banners/reorder", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, handleReorderBanners);
-  router.post("/admin/banners/reorder", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, handleReorderBanners);
+      const finalImg = saveBase64ToFile(imageUrl, "banner");
+      const finalMobileImg = saveBase64ToFile(mobileImageUrl || imageUrl, "banner-mob");
+      const finalTabletImg = saveBase64ToFile(tabletImageUrl || imageUrl, "banner-tab");
 
-  // ─── PATCH /api/banners/:id/status & /api/admin/banners/:id/status ──────────
-  const handleToggleStatus = async (req: Request, res: Response) => {
-    try {
-      const { id } = req.params;
-      const b = await prisma.promoBanner.findUnique({ where: { id: id as string } });
-      if (!b) return res.status(404).json({ error: "Banner not found" });
-      const newStatus = !b.isActive;
-      await prisma.promoBanner.update({
-        where: { id: id as string },
-        data: { isActive: newStatus, updatedAt: new Date() }
-      });
+      const bannerId = (id && String(id).trim()) || db.collection("banners").doc().id;
+      const docRef = db.collection("banners").doc(bannerId);
+      const banner = {
+        id: bannerId,
+        title,
+        imageUrl: finalImg,
+        mobileImageUrl: finalMobileImg || null,
+        tabletImageUrl: finalTabletImg || null,
+        linkUrl: linkUrl || null,
+        bgColor: bgColor || "#1a1a2e",
+        page: page || "Homepage",
+        isActive: isActive !== undefined ? Boolean(isActive) : true,
+        sortOrder: sortOrder ? Number(sortOrder) : 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      try {
+        await prisma.promoBanner.upsert({
+          where: { id: banner.id },
+          update: {
+            title: banner.title,
+            imageUrl: banner.imageUrl,
+            mobileImageUrl: banner.mobileImageUrl,
+            tabletImageUrl: banner.tabletImageUrl,
+            linkUrl: banner.linkUrl,
+            bgColor: banner.bgColor,
+            page: banner.page,
+            isActive: banner.isActive,
+            sortOrder: banner.sortOrder,
+            updatedAt: new Date(),
+          },
+          create: {
+            id: banner.id,
+            title: banner.title,
+            imageUrl: banner.imageUrl,
+            mobileImageUrl: banner.mobileImageUrl,
+            tabletImageUrl: banner.tabletImageUrl,
+            linkUrl: banner.linkUrl,
+            bgColor: banner.bgColor,
+            page: banner.page,
+            isActive: banner.isActive,
+            sortOrder: banner.sortOrder,
+          }
+        });
+      } catch (prismaErr) {
+        console.warn("Prisma admin banner create fallback:", prismaErr);
+      }
+
+      await docRef.set(banner);
       invalidateBannersCache();
       invalidatePrismaCache("banners");
-      notifyRealtimeSync(req, "banners", { id, action: "toggle-status", isActive: newStatus });
-      res.json({ success: true, id, isActive: newStatus });
-    } catch (err: any) {
-      res.status(500).json({ error: err.message });
-    }
-  };
+      notifyRealtimeSync(req, "banners", { id: docRef.id, action: "create" });
 
-  router.patch("/banners/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, handleToggleStatus);
-  router.patch("/admin/banners/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, handleToggleStatus);
+      res.status(201).json(banner);
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: "Failed to create banner" });
+    }
+  });
 
   const markBannerAsDeleted = async (id: string) => {
     try {
@@ -724,21 +456,18 @@ function cleanBannerData(data: any): any {
   const handleDeleteSingleBanner = async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
+      const docRef = db.collection("banners").doc(id as string);
+      const snap = await docRef.get();
+      if (snap.exists) {
+        deleteUploadedFile(snap.data()?.imageUrl);
+      }
+      await docRef.delete();
+      await markBannerAsDeleted(id as string);
       try {
         const pBanner = await prisma.promoBanner.findUnique({ where: { id: id as string } });
-        if (pBanner?.imageUrl) {
-          const isUsed = await isImageUsedElsewhere(pBanner.imageUrl, id as string);
-          if (!isUsed) deleteUploadedFile(pBanner.imageUrl);
-        }
+        if (pBanner?.imageUrl) deleteUploadedFile(pBanner.imageUrl);
         await prisma.promoBanner.delete({ where: { id: id as string } });
       } catch (_) {}
-
-      try {
-        const docRef = db.collection("banners").doc(id as string);
-        await docRef.delete();
-        await markBannerAsDeleted(id as string);
-      } catch (_) {}
-
       invalidateBannersCache();
       invalidatePrismaCache("banners");
       notifyRealtimeSync(req, "banners", { id, action: "delete" });
@@ -759,15 +488,18 @@ function cleanBannerData(data: any): any {
       let deletedCount = 0;
       for (const id of ids) {
         try {
-          const pBanner = await prisma.promoBanner.findUnique({ where: { id: id as string } });
-          if (pBanner?.imageUrl) {
-            const isUsed = await isImageUsedElsewhere(pBanner.imageUrl, id as string);
-            if (!isUsed) deleteUploadedFile(pBanner.imageUrl);
-          }
-          await prisma.promoBanner.delete({ where: { id: id as string } });
           const docRef = db.collection("banners").doc(id as string);
+          const snap = await docRef.get();
+          if (snap.exists) {
+            deleteUploadedFile(snap.data()?.imageUrl);
+          }
           await docRef.delete();
           await markBannerAsDeleted(id as string);
+          try {
+            const pBanner = await prisma.promoBanner.findUnique({ where: { id: id as string } });
+            if (pBanner?.imageUrl) deleteUploadedFile(pBanner.imageUrl);
+            await prisma.promoBanner.delete({ where: { id: id as string } });
+          } catch (_) {}
           deletedCount++;
         } catch (itemErr) {
           console.warn(`Failed to delete banner ${id}:`, itemErr);

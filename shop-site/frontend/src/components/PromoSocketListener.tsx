@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { io, Socket } from "socket.io-client";
 import Link from "next/link";
 import { Sparkles, X, Tag, ExternalLink, Copy, Check } from "lucide-react";
-import { clearAllCache, triggerGlobalDataSync } from "../utils/api";
-import { getSharedSocket } from "../utils/socket";
+import { API_ROOT, clearAllCache, triggerGlobalDataSync } from "../utils/api";
 
 interface PromoData {
   id: string;
@@ -33,21 +33,42 @@ export default function PromoSocketListener() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const socket = getSharedSocket();
+    const socket: Socket = io(API_ROOT, {
+      transports: ["polling", "websocket"],   // polling first (more reliable), upgrade if possible
+      reconnection: true,
+      reconnectionAttempts: 3,               // max 3 retries — no infinite spam
+      reconnectionDelay: 5000,               // 5s between retries
+      reconnectionDelayMax: 15000,           // max 15s
+      timeout: 8000,
+    });
 
-    const onPromoMessage = (data: PromoData) => {
+    socket.on("connect", () => {
+      if (process.env.NODE_ENV === "development") {
+        console.log("⚡ Connected to GlowGoodly Socket.io Promo Server");
+      }
+    });
+
+    socket.on("connect_error", () => {
+      // Silently suppress — backend may not be running locally
+    });
+
+    socket.on("reconnect_failed", () => {
+      socket.disconnect(); // Stop after max attempts
+    });
+
+    socket.on("promo:message", (data: PromoData) => {
       if (data && data.title) {
         setPromo(data);
       }
-    };
+    });
 
-    const onPromoClear = (data?: { id?: string }) => {
+    socket.on("promo:clear", (data?: { id?: string }) => {
       if (!data || !data.id) {
         setPromo(null);
       } else {
         setPromo((curr) => (curr && curr.id === data.id ? null : curr));
       }
-    };
+    });
 
     const handleSync = (data?: any) => {
       try {
@@ -58,8 +79,6 @@ export default function PromoSocketListener() {
       }
     };
 
-    socket.on("promo:message", onPromoMessage);
-    socket.on("promo:clear", onPromoClear);
     socket.on("storefront:updated", handleSync);
     socket.on("data:sync", handleSync);
     socket.on("glowgoodly:data-sync", handleSync);
@@ -73,15 +92,49 @@ export default function PromoSocketListener() {
     };
     window.addEventListener("gg_test_promo", handleTestPromo);
 
+    // ── BFCache (Back-Forward Cache) and Page Lifecycle Handling ──
+    const handlePageHide = () => {
+      try {
+        socket.disconnect();
+      } catch (_) {}
+    };
+
+    const handlePageShow = (e: PageTransitionEvent) => {
+      try {
+        if (e.persisted && !socket.connected) {
+          socket.connect();
+        }
+      } catch (_) {}
+    };
+
+    const handleFreeze = () => {
+      try {
+        socket.disconnect();
+      } catch (_) {}
+    };
+
+    const handleResume = () => {
+      try {
+        if (!socket.connected) {
+          socket.connect();
+        }
+      } catch (_) {}
+    };
+
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("pageshow", handlePageShow);
+    document.addEventListener("freeze", handleFreeze);
+    document.addEventListener("resume", handleResume);
+
     return () => {
-      socket.off("promo:message", onPromoMessage);
-      socket.off("promo:clear", onPromoClear);
-      socket.off("storefront:updated", handleSync);
-      socket.off("data:sync", handleSync);
-      socket.off("glowgoodly:data-sync", handleSync);
-      socket.off("content_updated", handleSync);
-      socket.off("data_sync", handleSync);
+      try {
+        socket.disconnect();
+      } catch (_) {}
       window.removeEventListener("gg_test_promo", handleTestPromo);
+      window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("pageshow", handlePageShow);
+      document.removeEventListener("freeze", handleFreeze);
+      document.removeEventListener("resume", handleResume);
     };
   }, []);
 

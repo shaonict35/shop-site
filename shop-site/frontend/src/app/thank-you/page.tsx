@@ -7,24 +7,20 @@ import Header from "../../components/Header";
 import Footer from "../../components/Footer";
 import MobileNavbar from "../../components/MobileNavbar";
 import GlowLoader from "../../components/GlowLoader";
-import { trackPurchase } from "../../utils/pixel";
 
 function ThankYouContent() {
   const searchParams = useSearchParams();
   const orderNumber = searchParams.get("orderNumber") || "GG-ORDER-99214";
   const total = searchParams.get("total") || "0.00";
-  const paymentMethod = searchParams.get("paymentMethod") || "COD";
 
   React.useEffect(() => {
-    if (typeof window !== "undefined" && orderNumber) {
-      // Prevent duplicate Purchase tracking events on reload
-      const sessionKey = `gg_tracked_purchase_${orderNumber}`;
-      if (!sessionStorage.getItem(sessionKey)) {
-        sessionStorage.setItem(sessionKey, "true");
-        const numericTotal = parseFloat(total) || 0;
-        console.log(`[Analytics Tracking] Purchase Event Fired: Order #${orderNumber}, Value: ${numericTotal} BDT`);
-        trackPurchase(orderNumber, numericTotal);
-      }
+    if (typeof window !== "undefined" && (window as any).fbq) {
+      console.log(`[Meta Pixel Tracking] Purchase Event Fired: Order #${orderNumber}, Value: ${total} BDT`);
+      (window as any).fbq("track", "Purchase", {
+        value: parseFloat(total) || 0,
+        currency: "BDT",
+        content_type: "product"
+      });
     }
   }, [orderNumber, total]);
 
@@ -88,10 +84,8 @@ function ThankYouContent() {
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1.5px solid #edf2f7", paddingBottom: "10px" }}>
-          <span style={{ fontSize: "13.5px", fontWeight: "800", color: "#718096" }}>PAYMENT METHOD:</span>
-          <span style={{ fontSize: "13.5px", fontWeight: "850", color: paymentMethod === "BANGLA_QR" ? "#0284c7" : "#2d3748" }}>
-            {paymentMethod === "BANGLA_QR" ? "📲 Bangla QR (Pending Admin Verification)" : "💵 Cash On Delivery (COD)"}
-          </span>
+          <span style={{ fontSize: "13.5px", fontWeight: "800", color: "#718096" }}>SHIPPING METHOD:</span>
+          <span style={{ fontSize: "13.5px", fontWeight: "850", color: "#2d3748" }}>Cash On Delivery (COD)</span>
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between" }}>

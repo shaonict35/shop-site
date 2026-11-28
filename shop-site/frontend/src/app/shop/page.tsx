@@ -163,7 +163,7 @@ const productMatchesSubcategory = (p: Product, subName: string) => {
 
   // 2. Fallback: match by product name or description
   const prodName = (p.name || "").toLowerCase();
-  
+
   if (target === "face wash") {
     return prodName.includes("face wash") || prodName.includes("facewash") || prodName.includes("cleanser") || prodName.includes("cleansing");
   }
@@ -212,7 +212,7 @@ const productMatchesSubcategory = (p: Product, subName: string) => {
   if (target === "dandruff") {
     return prodName.includes("dandruff");
   }
-  
+
   return prodName.includes(target);
 };
 
@@ -249,7 +249,36 @@ function ShopPageContent() {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
+  }, []);
+
+  const [categories, setCategories] = useState<{ name: string; slug: string; subs: string[] }[]>(ALL_CATEGORIES);
+
+  useEffect(() => {
+    const loadLiveCategories = async (bypass = false) => {
+      try {
+        const res = await fetchWithCache(`${API_BASE}/categories`, bypass);
+        const list = Array.isArray(res) ? res : (res?.categories || res?.data || []);
+        if (Array.isArray(list) && list.length > 0) {
+          // Authoritative Database Hierarchy: Use database categories as source of truth without resurrecting deleted categories
+          const liveCats = list.map((item: any) => {
+            const s = (item.slug || generateSlug(item.name)).toLowerCase();
+            const rawSubs = Array.isArray(item.subCategories) ? item.subCategories : (Array.isArray(item.subs) ? item.subs : []);
+            const subNames = rawSubs.map((x: any) => typeof x === "string" ? x : (x.name || "")).filter(Boolean);
+            return {
+              name: item.name,
+              slug: s,
+              subs: subNames
+            };
+          }).filter((item: any) => Boolean(item.name));
+          setCategories(liveCats);
+        }
+      } catch (_) { }
+    };
+
+    loadLiveCategories();
+    const unsub = subscribeToDataSync(() => loadLiveCategories(true));
+    return () => { unsub(); };
   }, []);
 
   const [activeCategories, setActiveCategories] = useState<string[]>([]);
@@ -262,7 +291,7 @@ function ShopPageContent() {
   // Pre-calculate counts with useMemo to eliminate render lag
   const categoryCounts = React.useMemo(() => {
     const counts: Record<string, number> = {};
-    ALL_CATEGORIES.forEach((cat) => {
+    categories.forEach((cat) => {
       const target = cat.name.toLowerCase();
       let matchNames = [target];
       if (target === "skin" || target === "skincare") matchNames = ["skin", "skincare"];
@@ -274,17 +303,17 @@ function ShopPageContent() {
       }).length;
     });
     return counts;
-  }, [products]);
+  }, [products, categories]);
 
   const subcategoryCounts = React.useMemo(() => {
     const counts: Record<string, number> = {};
-    ALL_CATEGORIES.forEach((cat) => {
+    categories.forEach((cat) => {
       cat.subs.forEach((sub) => {
         counts[sub] = products.filter((p) => productMatchesSubcategory(p, sub)).length;
       });
     });
     return counts;
-  }, [products]);
+  }, [products, categories]);
 
   const getCategoryCount = (catName: string) => categoryCounts[catName] || 0;
   const getSubcategoryCount = (subName: string) => subcategoryCounts[subName] || 0;
@@ -316,8 +345,8 @@ function ShopPageContent() {
 
     const targetCatQuery = catQuery || (campaignQuery ? (campaignQuery.toUpperCase() === "CLEARANCE" ? "clearance-sale" : campaignQuery) : null);
     if (targetCatQuery) {
-      const found = ALL_CATEGORIES.find(c => 
-        c.slug === targetCatQuery.toLowerCase() || 
+      const found = categories.find(c =>
+        c.slug === targetCatQuery.toLowerCase() ||
         c.name.toLowerCase() === targetCatQuery.toLowerCase() ||
         (targetCatQuery.toLowerCase() === "skincare" && c.slug === "skin") ||
         (targetCatQuery.toLowerCase() === "haircare" && c.slug === "hair")
@@ -336,9 +365,9 @@ function ShopPageContent() {
 
     if (brandQuery && brands.length > 0) {
       const qClean = brandQuery.toLowerCase().trim();
-      const matchedBrand = brands.find(b => 
+      const matchedBrand = brands.find(b =>
         b && (
-          b.id === brandQuery || 
+          b.id === brandQuery ||
           (b.name && b.name.toLowerCase() === qClean) ||
           (b.name && generateSlug(b.name) === generateSlug(brandQuery)) ||
           ((b as any).slug && (b as any).slug.toLowerCase() === qClean)
@@ -357,36 +386,21 @@ function ShopPageContent() {
   useEffect(() => {
     const fetchInitialData = async (bypass: boolean = true) => {
       try {
-        const [prodData, brandData, comboData, catData] = await Promise.all([
+        const [prodData, brandData, comboData] = await Promise.all([
           fetchWithCache(`${API_BASE}/products?includeAll=true&t=${Date.now()}`, true),
           fetchWithCache(`${API_BASE}/brands?t=${Date.now()}`, true),
           fetchWithCache(`${API_BASE}/combos?t=${Date.now()}`, true).catch(() => []),
-          fetchWithCache(`${API_BASE}/categories?t=${Date.now()}`, true).catch(() => []),
         ]);
-
-        const catMap = new Map();
-        if (Array.isArray(catData)) {
-          catData.forEach((c: any) => {
-            if (!c) return;
-            const item = { id: c.id, name: c.name, slug: c.slug || c.name?.toLowerCase().replace(/[^a-z0-9]+/g, "-"), parent: c.parent };
-            if (c.id) catMap.set(c.id, item);
-            if (c.slug) catMap.set(c.slug.toLowerCase(), item);
-            if (c.name) catMap.set(c.name.toLowerCase(), item);
-          });
-        }
 
         const formattedCombos = (Array.isArray(comboData) ? comboData : []).filter((c: any) => c.isActive !== false).map((c: any) => {
           const hasFreeGift = Array.isArray(c.items) && c.items.some((it: any) => it.isFreeGift);
           const freeGiftItem = hasFreeGift ? c.items.find((it: any) => it.isFreeGift) : null;
-          
-          let comboCategory = c.category && c.category.name ? c.category : null;
-          if (!comboCategory && c.categoryId) {
-            comboCategory = catMap.get(c.categoryId) || catMap.get(String(c.categoryId).toLowerCase()) || { id: c.categoryId, name: c.categoryId, slug: String(c.categoryId).toLowerCase().replace(/[^a-z0-9]+/g, "-") };
-          }
-          let comboSubcategory = c.subcategory && c.subcategory.name ? c.subcategory : null;
-          if (!comboSubcategory && c.subcategoryId) {
-            comboSubcategory = catMap.get(c.subcategoryId) || catMap.get(String(c.subcategoryId).toLowerCase()) || { id: c.subcategoryId, name: c.subcategoryId, slug: String(c.subcategoryId).toLowerCase().replace(/[^a-z0-9]+/g, "-") };
-          }
+          const comboCategory = c.category && c.category.name
+            ? c.category
+            : (c.categoryId ? { id: c.categoryId, name: c.categoryId, slug: String(c.categoryId).toLowerCase().replace(/[^a-z0-9]+/g, "-") } : null);
+          const comboSubcategory = c.subcategory && c.subcategory.name
+            ? c.subcategory
+            : (c.subcategoryId ? { id: c.subcategoryId, name: c.subcategoryId, slug: String(c.subcategoryId).toLowerCase().replace(/[^a-z0-9]+/g, "-") } : null);
 
           return {
             id: c.id,
@@ -471,7 +485,7 @@ function ShopPageContent() {
         if (activeCategories.length > 0) {
           matchesFilter = activeCategories.some((cat) => {
             const targetCat = cat.toLowerCase();
-            
+
             // Is the product in this parent category?
             let inParent = false;
             if (targetCat === "bogo") inParent = (p.campaignName === "BOGO" || p.category?.name?.toLowerCase().includes("bogo") || p.name?.toLowerCase().includes("bogo"));
@@ -482,19 +496,15 @@ function ShopPageContent() {
               let matchNames = [targetCat];
               if (targetCat === "skin" || targetCat === "skincare") matchNames = ["skin", "skincare"];
               if (targetCat === "hair" || targetCat === "haircare") matchNames = ["hair", "haircare"];
-              if (targetCat === "personal care" || targetCat === "personal-care") matchNames = ["personal care", "personal-care", "hygiene", "bath", "body"];
-              if (targetCat === "makeup") matchNames = ["makeup", "cosmetics"];
-              if (targetCat === "mom-baby" || targetCat === "mom & baby" || targetCat === "mombaby") matchNames = ["mom", "baby", "mom-baby", "mom & baby"];
-              if (targetCat === "fragrance" || targetCat === "perfume") matchNames = ["fragrance", "perfume", "deodorant", "mist"];
-              if (targetCat === "undergarments") matchNames = ["undergarments", "lingerie"];
-              if (targetCat === "accessories" || targetCat === "makeup tools") matchNames = ["tool", "brush", "accessories"];
+              if (targetCat === "personal care" || targetCat === "personal-care") matchNames = ["personal care", "personal-care", "hygiene"];
+              if (targetCat === "makeup") matchNames = ["makeup"];
               inParent = matchNames.some((name) => cName.includes(name) || pName.includes(name));
             }
 
             if (!inParent) return false;
 
             // If the parent matches, does it have active subcategories checked?
-            const catObj = ALL_CATEGORIES.find(c => c.name === cat);
+            const catObj = categories.find(c => c.name === cat);
             const activeSubsForThisCat = catObj ? catObj.subs.filter(sub => activeSubcategories.includes(sub)) : [];
 
             if (activeSubsForThisCat.length > 0) {
@@ -505,8 +515,10 @@ function ShopPageContent() {
               return true;
             }
           });
-        } else if (activeSubcategories.length > 0) {
-          // 2. Only active subcategories are checked (no parent category filter checked)
+        }
+
+        // 2. If it didn't match via active categories, check if it matches any active subcategory directly
+        if (!matchesFilter && activeSubcategories.length > 0) {
           matchesFilter = activeSubcategories.some((sub) => {
             return productMatchesSubcategory(p, sub);
           });
@@ -610,7 +622,7 @@ function ShopPageContent() {
           Product Categories
         </h3>
         <div style={{ display: "flex", flexDirection: "column", gap: "1px" }}>
-          {ALL_CATEGORIES.map((cat, idx) => {
+          {categories.map((cat, idx) => {
             const isCatActive = activeCategories.includes(cat.name);
             const isExpanded = expandedCategories.includes(cat.name);
             const catCount = getCategoryCount(cat.name);
@@ -633,7 +645,7 @@ function ShopPageContent() {
                       }}
                       style={{ width: "13px", height: "13px", accentColor: "#e52860", cursor: "pointer", marginRight: "4px", flexShrink: 0 }}
                     />
-                    <div 
+                    <div
                       onClick={() => {
                         if (isExpanded) {
                           setExpandedCategories(expandedCategories.filter(c => c !== cat.name));
@@ -687,7 +699,7 @@ function ShopPageContent() {
                               }}
                               style={{ width: "12px", height: "12px", accentColor: "#e52860", cursor: "pointer", marginRight: "2px", flexShrink: 0 }}
                             />
-                            <span 
+                            <span
                               onClick={() => {
                                 if (isSubActive) {
                                   setActiveSubcategories(activeSubcategories.filter(s => s !== sub));
@@ -755,10 +767,10 @@ function ShopPageContent() {
                     onChange={() => { if (isChecked) setSelectedBrands(selectedBrands.filter((x) => x !== b.name)); else setSelectedBrands([...selectedBrands, b.name]); }}
                     style={{ width: "13px", height: "13px", accentColor: "#e52860", cursor: "pointer", flexShrink: 0 }} />
                   {b.logoUrl && (
-                    <img 
-                      src={b.logoUrl} 
-                      alt={b.name} 
-                      style={{ width: "20px", height: "20px", objectFit: "contain", borderRadius: "4px", backgroundColor: "#fff", border: "1px solid #edf2f7", padding: "1px" }} 
+                    <img
+                      src={b.logoUrl}
+                      alt={b.name}
+                      style={{ width: "20px", height: "20px", objectFit: "contain", borderRadius: "4px", backgroundColor: "#fff", border: "1px solid #edf2f7", padding: "1px" }}
                       onError={(e) => { e.currentTarget.style.display = 'none'; }}
                     />
                   )}
@@ -768,10 +780,10 @@ function ShopPageContent() {
             })}
           {brands.length === 0 && <p style={{ fontSize: "12px", color: "#a0aec0", padding: "6px 0" }}>Loading brands...</p>}
         </div>
-        
+
         {brands.filter((b) => b && (b.name || "").toLowerCase().includes(brandSearchQuery.toLowerCase())).length > 15 && (
-          <button 
-            onClick={() => setShowAllBrands(!showAllBrands)} 
+          <button
+            onClick={() => setShowAllBrands(!showAllBrands)}
             style={{ marginTop: "12px", fontSize: "11.5px", fontWeight: "800", color: "#e52860", background: "none", border: "none", cursor: "pointer", padding: "0", textTransform: "uppercase" }}
           >
             {showAllBrands ? "SHOW LESS" : "SHOW MORE"}
@@ -791,14 +803,14 @@ function ShopPageContent() {
   const bannerTitle = activeSubcategories.length > 0
     ? activeSubcategories.join(", ")
     : activeCategories.length > 0
-    ? activeCategories.join(" & ").toUpperCase() + " COLLECTION"
-    : (pagesConfig?.bannerTitle || "ALL PRODUCTS");
+      ? activeCategories.join(" & ").toUpperCase() + " COLLECTION"
+      : (pagesConfig?.bannerTitle || "ALL PRODUCTS");
 
   const bannerBg = activeSubcategories.length > 0
     ? "#000"
     : activeCategories.length > 0
-    ? "linear-gradient(90deg,#09090b,#18181b 50%,#27272a)"
-    : "linear-gradient(90deg,#132238,#0e1e38)";
+      ? "linear-gradient(90deg,#09090b,#18181b 50%,#27272a)"
+      : "linear-gradient(90deg,#132238,#0e1e38)";
 
   return (
     <>
@@ -931,7 +943,7 @@ function ShopPageContent() {
                 <p style={{ fontSize: "13.5px", color: "#64748b" }}>Try tweaking your search or price filter slider to see more items.</p>
               </div>
             ) : (
-              <div className="product-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 220px))", gap: "16px", justifyContent: "start", alignItems: "stretch" }}>
+              <div className="product-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 240px))", gap: "20px", justifyContent: "start", alignItems: "stretch" }}>
                 {visibleProducts.map((p) => {
                   const v = p.variants?.[0] || { price: p.price, discountPrice: p.discountPrice, name: "Standard" };
                   const isDiscounted = v.discountPrice !== null && v.discountPrice !== undefined && v.discountPrice > 0;
@@ -944,60 +956,60 @@ function ShopPageContent() {
                   const discountPercent = isDiscounted && v.price > displayPrice ? Math.round(((v.price - displayPrice) / v.price) * 100) : 25;
 
                   return (
-                    <div key={p.id} className="product-card" style={{ position: "relative", backgroundColor: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "space-between", boxShadow: "0 2px 8px rgba(0,0,0,0.04)", transition: "all 0.2s ease", maxWidth: "220px", width: "100%" }}>
-                      
+                    <div key={p.id} className="product-card" style={{ position: "relative", backgroundColor: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "space-between", boxShadow: "0 2px 8px rgba(0,0,0,0.04)", transition: "all 0.2s ease", maxWidth: "260px", width: "100%" }}>
+
                       {/* Top Left Discount Badge (Matches Image 1) */}
                       {isDiscounted && (
-                        <span style={{ position: "absolute", top: "8px", left: "0", backgroundColor: "#e2136e", color: "#ffffff", padding: "3px 8px", borderRadius: "0 10px 10px 0", fontSize: "10px", fontWeight: "900", zIndex: 5, boxShadow: "0 2px 6px rgba(226,19,110,0.25)" }}>
+                        <span style={{ position: "absolute", top: "10px", left: "0", backgroundColor: "#e2136e", color: "#ffffff", padding: "4px 10px", borderRadius: "0 12px 12px 0", fontSize: "11px", fontWeight: "900", zIndex: 5, boxShadow: "0 2px 6px rgba(226,19,110,0.3)" }}>
                           {discountPercent}% OFF
                         </span>
                       )}
 
                       {/* Combo / Free Gift Badge */}
                       {(p as any).isCombo && (
-                        <span style={{ position: "absolute", top: isDiscounted ? "32px" : "8px", left: "0", backgroundColor: "#047857", color: "#ffffff", padding: "2.5px 7px", borderRadius: "0 8px 8px 0", fontSize: "9.5px", fontWeight: "900", zIndex: 5 }}>
-                          {(p as any).hasFreeGift ? "🎁 COMBO + GIFT" : "✨ COMBO SET"}
+                        <span style={{ position: "absolute", top: isDiscounted ? "36px" : "10px", left: "0", backgroundColor: "#047857", color: "#ffffff", padding: "3px 8px", borderRadius: "0 10px 10px 0", fontSize: "10px", fontWeight: "900", zIndex: 5 }}>
+                          {(p as any).hasFreeGift ? "🎁 COMBO + FREE GIFT" : "✨ COMBO SET"}
                         </span>
                       )}
 
                       {/* Wishlist Button */}
-                      <div className="card-wishlist-btn" onClick={() => toggleWishlist(p.id)} style={{ position: "absolute", top: "8px", right: "8px", zIndex: 5, cursor: "pointer" }}>
+                      <div className="card-wishlist-btn" onClick={() => toggleWishlist(p.id)} style={{ position: "absolute", top: "10px", right: "10px", zIndex: 5, cursor: "pointer" }}>
                         <svg fill={wishlist.includes(p.id) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" width="16" height="16">
                           <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"></path>
                         </svg>
                       </div>
 
-                      <Link href={getProductUrl(p)} className="card-image" style={{ height: "175px", maxHeight: "175px", padding: "12px", display: "flex", justifyContent: "center", alignItems: "center", backgroundColor: "#ffffff" }}>
-                        <img 
-                          src={primaryImage} 
-                          alt={p.name} 
+                      <Link href={getProductUrl(p)} className="card-image" style={{ padding: "16px", display: "flex", justifyContent: "center", alignItems: "center", minHeight: "180px" }}>
+                        <img
+                          src={primaryImage}
+                          alt={p.name}
                           loading="lazy"
                           decoding="async"
                           onError={(e) => { e.currentTarget.src = "/placeholder-product.svg"; }}
-                          style={{ maxHeight: "150px", maxWidth: "150px", width: "auto", height: "auto", objectFit: "contain" }}
+                          style={{ maxHeight: "160px", objectFit: "contain" }}
                         />
                       </Link>
 
-                      <div className="card-body" style={{ padding: "0 12px 10px 12px", textAlign: "center", flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+                      <div className="card-body" style={{ padding: "0 14px 12px 14px", textAlign: "center", flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
                         <div>
-                          <Link href={getProductUrl(p)} className="card-title" style={{ fontSize: "13px", fontWeight: "700", color: "#0f172a", textDecoration: "none", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", height: "34px", marginBottom: "4px", lineHeight: "1.3" }}>
+                          <Link href={getProductUrl(p)} className="card-title" style={{ fontSize: "14px", fontWeight: "700", color: "#0f172a", textDecoration: "none", display: "block", marginBottom: "6px", lineHeight: "1.3" }}>
                             {p.name}
                           </Link>
-                          {isDiscounted && <span style={{ display: "inline-block", backgroundColor: "#ffe4e6", color: "#be185d", padding: "2px 8px", borderRadius: "10px", fontSize: "10px", fontWeight: "900", marginBottom: "4px" }}>SALE</span>}
+                          {isDiscounted && <span style={{ display: "inline-block", backgroundColor: "#ffe4e6", color: "#be185d", padding: "2px 10px", borderRadius: "12px", fontSize: "10.5px", fontWeight: "900", marginBottom: "6px" }}>SALE</span>}
                         </div>
 
                         <div>
-                          <div className="card-price-row" style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "6px", marginBottom: "4px" }}>
-                            {isDiscounted && <span style={{ textDecoration: "line-through", color: "#94a3b8", fontSize: "12px" }}>৳{v.price}</span>}
-                            <span style={{ fontSize: "15px", fontWeight: "900", color: "#e2136e" }}>৳{displayPrice}</span>
+                          <div className="card-price-row" style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+                            {isDiscounted && <span style={{ textDecoration: "line-through", color: "#94a3b8", fontSize: "13px" }}>৳{v.price}</span>}
+                            <span style={{ fontSize: "16px", fontWeight: "900", color: "#e2136e" }}>৳ {displayPrice}</span>
                           </div>
 
-                          <div className="card-rating" style={{ display: "flex", justifyContent: "center", gap: "2px", fontSize: "11px", marginBottom: "2px" }}>
+                          <div className="card-rating" style={{ display: "flex", justifyContent: "center", gap: "2px", fontSize: "12px", marginBottom: "4px" }}>
                             {Array.from({ length: 5 }).map((_, i) => (
                               <span key={i} style={{ color: i < starFull ? "#f59e0b" : i === starFull && hasHalf ? "#f59e0b" : "#d1d5db" }}>★</span>
                             ))}
                           </div>
-                          <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b" }}>{v.name || "Standard"}</div>
+                          <div style={{ fontSize: "12px", fontWeight: "700", color: "#475569" }}>{v.name || "22ml"}</div>
                         </div>
                       </div>
 
@@ -1010,10 +1022,10 @@ function ShopPageContent() {
                           backgroundColor: addingToCartId === p.id ? "#059669" : "#5e0fa8",
                           color: "#ffffff",
                           border: "none",
-                          padding: "10px 0",
-                          fontWeight: "800",
-                          fontSize: "12px",
-                          letterSpacing: "0.5px",
+                          padding: "13px 0",
+                          fontWeight: "900",
+                          fontSize: "13px",
+                          letterSpacing: "1px",
                           cursor: addingToCartId === p.id ? "default" : "pointer",
                           textTransform: "uppercase",
                           borderRadius: "0 0 12px 12px",

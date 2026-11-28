@@ -7,15 +7,13 @@ const dbUrl = process.env.DATABASE_URL || "file:./dev.db";
 
 function parseDbUrl(urlStr: string) {
   // If discrete DB environment variables are set, prioritize them
-  const dbUser = process.env.MYSQL_USER || process.env.DB_USER;
-  const dbName = process.env.MYSQL_DATABASE || process.env.DB_NAME;
-  if (dbUser && dbName) {
+  if (process.env.DB_USER && process.env.DB_NAME) {
     return {
-      host: process.env.MYSQL_HOST || process.env.DB_HOST || "localhost",
-      port: parseInt(process.env.MYSQL_PORT || process.env.DB_PORT || "3306", 10),
-      user: dbUser,
-      password: process.env.MYSQL_PASSWORD || process.env.DB_PASSWORD || "",
-      database: dbName,
+      host: process.env.DB_HOST || "localhost",
+      port: process.env.DB_PORT ? parseInt(process.env.DB_PORT, 10) : 3306,
+      user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD || "",
+      database: process.env.DB_NAME,
       connectionLimit: 10,
     };
   }

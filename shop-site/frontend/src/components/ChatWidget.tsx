@@ -3,8 +3,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { MessageSquare, X, Send, Camera, Smile, ChevronDown } from "lucide-react";
 import { usePathname } from "next/navigation";
+import { io } from "socket.io-client";
 import { API_BASE, API_ROOT } from "../utils/api";
-import { getSharedSocket } from "../utils/socket";
 
 interface ChatMessage {
   id?: string;
@@ -14,97 +14,235 @@ interface ChatMessage {
   createdAt?: string;
 }
 
-export default function ChatWidget() {
+export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
   const pathname = usePathname();
+  const [activeEnabled, setActiveEnabled] = useState(enabled);
   const [isOpen, setIsOpen] = useState(false);
-  const [chatId, setChatId] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [inputValue, setInputValue] = useState("");
-  const [isSending, setIsSending] = useState(false);
-  const [showPulse, setShowPulse] = useState(true);
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [isRegistered, setIsRegistered] = useState(false);
-  const [regNameInput, setRegNameInput] = useState("");
-  const [regPhoneInput, setRegPhoneInput] = useState("");
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Initialize Chat ID and User Info
-  useEffect(() => {
+  const [chatId, setChatId] = useState<string>(() => {
     if (typeof window !== "undefined") {
       let id = localStorage.getItem("gg_chat_id");
       if (!id) {
         id = "chat_" + Math.random().toString(36).substring(2, 11);
         localStorage.setItem("gg_chat_id", id);
       }
-      setChatId(id);
-
+      return id;
+    }
+    return "";
+  });
+  const [chatToken, setChatToken] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("gg_chat_token") || "";
+    }
+    return "";
+  });
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [inputValue, setInputValue] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [showPulse, setShowPulse] = useState(true);
+  const [customerName, setCustomerName] = useState<string>(() => {
+    if (typeof window !== "undefined") return localStorage.getItem("gg_chat_user_name") || "";
+    return "";
+  });
+  const [customerPhone, setCustomerPhone] = useState<string>(() => {
+    if (typeof window !== "undefined") return localStorage.getItem("gg_chat_user_phone") || "";
+    return "";
+  });
+  const [isRegistered, setIsRegistered] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
       const savedName = localStorage.getItem("gg_chat_user_name");
       const savedPhone = localStorage.getItem("gg_chat_user_phone");
-      if (savedName && savedPhone) {
-        setCustomerName(savedName);
-        setCustomerPhone(savedPhone);
-        setRegNameInput(savedName);
-        setRegPhoneInput(savedPhone);
-        setIsRegistered(true);
-      }
+      return Boolean(savedName && savedPhone);
     }
-  }, []);
+    return false;
+  });
+  const [regNameInput, setRegNameInput] = useState<string>(() => {
+    if (typeof window !== "undefined") return localStorage.getItem("gg_chat_user_name") || "";
+    return "";
+  });
+  const [regPhoneInput, setRegPhoneInput] = useState<string>(() => {
+    if (typeof window !== "undefined") return localStorage.getItem("gg_chat_user_phone") || "";
+    return "";
+  });
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Keep GlowGoodly Custom Chat active on customer storefront alongside Tawk.to
+  useEffect(() => {
+    setActiveEnabled(true);
+  }, [enabled]);
+
+  // Ensure Chat ID and Cryptographic Session Token are synced with backend
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    let id = chatId;
+    if (!id) {
+      id = localStorage.getItem("gg_chat_id") || ("chat_" + Math.random().toString(36).substring(2, 11));
+      localStorage.setItem("gg_chat_id", id);
+      setChatId(id);
+    }
+
+    const savedToken = localStorage.getItem("gg_chat_token") || chatToken || "";
+    if (savedToken && !chatToken) {
+      setChatToken(savedToken);
+    }
+
+    // Verify or initialize session token from backend
+    fetch(`${API_BASE}/chat/session`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-chat-token": savedToken
+      },
+      body: JSON.stringify({ chatId: id })
+    })
+      .then(r => r.json())
+      .then(data => {
+        if (data?.chatToken) {
+          localStorage.setItem("gg_chat_token", data.chatToken);
+          setChatToken(data.chatToken);
+        }
+      })
+      .catch((e) => {
+        console.warn("[Native Support] Session init offline warning:", e);
+      });
+  }, [chatId]);
 
   // Real-time pure Socket.io message synchronization (Zero HTTP polling)
   useEffect(() => {
     if (!chatId || !isOpen || !isRegistered) return;
 
-    // 1. Fetch past conversation history ONCE when opened
-    const fetchHistory = async () => {
+    let isSubscribed = true;
+    let socket: any = null;
+
+    const setupChatSession = async () => {
+      let activeToken = chatToken || (typeof window !== "undefined" ? localStorage.getItem("gg_chat_token") || "" : "");
+      
+      // If token is missing, obtain cryptographic session token from backend before connecting
+      if (!activeToken) {
+        try {
+          const sRes = await fetch(`${API_BASE}/chat/session`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ chatId })
+          });
+          if (sRes.ok) {
+            const sData = await sRes.json();
+            if (sData?.chatToken) {
+              activeToken = sData.chatToken;
+              if (typeof window !== "undefined") localStorage.setItem("gg_chat_token", activeToken);
+              if (isSubscribed) setChatToken(activeToken);
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (!isSubscribed || !activeToken) return;
+
+      // 1. Fetch past conversation history ONCE when opened with verified chat authorization token
       try {
-        const res = await fetch(`${API_BASE}/chat/history/${chatId}`);
+        const res = await fetch(`${API_BASE}/chat/history/${chatId}`, {
+          headers: { "x-chat-token": activeToken }
+        });
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data)) {
+          if (Array.isArray(data) && isSubscribed) {
             setMessages(data);
           }
         }
-      } catch (e) {
-        // Silently fail — backend might be temporarily offline
+      } catch (e) { }
+
+      // 2. Pure real-time Socket.io listeners with token authentication
+      try {
+        socket = io(API_ROOT, {
+          auth: { token: activeToken },
+          transports: ["websocket", "polling"],
+          reconnection: true,
+          reconnectionAttempts: 5,
+          reconnectionDelay: 2000,
+        });
+
+        socket.on("connect", () => {
+          console.log("[Native Support Socket] Customer connected:", socket.id, "Joining conversation room:", chatId);
+          socket.emit("join_chat", { chatId, token: activeToken });
+        });
+
+        socket.on("reconnect", () => {
+          console.log("[Native Support Socket] Customer reconnected. Re-authenticating room:", chatId);
+          socket.emit("join_chat", { chatId, token: activeToken });
+        });
+
+        socket.emit("join_chat", { chatId, token: activeToken });
+
+        socket.on("chat_error", (err: any) => {
+          console.warn("[Native Support Socket] Join chat error:", err);
+          // Automatically renew session token with backend and retry room join
+          fetch(`${API_BASE}/chat/session`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ chatId })
+          })
+            .then(r => r.json())
+            .then(data => {
+              if (data?.chatToken && isSubscribed) {
+                if (typeof window !== "undefined") localStorage.setItem("gg_chat_token", data.chatToken);
+                setChatToken(data.chatToken);
+                activeToken = data.chatToken;
+                socket.emit("join_chat", { chatId, token: data.chatToken });
+              }
+            })
+            .catch(() => {});
+        });
+
+        const normalizeId = (id: string) => String(id || "").replace(/^chat_/, "");
+        const handleIncomingMessage = (newMsg: any) => {
+          if (!newMsg || !newMsg.message) return;
+          const msgChatId = newMsg.chatId || "";
+          if (msgChatId === chatId || normalizeId(msgChatId) === normalizeId(chatId)) {
+            console.log("[Native Support] Customer received message:", { id: newMsg.id, chatId: newMsg.chatId, sender: newMsg.sender });
+            setMessages((prev) => {
+              if (newMsg.id && prev.some((m) => m.id === newMsg.id)) {
+                return prev;
+              }
+              return [...prev, newMsg];
+            });
+          }
+        };
+
+        socket.on("chat:new_message", handleIncomingMessage);
+        socket.on("new_chat_message", handleIncomingMessage);
+        socket.on("admin_reply", handleIncomingMessage);
+        socket.on("receive_message", handleIncomingMessage);
+
+        // BFCache graceful lifecycle handling
+        const handlePageHide = () => {
+          try {
+            if (socket) socket.disconnect();
+          } catch (_) { }
+        };
+        const handlePageShow = (e: PageTransitionEvent) => {
+          try {
+            if (e.persisted && socket && !socket.connected) {
+              socket.connect();
+            }
+          } catch (_) { }
+        };
+        window.addEventListener("pagehide", handlePageHide);
+        window.addEventListener("pageshow", handlePageShow);
+      } catch (err) {
+        console.warn("Socket.io chat connection failed:", err);
       }
     };
-    fetchHistory();
 
-    // 2. Pure real-time Socket.io listeners for incoming customer and admin replies
-    let socket: any = null;
-    let handleIncomingMessage: any = null;
-    try {
-      socket = getSharedSocket();
-
-      handleIncomingMessage = (newMsg: any) => {
-        if (!newMsg || !newMsg.message) return;
-        if (newMsg.chatId === chatId) {
-          setMessages((prev) => {
-            if (newMsg.id && prev.some((m) => m.id === newMsg.id)) {
-              return prev;
-            }
-            return [...prev, newMsg];
-          });
-        }
-      };
-
-      socket.on("chat:new_message", handleIncomingMessage);
-      socket.on("new_chat_message", handleIncomingMessage);
-      socket.on("admin_reply", handleIncomingMessage);
-    } catch (err) {
-      console.warn("Socket.io chat listener setup failed:", err);
-    }
+    setupChatSession();
 
     return () => {
-      if (socket && handleIncomingMessage) {
-        socket.off("chat:new_message", handleIncomingMessage);
-        socket.off("new_chat_message", handleIncomingMessage);
-        socket.off("admin_reply", handleIncomingMessage);
+      isSubscribed = false;
+      if (socket) {
+        socket.disconnect();
       }
     };
-  }, [chatId, isOpen, isRegistered]);
+  }, [chatId, isOpen, isRegistered, chatToken]);
 
   // Handle start chat with customer name & phone + send instant Bengali auto-reply
   const handleStartChatWithInfo = async (e: React.FormEvent) => {
@@ -137,18 +275,23 @@ export default function ChatWidget() {
     setMessages((prev) => [...prev, autoMsg]);
 
     try {
-      await fetch(`${API_BASE}/chat/send`, {
+      const sRes = await fetch(`${API_BASE}/chat/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chatId,
-          message: autoReplyText,
-          sender: "Admin",
           customerName: name,
           customerPhone: phone,
         }),
       });
-    } catch (err) {}
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        if (sData?.chatToken) {
+          if (typeof window !== "undefined") localStorage.setItem("gg_chat_token", sData.chatToken);
+          setChatToken(sData.chatToken);
+        }
+      }
+    } catch (err) { }
   };
 
   // Auto-scroll to bottom
@@ -163,45 +306,144 @@ export default function ChatWidget() {
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputValue.trim() || !chatId || isSending) return;
+    if (!inputValue.trim() || isSending) return;
+
+    let activeChatId = chatId;
+    if (!activeChatId && typeof window !== "undefined") {
+      activeChatId = localStorage.getItem("gg_chat_id") || ("chat_" + Math.random().toString(36).substring(2, 11));
+      localStorage.setItem("gg_chat_id", activeChatId);
+      setChatId(activeChatId);
+    }
+    if (!activeChatId) return;
 
     const msgText = inputValue.trim();
     setInputValue("");
     setIsSending(true);
+    console.log("[Native Support] Customer initiating send for conversation:", activeChatId);
 
     // Optimistic UI — show message immediately
     const optimisticMsg: ChatMessage = {
       id: "temp_" + Date.now(),
-      chatId,
+      chatId: activeChatId,
       sender: "Customer",
       message: msgText,
       createdAt: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, optimisticMsg]);
 
-    try {
+    const sendPayload = async (tokenToSend: string) => {
       const res = await fetch(`${API_BASE}/chat/send`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-chat-token": tokenToSend
+        },
         body: JSON.stringify({
-          chatId,
+          chatId: activeChatId,
           message: msgText,
           sender: "Customer",
-          customerName,
-          customerPhone,
+          customerName: customerName || undefined,
+          customerPhone: customerPhone || undefined,
         }),
       });
+      return res;
+    };
+
+    try {
+      const currentToken = chatToken || (typeof window !== "undefined" ? localStorage.getItem("gg_chat_token") || "" : "");
+      let res = await sendPayload(currentToken);
+      console.log("[Native Support] /chat/send response status:", res.status);
+
+      // If token expired or mismatch (403), renew session and retry once
+      if (res.status === 403) {
+        console.warn("[Native Support] Token rejected (403). Renewing session token with backend...");
+        const sRes = await fetch(`${API_BASE}/chat/session`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chatId: activeChatId })
+        });
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          if (sData?.chatToken) {
+            if (typeof window !== "undefined") localStorage.setItem("gg_chat_token", sData.chatToken);
+            setChatToken(sData.chatToken);
+            res = await sendPayload(sData.chatToken);
+            console.log("[Native Support] Retry with renewed token status:", res.status);
+          }
+        }
+      }
+
       if (res.ok) {
         const newMsg = await res.json();
         // Replace optimistic message with server response
         setMessages((prev) =>
           prev.map((m) => (m.id === optimisticMsg.id ? newMsg : m))
         );
+      } else {
+        console.error("[Native Support] Send failed with status:", res.status);
       }
-    } catch (e) {
-      console.error("Failed to send message", e);
+    } catch (e: any) {
+      console.error("[Native Support] Failed to send message network error:", e?.message);
     } finally {
       setIsSending(false);
+    }
+  };
+
+  const handleSendQuickInquiry = async (question: string, answer: string) => {
+    if (!chatId || isSending) return;
+    const currentToken = chatToken || (typeof window !== "undefined" ? localStorage.getItem("gg_chat_token") || "" : "");
+
+    // 1. Send customer question
+    const customerMsg: ChatMessage = {
+      id: "cust_" + Date.now(),
+      chatId,
+      sender: "Customer",
+      message: question,
+      createdAt: new Date().toISOString(),
+    };
+    // 2. Add automated answer
+    const botMsg: ChatMessage = {
+      id: "bot_" + (Date.now() + 1),
+      chatId,
+      sender: "Admin",
+      message: answer,
+      createdAt: new Date(Date.now() + 500).toISOString(),
+    };
+
+    setMessages((prev) => [...prev, customerMsg, botMsg]);
+
+    try {
+      await fetch(`${API_BASE}/chat/send`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-chat-token": currentToken
+        },
+        body: JSON.stringify({
+          chatId,
+          message: question,
+          sender: "Customer",
+          customerName,
+          customerPhone,
+        }),
+      });
+
+      await fetch(`${API_BASE}/chat/send`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-chat-token": currentToken
+        },
+        body: JSON.stringify({
+          chatId,
+          message: answer,
+          sender: "Admin",
+          customerName,
+          customerPhone,
+        }),
+      });
+    } catch (e) {
+      console.warn("Failed to sync quick inquiry:", e);
     }
   };
 
@@ -231,7 +473,10 @@ export default function ChatWidget() {
       try {
         const res = await fetch(`${API_BASE}/chat/send`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-chat-token": chatToken || (typeof window !== "undefined" ? localStorage.getItem("gg_chat_token") || "" : "")
+          },
           body: JSON.stringify({
             chatId,
             message: base64data,
@@ -261,16 +506,17 @@ export default function ChatWidget() {
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   };
 
-  if (pathname?.startsWith("/admin") || pathname?.startsWith("/valobasa") || pathname?.startsWith("/chat")) return null;
+  // GlowGoodly Admin Connected Customer Chat on Left Side
+  if (!activeEnabled || pathname?.startsWith("/admin") || pathname?.startsWith("/valobasa")) return null;
 
   return (
-    <div style={{ position: "fixed", bottom: "20px", right: "20px", zIndex: 9999, fontFamily: "'Inter', 'Segoe UI', sans-serif" }}>
-      {/* ═══ Floating Chat Button ═══ */}
+    <div className="glowgoodly-custom-chat-anchor" style={{ zIndex: 9990, fontFamily: "'Inter', 'Segoe UI', sans-serif" }}>
+      {/* ═══ Floating Chat Button (Bottom-Left) ═══ */}
       {!isOpen && (
         <button
           className="chat-widget-toggle-btn"
           onClick={() => setIsOpen(true)}
-          aria-label="Open chat support"
+          aria-label="Open GlowGoodly chat support"
           style={{
             width: "52px",
             height: "52px",
@@ -315,14 +561,15 @@ export default function ChatWidget() {
         </button>
       )}
 
-      {/* ═══ Compact Chat Window ═══ */}
+      {/* ═══ Compact Chat Window (Anchored Left) ═══ */}
       {isOpen && (
         <div
+          className="glowgoodly-chat-window"
           style={{
-            width: "315px",
+            width: "320px",
             maxWidth: "calc(100vw - 30px)",
-            height: "420px",
-            maxHeight: "calc(100vh - 90px)",
+            height: "430px",
+            maxHeight: "calc(100vh - 100px)",
             backgroundColor: "#ffffff",
             borderRadius: "16px",
             boxShadow: "0 12px 40px rgba(0,0,0,0.18), 0 2px 8px rgba(0,0,0,0.08)",
@@ -563,6 +810,57 @@ export default function ChatWidget() {
                 <div ref={messagesEndRef} />
               </div>
 
+              {/* ── Quick Customer Inquiry Chips ── */}
+              <div
+                style={{
+                  padding: "6px 12px",
+                  backgroundColor: "#fff5f8",
+                  borderTop: "1px solid #fed7e2",
+                  display: "flex",
+                  gap: "6px",
+                  overflowX: "auto",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {[
+                  {
+                    q: "🚚 ডেলিভারি চার্জ কত ও সময়?",
+                    a: "🚚 GlowGoodly ডেলিভারি চার্জ ও সময়:\n• ঢাকার ভেতরে: ৭০ টাকা (২৪-৪৮ ঘণ্টা)\n• ঢাকা সাব-এরিয়া (সাভার, গাজীপুর, কেরানীগঞ্জ, নারায়ণগঞ্জ ইত্যাদি): ১০০ টাকা (২-৩ দিন)\n• ঢাকার বাইরে (সকল জেলা): ১৩০ টাকা (৩-৫ দিন)\nসারাদেশে ক্যাশ অন ডেলিভারি (Cash on Delivery) সুবিধা রয়েছে!"
+                  },
+                  {
+                    q: "💯 পণ্যগুলো কি ১০০% আসল?",
+                    a: "জি, শতভাগ নিশ্চিত থাকুন! GlowGoodly-এর প্রতিটি প্রোডাক্ট ১০০% আসল ও অথেন্টিক। আমরা সরাসরি অফিসিয়াল ব্র্যান্ড ও অনুমোদিত গ্লোবাল ডিস্ট্রিবিউটর থেকে পণ্য আমদানি করি।"
+                  },
+                  {
+                    q: "💳 পেমেন্ট পদ্ধতি কি কি?",
+                    a: "আমরা ক্যাশ অন ডেলিভারি (Cash on Delivery) সুবিধা দিচ্ছি—পণ্য হাতে পেয়ে মূল্য পরিশোধ করতে পারবেন। এছাড়াও চাইলে বিকাশ (bKash) ও নগদের মাধ্যমেও পে করতে পারেন।"
+                  },
+                  {
+                    q: "📦 অর্ডার করার নিয়ম কি?",
+                    a: "অর্ডার করতে আপনার নাম, সম্পূর্ণ ঠিকানা (থানা ও জেলা সহ) এবং মোবাইল নম্বরটি লিখে মেসেজ পাঠান। আমাদের টিম দ্রুত আপনার অর্ডারটি কনফার্ম করে দেবে।"
+                  }
+                ].map((chip, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleSendQuickInquiry(chip.q, chip.a)}
+                    style={{
+                      padding: "4px 8px",
+                      borderRadius: "12px",
+                      backgroundColor: "#ffffff",
+                      border: "1px solid #f687b3",
+                      color: "#b83280",
+                      fontSize: "11px",
+                      fontWeight: "600",
+                      cursor: "pointer",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {chip.q}
+                  </button>
+                ))}
+              </div>
+
               {/* ── Input Form ── */}
               <form
                 onSubmit={handleSendMessage}
@@ -666,8 +964,23 @@ export default function ChatWidget() {
         </div>
       )}
 
-      {/* Keyframe animations */}
+      {/* Keyframe animations and Left-Side Responsive Positioning */}
       <style>{`
+        .glowgoodly-custom-chat-anchor {
+          position: fixed;
+          bottom: 24px;
+          left: 24px;
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          pointer-events: auto;
+        }
+        @media (max-width: 768px) {
+          .glowgoodly-custom-chat-anchor {
+            bottom: 75px;
+            left: 16px;
+          }
+        }
         @keyframes chatPulse {
           0%, 100% { transform: scale(1); opacity: 1; }
           50% { transform: scale(1.4); opacity: 0.6; }

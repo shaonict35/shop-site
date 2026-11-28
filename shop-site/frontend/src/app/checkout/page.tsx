@@ -52,6 +52,24 @@ export default function CheckoutPage() {
       .catch(() => {});
   }, []);
 
+  // Listen for bKash return statuses in URL query parameters
+  React.useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const paymentStatus = params.get("payment");
+      const msg = params.get("message");
+      if (paymentStatus === "cancelled") {
+        setErrorMsg("bKash payment was cancelled. You may try again or select Cash on Delivery / Bangla QR.");
+      } else if (paymentStatus === "failed") {
+        setErrorMsg(msg || "bKash payment was declined or could not be completed. Please try again.");
+      } else if (paymentStatus === "mismatch") {
+        setErrorMsg("Payment amount mismatch detected. Please contact GlowGoodly support.");
+      } else if (paymentStatus === "error") {
+        setErrorMsg(msg || "An error occurred during bKash payment verification.");
+      }
+    }
+  }, []);
+
   const [couponCode, setCouponCode] = useState("");
   const [couponDiscount, setCouponDiscount] = useState(0);
   const [couponMessage, setCouponMessage] = useState("");
@@ -225,7 +243,13 @@ export default function CheckoutPage() {
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      let data: any = {};
+      try {
+        data = await res.json();
+      } catch (jsonErr) {
+        throw new Error(`Server returned status ${res.status}. Please check your connection and try again.`);
+      }
+
       if (!res.ok || !data.order) {
         setErrorMsg(data.error || "Order failed to initialize. Please try again.");
         setLoading(false);
@@ -235,15 +259,68 @@ export default function CheckoutPage() {
       const createdOrder = data.order;
       const createdOrderNumber = createdOrder.orderNumber;
 
-      // Only clear cart after successful order creation
-      clearCart();
       if (paymentMethod === "BKASH_GATEWAY") {
-        router.push(`/bkash-portal?orderId=${createdOrderNumber}&amount=${total}&phone=${encodeURIComponent(checkoutPhone)}`);
+        // Official bKash Tokenized Checkout Hosted Flow
+        try {
+          const initRes = await fetch(`${API_BASE}/payments/bkash/create`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-idempotency-key": idempotencyKey
+            },
+            body: JSON.stringify({
+              amount: total,
+              orderId: createdOrderNumber,
+              customerPhone: checkoutPhone,
+              customerName: checkoutName
+            })
+          });
+
+          let initData: any = {};
+          try {
+            initData = await initRes.json();
+          } catch (_) {}
+
+          if (!initRes.ok || !initData.bkashURL) {
+            setErrorMsg(initData.error || "Unable to initiate official bKash checkout. Please try again or select Cash on Delivery / Bangla QR.");
+            setLoading(false);
+            return;
+          }
+
+          const targetUrl = String(initData.bkashURL).trim();
+          if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
+            setErrorMsg("Invalid gateway redirect URL received from payment server. Please try again.");
+            setLoading(false);
+            return;
+          }
+
+          // Clear cart only after bKash payment session is created successfully
+          clearCart();
+
+          // Redirect browser to the exact returned official bkashURL
+          window.location.href = targetUrl;
+          return;
+        } catch (bkashInitErr: any) {
+          setErrorMsg(bkashInitErr.message || "Failed to connect to bKash gateway. Please try again or choose another payment option.");
+          setLoading(false);
+          return;
+        }
       } else {
+        clearCart();
         router.push(`/thank-you?orderNumber=${createdOrderNumber}&total=${total}&paymentMethod=${paymentMethod}`);
       }
     } catch (err: any) {
-      setErrorMsg("Network error. Please try placing your order again.");
+      console.error("[Checkout Order Error]:", err);
+      const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+      if (isOffline) {
+        setErrorMsg("You are currently offline. Please check your internet connection.");
+      } else if (err.message) {
+        setErrorMsg(err.message.includes("Failed to fetch") 
+          ? "Network connection error. Server may be unreachable or reloading. Please try again." 
+          : err.message);
+      } else {
+        setErrorMsg("An unexpected error occurred while placing your order. Please try again.");
+      }
     } finally {
       setLoading(false);
     }
@@ -484,14 +561,20 @@ export default function CheckoutPage() {
                         {/* Bangla QR Standee Image & Amount Display */}
                         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "10px", backgroundColor: "#f8fafc", padding: "16px", borderRadius: "10px", border: "1px dashed #0284c7" }}>
                           <img
-                            src="/images/payments/bangla-qr-merchant.png?v=bkash_official"
+                            src="/images/payments/bangla-qr-merchant.png?v=bangla_qr_v3_sharp"
                             alt="Official bKash Bangla QR Standee - GlowGoodly"
                             style={{ width: "260px", maxWidth: "100%", height: "auto", borderRadius: "8px", boxShadow: "0 4px 12px rgba(0,0,0,0.08)", display: "block" }}
                           />
                           <div style={{ marginTop: "4px" }}>
-                            <span style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase" }}>EXACT PAYABLE AMOUNT</span>
-                            <div style={{ fontSize: "24px", fontWeight: "900", color: "#0284c7" }}>৳{total}</div>
-                            <span style={{ fontSize: "12px", color: "#059669", fontWeight: "700" }}>Zero Extra Gateway Fees</span>
+                            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", backgroundColor: "#e0f2fe", border: "1px solid #7dd3fc", color: "#0369a1", padding: "4px 12px", borderRadius: "20px", fontSize: "12px", fontWeight: "800", marginBottom: "8px" }}>
+                              <span>Merchant A/C:</span>
+                              <span style={{ letterSpacing: "1px", fontFamily: "monospace", fontSize: "13px" }}>01609 013 011</span>
+                            </div>
+                            <div>
+                              <span style={{ fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase" }}>EXACT PAYABLE AMOUNT</span>
+                              <div style={{ fontSize: "24px", fontWeight: "900", color: "#0284c7" }}>৳{total}</div>
+                              <span style={{ fontSize: "12px", color: "#059669", fontWeight: "700" }}>Zero Extra Gateway Fees</span>
+                            </div>
                           </div>
                         </div>
 

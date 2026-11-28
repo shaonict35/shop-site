@@ -180,58 +180,6 @@ function resolveFullUrl(req: Request, url?: string | null): string {
   return `${proto}://${host}${pathPart}`;
 }
 
-const DEFAULT_HERO_SLIDES = [
-  {
-    id: "hero-slide-1",
-    title: "Nirvana Makeup Grand Glow",
-    subtitle: "Exclusive festival collections with 100% authentic cosmetics",
-    mediaUrl: "/images/sliders/slider-1.png",
-    mediaType: "image",
-    ctaLink: "/shop?brand=nirvana",
-    order: 1,
-    isActive: true
-  },
-  {
-    id: "hero-slide-2",
-    title: "July Jaw Droppers - Mega Savings",
-    subtitle: "Special deals on top international skincare & cosmetics",
-    mediaUrl: "/images/sliders/slider-2.png",
-    mediaType: "image",
-    ctaLink: "/shop?deal=jaw-droppers",
-    order: 2,
-    isActive: true
-  },
-  {
-    id: "hero-slide-3",
-    title: "Treasure of Glow - Authentic K-Beauty",
-    subtitle: "Korean glass skin formulas with nationwide cash on delivery",
-    mediaUrl: "/images/sliders/slider-3.png",
-    mediaType: "image",
-    ctaLink: "/shop?deal=treasure-of-glow",
-    order: 3,
-    isActive: true
-  }
-];
-
-async function ensureDefaultHeroBanners() {
-  try {
-    if ((prisma as any).heroBanner) {
-      const count = await (prisma as any).heroBanner.count();
-      if (count === 0) {
-        for (const s of DEFAULT_HERO_SLIDES) {
-          await (prisma as any).heroBanner.upsert({
-            where: { id: s.id },
-            update: s,
-            create: s
-          });
-        }
-      }
-    }
-  } catch (e) {
-    console.warn("ensureDefaultHeroBanners error:", e);
-  }
-}
-
 // ─── 1. GET /api/hero-banners — Public: Get all active hero banners ──────────
 const getHeroBannersHandler = async (req: Request, res: Response) => {
   try {
@@ -243,7 +191,6 @@ const getHeroBannersHandler = async (req: Request, res: Response) => {
     // Attempt Prisma query first
     try {
       if ((prisma as any).heroBanner) {
-        await ensureDefaultHeroBanners();
         const whereClause = isAll ? {} : { isActive: true };
         bannersList = await (prisma as any).heroBanner.findMany({
           where: whereClause,

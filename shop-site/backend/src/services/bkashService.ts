@@ -93,6 +93,13 @@ class BkashService {
    */
   async grantToken(cfg?: BkashConfig): Promise<string> {
     const config = cfg || (await this.getConfig());
+    
+    // Validate credentials presence before making upstream request
+    if (!config.appKey || !config.appSecret || !config.username || !config.password ||
+        config.appKey.trim().length === 0 || config.username.trim().length === 0) {
+      throw new Error(`bKash ${config.mode.toUpperCase()} gateway API credentials are not configured on the server.`);
+    }
+
     const endpoint = `${config.baseUrl}/v1.2.0-beta/tokenized/checkout/token/grant`;
 
     const res = await fetch(endpoint, {
@@ -276,8 +283,13 @@ class BkashService {
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.bkashURL || !data.paymentID) {
-      const msg = data.statusMessage || data.message || `bKash Payment creation failed (${res.status})`;
-      throw new Error(msg);
+      let msg = data.statusMessage || data.message;
+      if (!res.ok && (data.statusMessage || data.message)) {
+        msg = data.statusMessage || data.message;
+      } else if (!data.bkashURL || !data.paymentID) {
+        msg = `bKash Payment creation failed: Missing ${!data.paymentID ? "paymentID" : "bkashURL"} from gateway response.`;
+      }
+      throw new Error(msg || `bKash Payment creation failed (${res.status})`);
     }
 
     return {

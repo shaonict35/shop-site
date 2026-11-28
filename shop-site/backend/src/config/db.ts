@@ -231,48 +231,18 @@ export async function initMySQLTables(): Promise<void> {
       INDEX idx_order_items_product (product_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 
-    // 8. payments (supporting Cash on Delivery, Bangla QR, and future verified methods)
+    // 8. payments (supporting Cash on Delivery and mobile banking/card)
     `CREATE TABLE IF NOT EXISTS payments (
       id VARCHAR(36) PRIMARY KEY,
       order_id VARCHAR(36) NOT NULL,
-      payment_method VARCHAR(50) DEFAULT 'COD',
-      payment_status VARCHAR(50) DEFAULT 'UNPAID',
+      payment_method ENUM('Cash on Delivery', 'bKash', 'Nagad', 'Rocket', 'Card', 'COD') DEFAULT 'Cash on Delivery',
+      payment_status ENUM('pending', 'completed', 'failed') DEFAULT 'pending',
       transaction_id VARCHAR(255) NULL,
       amount DECIMAL(10, 2) NOT NULL,
-      verified_by VARCHAR(36) NULL,
-      verified_at TIMESTAMP NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
       INDEX idx_payment_order (order_id),
       INDEX idx_payment_status (payment_status)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
-
-    // 9. order_status_history
-    `CREATE TABLE IF NOT EXISTS order_status_history (
-      id VARCHAR(36) PRIMARY KEY,
-      order_id VARCHAR(36) NOT NULL,
-      status VARCHAR(50) NOT NULL,
-      changed_by VARCHAR(255) NULL,
-      note TEXT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
-      INDEX idx_history_order (order_id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
-
-    // 10. payment_logs
-    `CREATE TABLE IF NOT EXISTS payment_logs (
-      id VARCHAR(36) PRIMARY KEY,
-      order_id VARCHAR(36) NOT NULL,
-      payment_method VARCHAR(50) NOT NULL,
-      action VARCHAR(50) NOT NULL,
-      amount DECIMAL(10, 2) NOT NULL,
-      reference VARCHAR(255) NULL,
-      admin_id VARCHAR(255) NULL,
-      details TEXT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
-      INDEX idx_log_order (order_id),
-      INDEX idx_log_action (action)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`
   ];
 

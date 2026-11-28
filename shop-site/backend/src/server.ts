@@ -1,9 +1,12 @@
+import jwt from "jsonwebtoken";
+import dotenv from "dotenv";
+dotenv.config();
+
 import express from "express";
 import cors from "cors";
 import compression from "compression";
 import helmet from "helmet";
 import hpp from "hpp";
-import dotenv from "dotenv";
 import path from "path";
 import fs from "fs";
 import { createServer } from "http";
@@ -31,14 +34,14 @@ import inventoryRouter from "./routes/inventory";
 import heroBannersRouter from "./routes/hero-banners";
 import sectionsRouter from "./routes/sections";
 import combosRouter from "./routes/combos";
+import aiSupportRouter from "./routes/aiSupport";
 import { ensureDefaultSectionsSeeded } from "./controllers/sectionController";
 import db from "./firebase";
+import prisma from "./prisma";
 import { autoSeedDatabase } from "./auto-seed";
 import { initMySQLTables } from "./config/db";
-import { cleanAllDummyData } from "./clean-dummy-products";
-import { globalRateLimiter, authRateLimiter, orderRateLimiter, sanitizeInput, securityHeaders } from "./middleware/security";
 
-dotenv.config();
+import { globalRateLimiter, authRateLimiter, orderRateLimiter, sanitizeInput, securityHeaders } from "./middleware/security";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -99,25 +102,117 @@ app.use("/uploads", express.static(path.join(__dirname, "..", "uploads")));
 app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
 app.use("/uploads", express.static(path.join(process.cwd(), "backend", "uploads")));
 
+// ─── STRICT CORS TRUSTED-ORIGIN ALLOWLIST ───
+export const TRUSTED_ORIGINS = [
+  "https://glowgoodly.com",
+  "https://www.glowgoodly.com",
+  "https://shop.glowgoodly.com",
+  "https://api.glowgoodly.com",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "http://localhost:5000",
+  "http://127.0.0.1:5000"
+];
+
+export function isTrustedOrigin(origin?: string): boolean {
+  if (!origin) return false;
+  const clean = origin.trim().toLowerCase();
+  // Exact Trusted-Origin Allowlist enforcement (wildcard subdomains strictly disallowed)
+  return TRUSTED_ORIGINS.includes(clean);
+}
+
 const httpServer = createServer(app);
 const io = new SocketIOServer(httpServer, {
   cors: {
     origin: (origin, callback) => {
-      // Allow any local dev server, production domain, or tools without origin header (like mobile apps/postman)
-      callback(null, true);
+      if (!origin || isTrustedOrigin(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error("Socket.IO CORS policy violation: Untrusted origin."));
+      }
     },
-    methods: ["GET", "POST", "OPTIONS"],
-    credentials: true
-  },
-  transports: ["polling", "websocket"],
-  allowEIO3: true,
-  pingTimeout: 20000,
-  pingInterval: 25000,
-  maxHttpBufferSize: 1e8
+    credentials: true,
+    methods: ["GET", "POST"]
+  }
 });
 
 // Provide Socket.io instance to Express routes
 app.set("io", io);
+
+// Security Pentest Hardening: Authenticated rooms & Isolated Customer Chat namespaces
+io.on("connection", (socket) => {
+  // 1. Authenticate staff socket if Bearer token is provided in handshake
+  const rawAuthToken = socket.handshake.auth?.token || socket.handshake.headers?.authorization?.replace("Bearer ", "");
+  if (rawAuthToken) {
+    try {
+      const decoded: any = jwt.verify(rawAuthToken, process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456");
+      const role = (decoded.role || "").toLowerCase();
+      if (["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
+        socket.data.user = decoded;
+        socket.join("admin_staff");
+      }
+    } catch (_) { }
+  }
+
+  // 2. Allow customer to join only their dedicated isolated chat room with verified ownership
+  socket.on("join_chat", (payload: any) => {
+    const targetChatId = typeof payload === "string" ? payload.trim() : (payload?.chatId || "").trim();
+    const token = typeof payload === "object" ? payload?.token : (socket.handshake.auth?.token || socket.handshake.headers?.authorization?.replace("Bearer ", ""));
+
+    if (!targetChatId) return;
+
+    let isAuthorized = false;
+    // Check if socket user is authorized staff
+    if (socket.data?.user?.role) {
+      const role = (socket.data.user.role || "").toLowerCase();
+      if (["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
+        isAuthorized = true;
+      }
+    }
+
+    // Verify token ownership against targetChatId
+    if (!isAuthorized && token) {
+      try {
+        const decoded: any = jwt.verify(token, process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456");
+        const role = (decoded.role || "").toLowerCase();
+        const cleanDecoded = (decoded.chatId || "").replace(/^chat_/, "");
+        const cleanTarget = targetChatId.replace(/^chat_/, "");
+        if (["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
+          isAuthorized = true;
+        } else if (cleanDecoded.length >= 6 && cleanTarget.length >= 6 && cleanDecoded === cleanTarget) {
+          isAuthorized = true;
+        } else if (decoded.id === targetChatId || decoded.userId === targetChatId) {
+          isAuthorized = true;
+        }
+      } catch (_) { }
+    }
+
+    if (isAuthorized) {
+      const safeRoom = `chat_${targetChatId}`;
+      const cleanBase = targetChatId.replace(/^chat_/, "");
+      socket.join(targetChatId);
+      socket.join(safeRoom);
+      socket.join(`chat_${cleanBase}`);
+      socket.emit("join_chat_success", { chatId: targetChatId });
+    } else {
+      socket.emit("chat_error", { error: "Access Denied: Cryptographic customer session token required." });
+    }
+  });
+
+  // 3. Post-connection staff authentication event
+  socket.on("auth_staff", (authToken) => {
+    if (!authToken || typeof authToken !== "string") return;
+    try {
+      const decoded: any = jwt.verify(authToken, process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456");
+      const role = (decoded.role || "").toLowerCase();
+      if (["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
+        socket.data.user = decoded;
+        socket.join("admin_staff");
+        socket.emit("auth_staff_success", { role: decoded.role });
+      }
+    } catch (_) { }
+  });
+});
 
 const PORT = process.env.PORT || 5000;
 
@@ -156,22 +251,14 @@ app.use(compression({
   }
 }));
 
-// 6. Explicit CORS Middleware configured for production domains & local development
-const allowedOrigins = [
-  "https://glowgoodly.com",
-  "https://shop.glowgoodly.com",
-  "https://api.glowgoodly.com",
-  "http://localhost:3000",
-  "http://localhost:5000",
-  "http://127.0.0.1:3000"
-];
-
+// 6. Explicit CORS Security Hardening: Strict Trusted-Origin Allowlist
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes(origin) || origin.endsWith("glowgoodly.com")) {
+    // Non-browser or server-to-server requests without Origin header are allowed
+    if (!origin || isTrustedOrigin(origin)) {
       callback(null, true);
     } else {
-      callback(null, true); // Fallback allows all origins seamlessly
+      callback(new Error("CORS policy violation: Untrusted origin."));
     }
   },
   credentials: true,
@@ -180,14 +267,49 @@ app.use(cors({
     "Content-Type",
     "Authorization",
     "X-Requested-With",
+    "x-requested-with",
+    "x-chat-token",
+    "X-Chat-Token",
     "Accept",
     "Cache-Control",
     "Pragma",
     "Expires",
     "Origin",
-    "X-Custom-Header"
-  ]
+    "X-Custom-Header",
+    "baggage",
+    "sentry-trace",
+    "x-idempotency-key",
+    "X-Idempotency-Key",
+    "x-access-token",
+    "X-Access-Token"
+  ],
+  exposedHeaders: ["x-chat-token", "X-Chat-Token", "X-LiteSpeed-Purge"],
+  optionsSuccessStatus: 204
 }));
+
+// Express 5 compatible preflight OPTIONS handler with strict Trusted-Origin enforcement
+app.use((req, res, next) => {
+  if (req.method === "OPTIONS") {
+    const origin = req.headers.origin;
+    if (origin && isTrustedOrigin(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+    } else if (!origin) {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+    } else {
+      return res.status(403).json({ error: "CORS policy violation: Untrusted origin." });
+    }
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Content-Type, Authorization, X-Requested-With, x-requested-with, x-chat-token, X-Chat-Token, Accept, Cache-Control, Pragma, Expires, Origin, X-Custom-Header, baggage, sentry-trace, x-idempotency-key, X-Idempotency-Key, x-access-token, X-Access-Token"
+    );
+    res.setHeader("Access-Control-Expose-Headers", "x-chat-token, X-Chat-Token, X-LiteSpeed-Purge");
+    res.setHeader("Access-Control-Max-Age", "86400");
+    return res.sendStatus(204);
+  }
+  next();
+});
 
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
@@ -203,13 +325,44 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 // 7. XSS & Malicious Script Injection Sanitizer
 app.use(sanitizeInput);
 
-// Ensure all dynamic API routes never serve stale data
+// Ensure all dynamic API routes never serve stale data & Auto LiteSpeed Cache Clean
 app.use("/api", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   res.setHeader("Surrogate-Control", "no-store");
+
+  // Auto LiteSpeed Cache Clean: whenever a mutation happens (POST, PUT, PATCH, DELETE),
+  // emit LiteSpeed Purge header to instantly flush server HTML/API cache
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+    res.setHeader("X-LiteSpeed-Purge", "*");
+    res.setHeader("X-LiteSpeed-Cache-Control", "no-cache");
+  }
+
   next();
+});
+
+// Dedicated LiteSpeed Cache Clean / Purge Endpoint
+app.all(["/api/admin/litespeed-purge", "/api/litespeed/purge", "/api/litespeed-purge"], (req, res) => {
+  res.setHeader("X-LiteSpeed-Purge", "*");
+  res.setHeader("X-LiteSpeed-Cache-Control", "no-cache");
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+
+  try {
+    // Also send PURGE request locally if web server reverse-proxies through LiteSpeed
+    fetch("http://127.0.0.1/", {
+      method: "PURGE",
+      headers: { "X-LiteSpeed-Purge": "*" }
+    }).catch(() => { });
+  } catch (e) { }
+
+  console.log(`[LiteSpeed] ⚡ Purge signal triggered at ${new Date().toISOString()}`);
+
+  return res.json({
+    success: true,
+    message: "LiteSpeed Cache successfully purged (*). All updated products and banners will appear immediately.",
+    timestamp: new Date().toISOString()
+  });
 });
 
 // Request logger
@@ -247,6 +400,7 @@ app.use("/api/combos", combosRouter);
 app.use("/api/admin/combos", combosRouter);
 app.use("/api", heroBannersRouter);
 app.use("/api", sectionsRouter);
+app.use("/api", aiSupportRouter);
 
 // ─── GLOWGOODLY WP-JSON & WOOCOMMERCE COMPATIBILITY MIRROR ENDPOINTS ───
 app.use("/wp-json/wp/v2/posts", (req, res) => res.redirect("/api/blogs"));
@@ -601,7 +755,7 @@ app.get("/api/coupons/validate", async (req: express.Request, res: express.Respo
     if (Array.isArray(cData.tiers) && cData.tiers.length > 0) {
       const sortedTiers = [...cData.tiers].sort((a, b) => Number(b.minSpend) - Number(a.minSpend));
       const lowestTier = sortedTiers[sortedTiers.length - 1];
-      
+
       if (subtotal > 0 && subtotal < Number(lowestTier.minSpend)) {
         return res.status(400).json({
           valid: false,
@@ -660,7 +814,7 @@ app.get("/api/coupons/public", async (req: express.Request, res: express.Respons
         const minOrder = Number(data.minOrderValue || data.minOrder || 0);
         const disc = Number(data.discountValue || data.discount || 0);
         const hasTiers = Array.isArray(data.tiers) && data.tiers.length > 0;
-        
+
         let subtitle = "";
         if (hasTiers) {
           subtitle = data.tiers.map((t: any) => `৳${t.minSpend}→৳${t.discount}`).join(", ");
@@ -710,7 +864,7 @@ app.get("/", (req, res) => {
         }
       }
     }
-  } catch (e) {}
+  } catch (e) { }
 
   res.send(`<!DOCTYPE html>
 <html lang="en">
@@ -731,7 +885,7 @@ app.get("/", (req, res) => {
 		}
 		body {
 			font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
-			background: radial-gradient(circle at 75% 40%, #fce7f3 0%, #fcf0f7 35%, #f5f0fb 70%, #fbf5f8 100%);
+			background: radial-gradient(circle at 80% 30%, #fce7f3 0%, #fdf2f8 40%, #faf5ff 75%, #ffffff 100%);
 			color: #1e293b;
 			min-height: 100vh;
 			display: flex;
@@ -924,7 +1078,6 @@ app.get("/", (req, res) => {
 			justify-content: center;
 			align-items: center;
 			position: relative;
-			background: transparent !important;
 		}
 		.illustration-wrapper {
 			position: relative;
@@ -934,9 +1087,6 @@ app.get("/", (req, res) => {
 			display: flex;
 			align-items: center;
 			justify-content: center;
-			border-radius: 50% !important;
-			background: transparent !important;
-			overflow: visible;
 		}
 		/* Delicate concentric sketch orbit rings */
 		.wreath-sketch-ring {
@@ -976,9 +1126,9 @@ app.get("/", (req, res) => {
 			object-fit: contain;
 			pointer-events: none;
 			z-index: 2;
-			background: transparent !important;
+			background: transparent;
 			mix-blend-mode: multiply;
-			border-radius: 50% !important;
+			border-radius: 50%;
 		}
 
 		/* Center Solar System Orbit Ring & Revolving Glowing Planet */
@@ -993,10 +1143,10 @@ app.get("/", (req, res) => {
 		}
 		.center-logo-disc {
 			position: relative;
-			width: 140px;
-			height: 140px;
+			width: 126px;
+			height: 126px;
 			border-radius: 50%;
-			background: radial-gradient(circle at 35% 35%, #ffffff 75%, #fff1f2 100%);
+			background: radial-gradient(circle at 35% 35%, #ffffff 65%, #fff1f2 100%);
 			border: 2px solid rgba(255, 255, 255, 0.95);
 			display: flex;
 			flex-direction: column;
@@ -1004,27 +1154,20 @@ app.get("/", (req, res) => {
 			justify-content: center;
 			box-shadow: 0 14px 38px rgba(226, 19, 110, 0.18), 0 0 0 6px rgba(255, 255, 255, 0.7);
 			z-index: 5;
-			padding: 8px;
-			box-sizing: border-box;
-			overflow: hidden;
 			animation: floatPulse 3.5s ease-in-out infinite alternate;
 		}
 		.center-logo-disc img {
-			width: 46px;
-			height: 46px;
+			width: 72px;
+			height: 72px;
 			object-fit: contain;
-			display: block;
 		}
 		.center-logo-text {
-			font-size: 8px;
+			font-size: 10px;
 			font-weight: 900;
-			letter-spacing: 1.5px;
+			letter-spacing: 2px;
 			color: #0f172a;
 			text-transform: uppercase;
-			margin-top: 3px;
-			line-height: 1;
-			text-align: center;
-			white-space: nowrap;
+			margin-top: 4px;
 		}
 		@keyframes floatPulse {
 			0% {
@@ -1107,104 +1250,18 @@ app.get("/", (req, res) => {
 				height: 170px;
 			}
 			.center-logo-disc {
-				width: 104px;
-				height: 104px;
-				padding: 6px;
+				width: 100px;
+				height: 100px;
 			}
 			.center-logo-disc img {
-				width: 34px;
-				height: 34px;
-			}
-			.center-logo-text {
-				font-size: 6.5px;
-				letter-spacing: 1px;
-				margin-top: 2px;
+				width: 55px;
+				height: 55px;
 			}
 			.orbit-ring {
 				width: 140px;
 				height: 140px;
 				margin-top: -70px;
 				margin-left: -70px;
-			}
-		}
-		@media (max-width: 480px) {
-			.top-nav {
-				padding: 16px 14px 0 14px;
-			}
-			.nav-brand {
-				font-size: 17px;
-				letter-spacing: 2px;
-			}
-			.nav-tagline {
-				font-size: 9.5px;
-			}
-			.page-wrapper {
-				padding: 12px 14px;
-			}
-			.landing-container {
-				gap: 24px;
-			}
-			.hero-title {
-				font-size: 32px;
-				line-height: 1.12;
-				margin-bottom: 12px;
-			}
-			.hero-desc {
-				font-size: 13.5px;
-				margin-bottom: 20px;
-			}
-			.action-card {
-				padding: 12px 16px;
-				border-radius: 16px;
-			}
-			.card-icon-box {
-				width: 42px;
-				height: 42px;
-			}
-			.card-title {
-				font-size: 14px;
-			}
-			.card-subtitle {
-				font-size: 11px;
-			}
-			.trust-badges {
-				gap: 12px;
-			}
-			.trust-badge-item {
-				font-size: 11px;
-			}
-			.illustration-wrapper {
-				max-width: 260px;
-			}
-			.center-solar-system {
-				width: 140px;
-				height: 140px;
-			}
-			.center-logo-disc {
-				width: 86px;
-				height: 86px;
-				padding: 4px;
-			}
-			.center-logo-disc img {
-				width: 28px;
-				height: 28px;
-			}
-			.center-logo-text {
-				font-size: 5.5px;
-				letter-spacing: 0.8px;
-				margin-top: 1px;
-			}
-			.orbit-ring {
-				width: 116px;
-				height: 116px;
-				margin-top: -58px;
-				margin-left: -58px;
-			}
-			.orbit-ball {
-				width: 10px;
-				height: 10px;
-				top: -5px;
-				left: calc(50% - 5px);
 			}
 		}
 	</style>
@@ -1279,8 +1336,8 @@ app.get("/", (req, res) => {
 					<div class="wreath-sketch-ring sketch-ring-2"></div>
 					<div class="wreath-sketch-ring sketch-ring-3"></div>
 
-					<!-- Circular cosmetics wreath image with seamless blend -->
-					<img src="/cosmetics_circle_illustration.png?v=${Date.now()}" alt="Cosmetics Frame" class="wreath-img" onerror="this.style.opacity='0.25';" />
+					<!-- Circular cosmetics wreath image with multiply blend for 100% transparent background -->
+					<img src="/cosmetics_circle_illustration.png?v=3" alt="Cosmetics Frame" class="wreath-img" onerror="this.style.opacity='0.25';" />
 
 					<!-- GlowGoodly Logo Center Solar System Orbit Ring & Revolving Planet -->
 					<div class="center-solar-system">
@@ -1330,7 +1387,34 @@ process.on("unhandledRejection", (reason, promise) => {
 });
 
 httpServer.listen(PORT, async () => {
-  console.log(`🚀 GlowGoodly Custom Backend & Socket.io Server running at http://localhost:${PORT}`);
+  console.log("==================================================");
+  console.log("GlowGoodly Backend Starting...");
+  console.log(`Environment: ${process.env.NODE_ENV === "production" ? "Production" : "Development"}`);
+
+  let dbConnected = false;
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    console.log("Database: Connected");
+    dbConnected = true;
+  } catch (dbErr: any) {
+    try {
+      const userCount = await prisma.user.count();
+      console.log(`Database: Connected (${userCount} users found)`);
+      dbConnected = true;
+    } catch (e: any) {
+      console.error("Database: Connection Failed:", dbErr?.message || dbErr);
+    }
+  }
+
+  console.log(`Express API: http://localhost:${PORT}`);
+  console.log("Socket.IO: Initialized");
+  if (dbConnected) {
+    console.log("Backend Status: READY");
+  } else {
+    console.warn("Backend Status: DEGRADED (Database initialization failed)");
+  }
+  console.log("==================================================");
+
   try {
     await autoSeedDatabase();
   } catch (err: any) {
@@ -1341,11 +1425,7 @@ httpServer.listen(PORT, async () => {
   } catch (err: any) {
     console.warn("⚠️ initMySQLTables warning:", err?.message || err);
   }
-  try {
-    await cleanAllDummyData();
-  } catch (err: any) {
-    console.warn("⚠️ cleanAllDummyData warning:", err?.message || err);
-  }
+
   try {
     await ensureDefaultSectionsSeeded();
   } catch (err: any) {
