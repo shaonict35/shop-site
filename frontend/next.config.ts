@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   compress: true,
+  transpilePackages: ["lucide-react", "socket.io-client"],
   images: {
     unoptimized: true,
     formats: ["image/avif", "image/webp"],

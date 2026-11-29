@@ -679,12 +679,15 @@ export default function Home() {
     let handleVisibilityChange: any = null;
     try {
       socket = io(API_ROOT, {
-        transports: ["websocket", "polling"],
+        transports: ["polling", "websocket"],
         timeout: 6000,
         reconnection: true,
         reconnectionAttempts: 5,
         reconnectionDelay: 2000,
         reconnectionDelayMax: 10000,
+      });
+      socket.on("connect_error", () => {
+        // Silently handle offline or startup reconnects
       });
       socket.on("homepage_sections:updated", () => {
         fetchMetadata(true);
@@ -699,7 +702,7 @@ export default function Home() {
       // BFCache graceful lifecycle handling
       handlePageHide = () => {
         try {
-          if (socket) socket.disconnect();
+          if (socket?.connected) socket.disconnect();
         } catch (_) { }
       };
       handlePageShow = (e: PageTransitionEvent) => {
@@ -730,7 +733,16 @@ export default function Home() {
       if (handlePageShow) window.removeEventListener("pageshow", handlePageShow);
       if (handleVisibilityChange) document.removeEventListener("visibilitychange", handleVisibilityChange);
       unsub();
-      if (socket) socket.disconnect();
+      if (socket) {
+        socket.off();
+        if (socket.connected) {
+          socket.disconnect();
+        } else {
+          setTimeout(() => {
+            try { socket.disconnect(); } catch (_) {}
+          }, 150);
+        }
+      }
     };
   }, []);
 
@@ -2060,7 +2072,7 @@ export default function Home() {
                 SHOP BEAUTY PRODUCTS BY CATEGORY
               </h2>
               <div className="categories-grid" suppressHydrationWarning>
-                {CANONICAL_CATEGORY_SLOTS.map((slot) => {
+                {CANONICAL_CATEGORY_SLOTS.map((slot, idx) => {
                   const defaultLink = `/shop?category=${encodeURIComponent(slot.slug)}`;
                   // Priority 1: Card Links saved in localStorage
                   let targetLink = cardLinks[slot.slotId] || defaultLink;
@@ -2096,8 +2108,8 @@ export default function Home() {
                     <Link
                       key={slot.slotId}
                       href={targetLink}
-                      style={{ display: "block", borderRadius: "10px", overflow: "hidden", cursor: "pointer", textDecoration: "none" }}
-                      className="promo-card-hover"
+                      style={{ borderRadius: "10px", overflow: "hidden", cursor: "pointer", textDecoration: "none" }}
+                      className={`promo-card-hover ${idx >= 4 ? "category-card-desktop-only" : "category-card-all"}`}
                     >
                       {catImg ? (
                         <img

@@ -2158,22 +2158,18 @@ textarea {
 @media (max-width: 768px) {
   .footer-col-help {
     grid-column: 1 / -1 !important;
-    text-align: center !important;
-    align-items: center !important;
+    text-align: left !important;
+    align-items: flex-start !important;
     width: 100% !important;
-    margin-top: 10px !important;
+    margin-top: 15px !important;
     padding-top: 15px !important;
     border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
   }
 
-  .footer-col-help>div:first-of-type {
-    align-items: center !important;
-    text-align: center !important;
-  }
-
   .footer-col-help h4 {
-    text-align: center !important;
+    text-align: left !important;
     margin-bottom: 12px !important;
+    font-size: 13px !important;
   }
   .footer-help-links {
     display: grid !important;
@@ -2181,50 +2177,46 @@ textarea {
     column-gap: 16px !important;
     row-gap: 10px !important;
     width: 100% !important;
-    max-width: 350px !important;
-    margin: 0 auto 16px auto !important;
-    padding: 0 4px !important;
+    max-width: 100% !important;
+    margin: 0 0 16px 0 !important;
+    padding: 0 !important;
     font-size: 11px !important;
     line-height: 1.4 !important;
   }
   .footer-help-links a {
     font-size: 11px !important;
     white-space: normal !important;
-  }
-  .footer-help-links a:nth-child(odd) {
     text-align: left !important;
-  }
-  .footer-help-links a:nth-child(even) {
-    text-align: right !important;
+    display: block !important;
   }
 
   .footer-payments-container {
     margin-left: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
-    text-align: center !important;
+    margin: 0 !important;
+    text-align: left !important;
     display: flex !important;
     flex-direction: column !important;
-    align-items: center !important;
+    align-items: flex-start !important;
   }
 
   .footer-payments-container h4 {
-    text-align: center !important;
+    text-align: left !important;
     width: 100% !important;
   }
 
   .footer-payments-cards-row {
-    margin-left: 0 !important;
+    margin: 0 !important;
     width: 100% !important;
     max-width: 360px !important;
     display: flex !important;
+    flex-direction: row !important;
     flex-wrap: nowrap !important;
-    justify-content: center !important;
+    justify-content: space-between !important;
     align-items: center !important;
     gap: 4px !important;
-    overflow-x: auto !important;
-    scrollbar-width: none !important;
-    -ms-overflow-style: none !important;
+    overflow-x: visible !important;
   }
 
   .footer-payments-cards-row::-webkit-scrollbar {
@@ -2233,10 +2225,11 @@ textarea {
 
   .footer-payments-cards-row>div {
     flex: 1 1 0 !important;
-    min-width: 44px !important;
-    max-width: 56px !important;
+    min-width: 0 !important;
+    max-width: 54px !important;
     height: 34px !important;
-    padding: 2px 3px !important;
+    padding: 2px 2px !important;
+    box-sizing: border-box !important;
   }
 }
 
@@ -2883,6 +2876,13 @@ textarea {
   gap: 12px;
 }
 
+@media (max-width: 767px) {
+  .categories-grid > *:nth-child(n+5),
+  .category-card-desktop-only {
+    display: none !important;
+  }
+}
+
 .shajgoj-cat-circle:hover div {
   transform: scale(1.08);
   box-shadow: 0 8px 24px rgba(230, 59, 122, 0.22);
@@ -3333,8 +3333,7 @@ body {
   /* 1. Header Cleanup: Hide black top bar, bag button, brands link on desktop nav. Show hamburger on mobile. */
   .header-top,
   .btn-bag,
-  .brands-link,
-  .chat-widget-toggle-btn {
+  .brands-link {
     display: none !important;
   }
 
@@ -3356,6 +3355,14 @@ body {
     width: 36px !important;
     height: 36px !important;
     font-size: 11px !important;
+    z-index: 1000 !important;
+  }
+
+  /* 2b. Position Left Admin Chat Widget neatly inside mobile view */
+  .glowgoodly-left-chat-widget {
+    left: 14px !important;
+    right: auto !important;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
     z-index: 1000 !important;
   }
 
@@ -3438,53 +3445,50 @@ body {
     margin-top: 15px !important;
     padding-top: 15px !important;
     border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
-    text-align: center !important;
-    align-items: center !important;
+    text-align: left !important;
+    align-items: flex-start !important;
   }
   .footer-columns .footer-col-help h4 {
-    text-align: center !important;
+    text-align: left !important;
     margin-bottom: 12px !important;
     font-size: 13px !important;
   }
   .footer-columns .footer-help-links {
     display: grid !important;
     grid-template-columns: 1fr 1fr !important;
-    column-gap: 20px !important;
-    row-gap: 12px !important;
+    column-gap: 16px !important;
+    row-gap: 10px !important;
     width: 100% !important;
-    max-width: 340px !important;
-    margin: 0 auto 16px auto !important;
-    padding: 0 4px !important;
+    max-width: 100% !important;
+    margin: 0 0 16px 0 !important;
+    padding: 0 !important;
     font-size: 11px !important;
+    line-height: 1.4 !important;
   }
   .footer-columns .footer-help-links a {
     font-size: 11px !important;
     white-space: normal !important;
-  }
-  .footer-columns .footer-help-links a:nth-child(odd) {
     text-align: left !important;
-  }
-  .footer-columns .footer-help-links a:nth-child(even) {
-    text-align: right !important;
+    display: block !important;
   }
   .footer-columns .footer-payments-container {
     margin-left: 0 !important;
     width: 100% !important;
-    max-width: 350px !important;
-    margin: 0 auto !important;
-    text-align: center !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    text-align: left !important;
     display: flex !important;
     flex-direction: column !important;
-    align-items: center !important;
+    align-items: flex-start !important;
   }
   .footer-columns .footer-payments-container h4 {
-    text-align: center !important;
+    text-align: left !important;
     width: 100% !important;
   }
   .footer-columns .footer-payments-cards-row {
-    margin: 0 auto !important;
+    margin: 0 !important;
     width: 100% !important;
-    max-width: 350px !important;
+    max-width: 360px !important;
     display: flex !important;
     flex-direction: row !important;
     flex-wrap: nowrap !important;

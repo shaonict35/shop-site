@@ -66,15 +66,17 @@ export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync mode with localStorage
+  // Storefront Left Chat: Active by default (supports dual-chat with Tawk.to on right)
   useEffect(() => {
     if (typeof window !== "undefined") {
       const mode = localStorage.getItem("gg_chat_mode");
-      if (mode === "native") {
-        setActiveEnabled(true);
-      } else if (mode === "tawk") {
+      if (mode === "tawk_only") {
         setActiveEnabled(false);
+      } else {
+        setActiveEnabled(enabled !== false);
       }
+    } else {
+      setActiveEnabled(enabled !== false);
     }
   }, [enabled]);
 
@@ -513,17 +515,28 @@ export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   };
 
-  // Safely prevent duplicate customer-facing chat bubbles while official Tawk.to live chat is active
+  // Safely prevent duplicate customer-facing chat bubbles while inside Admin and Valobasa dashboard routes
   if (!activeEnabled || pathname?.startsWith("/admin") || pathname?.startsWith("/valobasa")) return null;
 
   return (
-    <div style={{ position: "fixed", bottom: "20px", right: "20px", zIndex: 9999, fontFamily: "'Inter', 'Segoe UI', sans-serif" }}>
-      {/* ═══ Floating Chat Button ═══ */}
+    <div
+      className="glowgoodly-left-chat-widget"
+      style={{
+        position: "fixed",
+        bottom: "20px",
+        left: "20px",
+        right: "auto",
+        zIndex: 1000,
+        fontFamily: "'Inter', 'Segoe UI', sans-serif"
+      }}
+    >
+      {/* ═══ Floating Chat Button (Bottom-Left) ═══ */}
       {!isOpen && (
         <button
           className="chat-widget-toggle-btn"
           onClick={() => setIsOpen(true)}
-          aria-label="Open chat support"
+          aria-label="Open GlowGoodly Admin Live Support"
+          title="GlowGoodly Admin Support (Live Chat)"
           style={{
             width: "52px",
             height: "52px",
@@ -568,14 +581,15 @@ export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
         </button>
       )}
 
-      {/* ═══ Compact Chat Window ═══ */}
+      {/* ═══ Compact Chat Window (Bottom-Left Aligned) ═══ */}
       {isOpen && (
         <div
+          className="glowgoodly-left-chat-dialog"
           style={{
-            width: "315px",
-            maxWidth: "calc(100vw - 30px)",
-            height: "420px",
-            maxHeight: "calc(100vh - 90px)",
+            width: "330px",
+            maxWidth: "calc(100vw - 28px)",
+            height: "460px",
+            maxHeight: "calc(100vh - 100px)",
             backgroundColor: "#ffffff",
             borderRadius: "16px",
             boxShadow: "0 12px 40px rgba(0,0,0,0.18), 0 2px 8px rgba(0,0,0,0.08)",
@@ -583,7 +597,8 @@ export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
             flexDirection: "column",
             overflow: "hidden",
             border: "1px solid rgba(237, 242, 247, 0.8)",
-            animation: "chatSlideUp 0.3s cubic-bezier(0.34,1.56,0.64,1)",
+            transformOrigin: "bottom left",
+            animation: "chatSlideUpLeft 0.3s cubic-bezier(0.34,1.56,0.64,1)",
           }}
         >
           {/* ── Header ── */}
@@ -619,7 +634,7 @@ export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
                 </div>
                 <div style={{ fontSize: "10.5px", opacity: 0.9, fontWeight: "600", display: "flex", alignItems: "center", gap: "4px" }}>
                   <span style={{ width: "5px", height: "5px", borderRadius: "50%", backgroundColor: "#48bb78", display: "inline-block" }} />
-                  Online now
+                  Admin Live Desk
                 </div>
               </div>
             </div>
@@ -970,13 +985,27 @@ export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
         </div>
       )}
 
-      {/* Keyframe animations */}
+      {/* Keyframe animations and responsive left positioning */}
       <style>{`
+        .glowgoodly-left-chat-widget {
+          position: fixed;
+          bottom: 20px;
+          left: 20px;
+          right: auto;
+          z-index: 1000;
+        }
+        @media (max-width: 768px) {
+          .glowgoodly-left-chat-widget {
+            bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+            left: 14px !important;
+            right: auto !important;
+          }
+        }
         @keyframes chatPulse {
           0%, 100% { transform: scale(1); opacity: 1; }
           50% { transform: scale(1.4); opacity: 0.6; }
         }
-        @keyframes chatSlideUp {
+        @keyframes chatSlideUpLeft {
           from { opacity: 0; transform: translateY(20px) scale(0.95); }
           to { opacity: 1; transform: translateY(0) scale(1); }
         }

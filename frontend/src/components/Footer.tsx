@@ -31,19 +31,19 @@ export default function Footer() {
     <div style={{ display: "flex", flexDirection: "column", width: "100%", marginTop: "auto" }}>
 
       {/* Purple Trust Badges Row (Full Width) - Attached Directly to Footer */}
-      <div 
-        style={{ 
-          backgroundColor: "#821f9b", 
-          color: "#ffffff", 
-          padding: "60px 0", 
-          width: "100%" 
+      <div
+        style={{
+          backgroundColor: "#821f9b",
+          color: "#ffffff",
+          padding: "60px 0",
+          width: "100%"
         }}
       >
-        <div 
-          className="container footer-trust-badges" 
-          style={{ 
-            maxWidth: "1300px", 
-            margin: "0 auto", 
+        <div
+          className="container footer-trust-badges"
+          style={{
+            maxWidth: "1300px",
+            margin: "0 auto",
             padding: "0 20px",
           }}
         >
@@ -91,7 +91,8 @@ export default function Footer() {
           fontSize: "12.5px",
         }}
       >
-        <style dangerouslySetInnerHTML={{ __html: `
+        <style dangerouslySetInnerHTML={{
+          __html: `
           .footer-help-links {
             display: flex;
             flex-direction: column;
@@ -143,58 +144,54 @@ export default function Footer() {
           @media (max-width: 768px) {
             .footer-col-help {
               grid-column: 1 / -1 !important;
-              text-align: center !important;
-              align-items: center !important;
+              text-align: left !important;
+              align-items: flex-start !important;
               width: 100% !important;
               margin-top: 15px !important;
               padding-top: 15px !important;
               border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
             }
             .footer-col-help h4 {
-              text-align: center !important;
+              text-align: left !important;
               margin-bottom: 12px !important;
               font-size: 13px !important;
             }
             .footer-help-links {
               display: grid !important;
               grid-template-columns: 1fr 1fr !important;
-              column-gap: 20px !important;
-              row-gap: 12px !important;
+              column-gap: 16px !important;
+              row-gap: 10px !important;
               width: 100% !important;
-              max-width: 340px !important;
-              margin: 0 auto 16px auto !important;
-              padding: 0 4px !important;
+              max-width: 100% !important;
+              margin: 0 0 16px 0 !important;
+              padding: 0 !important;
               font-size: 11px !important;
               line-height: 1.4 !important;
             }
             .footer-help-links a {
               font-size: 11px !important;
               white-space: normal !important;
-            }
-            .footer-help-links a:nth-child(odd) {
               text-align: left !important;
-            }
-            .footer-help-links a:nth-child(even) {
-              text-align: right !important;
+              display: block !important;
             }
             .footer-payments-container {
               margin-left: 0 !important;
               width: 100% !important;
-              max-width: 350px !important;
-              margin: 0 auto !important;
-              text-align: center !important;
+              max-width: 100% !important;
+              margin: 0 !important;
+              text-align: left !important;
               display: flex !important;
               flex-direction: column !important;
-              align-items: center !important;
+              align-items: flex-start !important;
             }
             .footer-payments-container h4 {
-              text-align: center !important;
+              text-align: left !important;
               width: 100% !important;
             }
             .footer-payments-cards-row {
-              margin: 0 auto !important;
+              margin: 0 !important;
               width: 100% !important;
-              max-width: 350px !important;
+              max-width: 360px !important;
               display: flex !important;
               flex-direction: row !important;
               flex-wrap: nowrap !important;
@@ -238,7 +235,7 @@ export default function Footer() {
                 <Link href="/join-our-team" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>Join Our Team</Link>
                 <Link href="/authenticity" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>Authenticity</Link>
               </div>
-              
+
               <div style={{ marginTop: "15px" }}>
                 <h4 style={{ fontSize: "13px", fontWeight: "900", color: "#ffffff", textTransform: "uppercase", letterSpacing: "2.5px", marginBottom: "12px", whiteSpace: "nowrap" }}>
                   Share Your Love
@@ -255,25 +252,25 @@ export default function Footer() {
                   {/* TikTok */}
                   <a href="https://www.tiktok.com/@glowgoodly" target="_blank" rel="noopener noreferrer" style={{ width: "30px", height: "30px", borderRadius: "50%", border: "1.5px solid #ffffff", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "all 0.2s", flexShrink: 0 }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#010101"; e.currentTarget.style.borderColor = "#010101"; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "transparent"; e.currentTarget.style.borderColor = "#ffffff"; }} title="TikTok">
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V8.69a8.17 8.17 0 004.77 1.52V6.75a4.85 4.85 0 01-1-.06z"/>
+                      <path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V8.69a8.17 8.17 0 004.77 1.52V6.75a4.85 4.85 0 01-1-.06z" />
                     </svg>
                   </a>
                   {/* Pinterest */}
                   <a href="https://www.pinterest.com/glowgoodly" target="_blank" rel="noopener noreferrer" style={{ width: "30px", height: "30px", borderRadius: "50%", border: "1.5px solid #ffffff", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "all 0.2s", flexShrink: 0 }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#E60023"; e.currentTarget.style.borderColor = "#E60023"; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "transparent"; e.currentTarget.style.borderColor = "#ffffff"; }} title="Pinterest">
                     <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12.017 0C5.396 0 .029 5.367.029 11.987c0 5.079 3.158 9.417 7.618 11.162-.105-.949-.199-2.403.041-3.439.219-.937 1.406-5.957 1.406-5.957s-.359-.72-.359-1.781c0-1.663.967-2.911 2.168-2.911 1.024 0 1.518.769 1.518 1.688 0 1.029-.653 2.567-.992 3.992-.285 1.193.6 2.165 1.775 2.165 2.128 0 3.768-2.245 3.768-5.487 0-2.861-2.063-4.869-5.008-4.869-3.41 0-5.409 2.562-5.409 5.199 0 1.033.394 2.143.889 2.741.099.12.112.225.085.345-.09.375-.293 1.199-.334 1.363-.053.225-.172.271-.401.165-1.495-.69-2.433-2.878-2.433-4.646 0-3.776 2.748-7.252 7.92-7.252 4.158 0 7.392 2.967 7.392 6.923 0 4.135-2.607 7.462-6.233 7.462-1.214 0-2.354-.629-2.758-1.379l-.749 2.848c-.269 1.045-1.004 2.352-1.498 3.146 1.123.345 2.306.535 3.55.535 6.607 0 11.985-5.365 11.985-11.987C23.97 5.367 18.618 0 12.017 0z"/>
+                      <path d="M12.017 0C5.396 0 .029 5.367.029 11.987c0 5.079 3.158 9.417 7.618 11.162-.105-.949-.199-2.403.041-3.439.219-.937 1.406-5.957 1.406-5.957s-.359-.72-.359-1.781c0-1.663.967-2.911 2.168-2.911 1.024 0 1.518.769 1.518 1.688 0 1.029-.653 2.567-.992 3.992-.285 1.193.6 2.165 1.775 2.165 2.128 0 3.768-2.245 3.768-5.487 0-2.861-2.063-4.869-5.008-4.869-3.41 0-5.409 2.562-5.409 5.199 0 1.033.394 2.143.889 2.741.099.12.112.225.085.345-.09.375-.293 1.199-.334 1.363-.053.225-.172.271-.401.165-1.495-.69-2.433-2.878-2.433-4.646 0-3.776 2.748-7.252 7.92-7.252 4.158 0 7.392 2.967 7.392 6.923 0 4.135-2.607 7.462-6.233 7.462-1.214 0-2.354-.629-2.758-1.379l-.749 2.848c-.269 1.045-1.004 2.352-1.498 3.146 1.123.345 2.306.535 3.55.535 6.607 0 11.985-5.365 11.985-11.987C23.97 5.367 18.618 0 12.017 0z" />
                     </svg>
                   </a>
                   {/* YouTube */}
                   <a href="https://www.youtube.com/@glowgoodly" target="_blank" rel="noopener noreferrer" style={{ width: "30px", height: "30px", borderRadius: "50%", border: "1.5px solid #ffffff", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "all 0.2s", flexShrink: 0 }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#FF0000"; e.currentTarget.style.borderColor = "#FF0000"; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "transparent"; e.currentTarget.style.borderColor = "#ffffff"; }} title="YouTube">
                     <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+                      <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
                     </svg>
                   </a>
                   {/* WhatsApp */}
                   <a href="https://wa.me/8801609013011" target="_blank" rel="noopener noreferrer" style={{ width: "30px", height: "30px", borderRadius: "50%", border: "1.5px solid #ffffff", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "all 0.2s", flexShrink: 0 }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#25D366"; e.currentTarget.style.borderColor = "#25D366"; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "transparent"; e.currentTarget.style.borderColor = "#ffffff"; }} title="WhatsApp">
                     <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+                      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
                     </svg>
                   </a>
                 </div>
@@ -565,7 +562,7 @@ export default function Footer() {
               }}
               onMouseEnter={(e) => {
                 const spans = e.currentTarget.querySelectorAll('span');
-                const colors = ['#ff3366','#ff4d6d','#e52860','#ff1a5e','#e63b7a','#ff4488','#e52860','#ff3366','#ff4d6d','#e52860'];
+                const colors = ['#ff3366', '#ff4d6d', '#e52860', '#ff1a5e', '#e63b7a', '#ff4488', '#e52860', '#ff3366', '#ff4d6d', '#e52860'];
                 spans.forEach((s: Element, i: number) => {
                   (s as HTMLElement).style.color = colors[i] || '#e52860';
                   (s as HTMLElement).style.webkitTextStroke = '0px';
@@ -598,7 +595,7 @@ export default function Footer() {
               <span style={{ transition: "all 0.3s ease" }}>L</span>
               <span style={{ transition: "all 0.3s ease" }}>Y</span>
             </div>
-            <div className="footer-legal-links" style={{ 
+            <div className="footer-legal-links" style={{
               display: "flex",
               justifyContent: "center",
               flexWrap: "wrap",
@@ -606,8 +603,8 @@ export default function Footer() {
               width: "100%",
               maxWidth: "780px",
               margin: "0 auto",
-              fontWeight: "800", 
-              fontSize: "11px", 
+              fontWeight: "800",
+              fontSize: "11px",
               letterSpacing: "0.5px",
               textAlign: "center"
             }}>
@@ -625,14 +622,14 @@ export default function Footer() {
         </div>
       </footer>
       {/* Scroll to Top Arrow Button */}
-      <div 
+      <div
         className="scroll-to-top-btn"
         onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
         style={{
           position: "fixed",
           bottom: "105px",
           right: "40px",
-          backgroundColor: "rgba(255, 255, 255, 0.5)", 
+          backgroundColor: "rgba(255, 255, 255, 0.5)",
           backdropFilter: "blur(12px)",
           WebkitBackdropFilter: "blur(12px)",
           border: "1px solid rgba(229, 40, 96, 0.3)",

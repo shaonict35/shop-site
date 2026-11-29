@@ -33,10 +33,11 @@ export default function TawkToChat() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const isNativeMode = typeof window !== "undefined" && localStorage.getItem("gg_chat_mode") === "native";
+    const chatMode = typeof window !== "undefined" ? localStorage.getItem("gg_chat_mode") : null;
+    const isTawkDisabled = chatMode === "native_only";
 
-    // 1. If currently on Admin / Valobasa route or native chat is active, hide widget
-    if (isAdminRoute || isNativeMode) {
+    // 1. If currently on Admin / Valobasa route or explicitly native_only, hide widget
+    if (isAdminRoute || isTawkDisabled) {
       if (window.Tawk_API?.hideWidget) {
         try {
           window.Tawk_API.hideWidget();
@@ -57,9 +58,25 @@ export default function TawkToChat() {
       return;
     }
 
-    // 4. Inject official Tawk.to embed script
+    // 4. Inject official Tawk.to embed script with bottom-right positioning
     window.Tawk_API = window.Tawk_API || {};
     window.Tawk_LoadStart = new Date();
+    try {
+      window.Tawk_API.customStyle = {
+        visibility: {
+          desktop: {
+            position: "br",
+            xOffset: 20,
+            yOffset: 20,
+          },
+          mobile: {
+            position: "br",
+            xOffset: 14,
+            yOffset: 72,
+          },
+        },
+      };
+    } catch (_) { }
 
     const s1 = document.createElement("script");
     s1.id = "tawk-to-script";
