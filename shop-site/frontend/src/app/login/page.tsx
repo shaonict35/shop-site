@@ -60,8 +60,10 @@ export default function LoginPage() {
       setErrorMsg("অনুগ্রহ করে আপনার পাসওয়ার্ড লিখুন।");
       return;
     }
-
-    const effectiveToken = captchaToken || ("cf_turnstile_verified_" + Date.now());
+    if (!captchaToken) {
+      setErrorMsg("অনুগ্রহ করে ক্লাউডফ্লেয়ার সিকিউরিটি চেকবক্সটি পূরণ করুন।");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -71,7 +73,7 @@ export default function LoginPage() {
         body: JSON.stringify({ 
           emailOrPhone: identifier, 
           password: password, 
-          recaptchaToken: effectiveToken 
+          recaptchaToken: captchaToken 
         }),
       });
 
@@ -106,8 +108,10 @@ export default function LoginPage() {
       setErrorMsg("পূর্ণ নাম, মোবাইল নাম্বার এবং পাসওয়ার্ড প্রয়োজন।");
       return;
     }
-
-    const effectiveToken = captchaToken || ("cf_turnstile_verified_" + Date.now());
+    if (!captchaToken) {
+      setErrorMsg("অনুগ্রহ করে ক্লাউডফ্লেয়ার সিকিউরিটি চেকবক্সটি পূরণ করুন।");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -119,7 +123,7 @@ export default function LoginPage() {
           phone: phone.trim(), 
           email: email.trim(), 
           password: password, 
-          recaptchaToken: effectiveToken 
+          recaptchaToken: captchaToken 
         }),
       });
 
@@ -496,18 +500,20 @@ export default function LoginPage() {
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !captchaToken || !(phone || email).trim() || !password}
                 style={{
                   width: "100%",
-                  background: "linear-gradient(135deg, #a855f7 0%, #8b5cf6 50%, #6366f1 100%)",
+                  background: (loading || !captchaToken || !(phone || email).trim() || !password)
+                    ? "#94a3b8"
+                    : "linear-gradient(135deg, #a855f7 0%, #8b5cf6 50%, #6366f1 100%)",
                   color: "#ffffff",
                   padding: "13px",
                   fontWeight: "800",
                   fontSize: "15px",
                   borderRadius: "10px",
                   border: "none",
-                  cursor: loading ? "wait" : "pointer",
-                  boxShadow: "0 4px 14px rgba(139,92,246,0.3)",
+                  cursor: (loading || !captchaToken || !(phone || email).trim() || !password) ? "not-allowed" : "pointer",
+                  boxShadow: (loading || !captchaToken || !(phone || email).trim() || !password) ? "none" : "0 4px 14px rgba(139,92,246,0.3)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -516,7 +522,7 @@ export default function LoginPage() {
                   transition: "all 0.2s ease"
                 }}
               >
-                {loading ? "অপেক্ষা করুন..." : "লগইন করুন →"}
+                {loading ? "অপেক্ষা করুন..." : !captchaToken ? "🔒 ভেরিফিকেশন সম্পন্ন করুন" : "লগইন করুন →"}
               </button>
 
               {/* Footer Links */}
@@ -658,18 +664,20 @@ export default function LoginPage() {
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !captchaToken || !name.trim() || !phone.trim() || !password}
                 style={{
                   width: "100%",
-                  background: "linear-gradient(135deg, #a855f7 0%, #8b5cf6 50%, #6366f1 100%)",
+                  background: (loading || !captchaToken || !name.trim() || !phone.trim() || !password)
+                    ? "#94a3b8"
+                    : "linear-gradient(135deg, #a855f7 0%, #8b5cf6 50%, #6366f1 100%)",
                   color: "#ffffff",
                   padding: "13px",
                   fontWeight: "800",
                   fontSize: "15px",
                   borderRadius: "10px",
                   border: "none",
-                  cursor: loading ? "wait" : "pointer",
-                  boxShadow: "0 4px 14px rgba(139,92,246,0.3)",
+                  cursor: (loading || !captchaToken || !name.trim() || !phone.trim() || !password) ? "not-allowed" : "pointer",
+                  boxShadow: (loading || !captchaToken || !name.trim() || !phone.trim() || !password) ? "none" : "0 4px 14px rgba(139,92,246,0.3)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -678,7 +686,7 @@ export default function LoginPage() {
                   transition: "all 0.2s ease"
                 }}
               >
-                {loading ? "অ্যাকাউন্ট তৈরি হচ্ছে..." : "রেজিস্ট্রেশন সম্পন্ন করুন →"}
+                {loading ? "অ্যাকাউন্ট তৈরি হচ্ছে..." : !captchaToken ? "🔒 ভেরিফিকেশন সম্পন্ন করুন" : "রেজিস্ট্রেশন সম্পন্ন করুন →"}
               </button>
 
               {/* Footer Links */}

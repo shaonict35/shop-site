@@ -1,4 +1,6 @@
 import nodemailer from "nodemailer";
+import fs from "fs";
+import path from "path";
 import db from "./firebase";
 
 // Helper to get active SMTP configuration (checks database settings first, then falls back to process.env)
@@ -94,7 +96,7 @@ export async function testSmtpConnection(testRecipient: string, customConfig?: {
 }
 
 /**
- * 1. Send Login Credentials to Newly Created User/Staff
+ * 1. Send Login Credentials or Activation Link to Newly Created Staff/Admin
  */
 export async function sendWelcomeUserEmail(toEmail: string, name: string, tempPass: string, role: string) {
   try {
@@ -121,7 +123,7 @@ export async function sendWelcomeUserEmail(toEmail: string, name: string, tempPa
           <p style="font-size: 13px; color: #64748b;">Please change your password after logging in for security.</p>
           
           <div style="text-align: center; margin-top: 24px;">
-            <a href="https://glowgoodly.com/admin" style="background-color: #e63b7a; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Login to Admin Panel</a>
+            <a href="https://shop.glowgoodly.com/valobasa" style="background-color: #e63b7a; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">Login to Admin Panel</a>
           </div>
         </div>
         <div style="background-color: #f1f5f9; padding: 16px; text-align: center; font-size: 12px; color: #64748b;">
@@ -145,6 +147,113 @@ export async function sendWelcomeUserEmail(toEmail: string, name: string, tempPa
     console.log(`Welcome email successfully sent to ${toEmail}`);
   } catch (err) {
     console.error("Failed to send welcome user email:", err);
+  }
+}
+
+/**
+ * 1.1 Send Secure Account Activation & Password Setup Email to New Staff (No Plain-Text Password)
+ */
+export async function sendAdminInviteActivationEmail(toEmail: string, name: string, role: string, activationToken: string) {
+  try {
+    const config = await getActiveSmtpConfig();
+    const transporter = getTransporter(config);
+    const fromAddress = config.fromAddress || `"GlowGoodly Official" <${config.user || "support@glowgoodly.com"}>`;
+    const activationUrl = `https://shop.glowgoodly.com/valobasa?action=activate&token=${activationToken}`;
+
+    const htmlContent = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+        <div style="background: linear-gradient(135deg, #7c3aed, #9333ea); padding: 26px; text-align: center; color: #ffffff;">
+          <h1 style="margin: 0; font-size: 22px; font-weight: 800;">GlowGoodly Staff Invitation</h1>
+          <p style="margin-top: 6px; font-size: 13.5px; opacity: 0.95;">Welcome to the GlowGoodly Administration Team</p>
+        </div>
+        <div style="padding: 26px; color: #334155;">
+          <h2 style="font-size: 17px; color: #0f172a; margin-top: 0;">Hello ${name},</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #475569;">
+            An administrator has created an account for you on <strong>GlowGoodly</strong> with the role of <strong>${role}</strong>.
+          </p>
+          <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 14px 18px; border-radius: 8px; margin: 18px 0; font-size: 13px;">
+            <p style="margin: 4px 0;"><strong>Assigned Email:</strong> ${toEmail}</p>
+            <p style="margin: 4px 0;"><strong>Assigned Role:</strong> ${role}</p>
+            <p style="margin: 4px 0; color: #64748b;">For your security, passwords are never sent via email.</p>
+          </div>
+          <p style="font-size: 13.5px; line-height: 1.6; color: #475569;">
+            Please click the button below to activate your account and securely set your own password. This link is single-use and will expire in <strong>24 hours</strong>:
+          </p>
+          <div style="text-align: center; margin: 26px 0;">
+            <a href="${activationUrl}" style="background-color: #7c3aed; color: #ffffff; padding: 13px 28px; text-decoration: none; border-radius: 8px; font-weight: 800; font-size: 13.5px; display: inline-block;">
+              Activate Account & Set Password
+            </a>
+          </div>
+          <p style="font-size: 12px; color: #64748b;">
+            Admin Panel Login URL: <a href="https://shop.glowgoodly.com/valobasa" style="color: #7c3aed;">https://shop.glowgoodly.com/valobasa</a>
+          </p>
+        </div>
+        <div style="background-color: #f1f5f9; padding: 14px; text-align: center; font-size: 11.5px; color: #64748b;">
+          &copy; 2026 GlowGoodly Bangladesh • Security Administration
+        </div>
+      </div>
+    `;
+
+    return await transporter.sendMail({
+      from: fromAddress,
+      to: toEmail,
+      subject: "🛡️ Activate Your GlowGoodly Staff Account",
+      html: htmlContent,
+      headers: { "X-Mailer": "GlowGoodly Staff Auth Mailer", "X-Priority": "1 (Highest)" }
+    });
+  } catch (err) {
+    console.error("Failed to send staff activation email:", err);
+  }
+}
+
+/**
+ * 1.2 Send Customer Signup Welcome Email
+ */
+export async function sendCustomerSignupWelcomeEmail(toEmail: string, name: string) {
+  try {
+    const config = await getActiveSmtpConfig();
+    const transporter = getTransporter(config);
+    const fromAddress = config.fromAddress || `"GlowGoodly" <${config.user || "support@glowgoodly.com"}>`;
+    const loginUrl = `https://shop.glowgoodly.com/login`;
+
+    const htmlContent = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+        <div style="background: linear-gradient(135deg, #e63b7a 0%, #be185d 100%); padding: 28px 24px; text-align: center; color: #ffffff;">
+          <h1 style="margin: 0; font-size: 26px; font-weight: 900; letter-spacing: 1px;">GLOWGOODLY</h1>
+          <p style="margin: 6px 0 0 0; font-size: 14px; font-weight: 600; opacity: 0.95;">Welcome to the World of Authentic Beauty</p>
+        </div>
+        <div style="padding: 28px 24px; color: #334155;">
+          <h2 style="font-size: 18px; color: #0f172a; margin-top: 0;">Welcome, ${name || "Valued Customer"}! ✨</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #475569;">
+            We're thrilled to have you join the GlowGoodly family! Your account has been registered with <strong>${toEmail}</strong>.
+          </p>
+          <p style="font-size: 14px; line-height: 1.6; color: #475569;">
+            Discover over 15,000+ 100% genuine cosmetics, premium skincare routines, and exclusive member discounts.
+          </p>
+          <div style="text-align: center; margin: 26px 0;">
+            <a href="${loginUrl}" style="background-color: #e63b7a; color: #ffffff; padding: 13px 32px; text-decoration: none; border-radius: 8px; font-weight: 900; font-size: 13.5px; display: inline-block; text-transform: uppercase;">
+              LOG IN & START SHOPPING
+            </a>
+          </div>
+          <p style="font-size: 12.5px; color: #64748b; line-height: 1.5; text-align: center;">
+            Need beauty advice or help with an order? Reach our team anytime at <a href="mailto:support@glowgoodly.com" style="color: #e63b7a; text-decoration: none;">support@glowgoodly.com</a> or WhatsApp <strong>+8801609013011</strong>.
+          </p>
+        </div>
+        <div style="background-color: #f8fafc; padding: 16px; text-align: center; font-size: 11.5px; color: #64748b; border-top: 1px solid #e2e8f0;">
+          &copy; 2026 GlowGoodly Bangladesh • 100% Authentic Cosmetics & Skincare
+        </div>
+      </div>
+    `;
+
+    return await transporter.sendMail({
+      from: fromAddress,
+      to: toEmail,
+      subject: "✨ Welcome to GlowGoodly! 100% Authentic Beauty Awaits",
+      html: htmlContent,
+      headers: { "X-Mailer": "GlowGoodly Welcome Engine", "X-Priority": "3 (Normal)" }
+    });
+  } catch (err) {
+    console.error("Failed to send customer signup welcome email:", err);
   }
 }
 
@@ -307,6 +416,33 @@ Warehouse: 1162, East Monipur, Mirpur-2, Dhaka-1216, Bangladesh
               </p>
             </div>
 
+            ${(order.paymentMethod || "").toLowerCase().includes("qr") || (order.paymentMethod || "").toLowerCase().includes("bangla") ? `
+              <!-- Bangla QR Payment Box with Verified Standee -->
+              <div style="background-color: #fdf2f8; border: 1.5px solid #fbcfe8; border-radius: 10px; padding: 18px; margin-bottom: 22px; text-align: center;">
+                <h4 style="margin: 0 0 6px 0; font-size: 14px; font-weight: 900; color: #be185d; text-transform: uppercase;">
+                  Scan to Pay via bKash / Bangla QR
+                </h4>
+                <p style="margin: 0 0 12px 0; font-size: 12.5px; color: #475569;">
+                  Total Amount: <strong style="color: #e63b7a;">৳${order.total || order.totalAmount || 0}</strong> • Merchant Number: <strong>01609013011</strong>
+                </p>
+                <div style="display: inline-block; padding: 8px; background: #ffffff; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.08);">
+                  <img src="cid:bangla-qr-merchant" alt="Official bKash Bangla QR Standee 01609013011" style="width: 200px; max-width: 100%; height: auto; display: block;" />
+                </div>
+                <div style="margin-top: 12px; font-size: 11.5px; color: #64748b; text-align: left; background: #ffffff; padding: 10px 14px; border-radius: 6px;">
+                  1. Open your <strong>bKash</strong>, <strong>Nagad</strong>, or Bank App.<br/>
+                  2. Tap <strong>QR Scan</strong> and scan the code above.<br/>
+                  3. Enter <strong>৳${order.total || order.totalAmount || 0}</strong> and complete payment to <strong>01609013011</strong>.
+                </div>
+              </div>
+            ` : ""}
+
+            <!-- Prominent View Your Order Action Button -->
+            <div style="text-align: center; margin: 26px 0 20px 0;">
+              <a href="https://shop.glowgoodly.com/thank-you?orderNumber=${encodeURIComponent(order.orderNumber)}&total=${encodeURIComponent(order.total || order.totalAmount || 0)}&paymentMethod=${encodeURIComponent(order.paymentMethod || 'cod')}" style="background-color: #f02c69; color: #ffffff; padding: 13px 34px; border-radius: 8px; font-weight: 900; font-size: 13.5px; text-decoration: none; display: inline-block; letter-spacing: 0.5px; text-transform: uppercase; box-shadow: 0 4px 12px rgba(240,44,105,0.25);">
+                VIEW YOUR ORDER
+              </a>
+            </div>
+
             <p style="font-size: 12px; color: #64748b; line-height: 1.5; margin: 0; text-align: center;">
               Have questions or need to modify your delivery? Reply directly to this email or call our hotline at <strong>+8801609013011</strong>.
             </p>
@@ -327,6 +463,28 @@ Warehouse: 1162, East Monipur, Mirpur-2, Dhaka-1216, Bangladesh
     const targetRecipient = hasValidCustomerEmail ? customerEmail : storeSupportEmail;
     const bccList = hasValidCustomerEmail ? [storeSupportEmail] : undefined;
 
+    const attachments: any[] = [];
+    const isBanglaQr = (order.paymentMethod || "").toLowerCase().includes("qr") || (order.paymentMethod || "").toLowerCase().includes("bangla");
+    if (isBanglaQr) {
+      const qrCandidates = [
+        path.join(__dirname, "../assets/bangla-qr-merchant.png"),
+        path.join(process.cwd(), "assets/bangla-qr-merchant.png"),
+        path.join(process.cwd(), "shop-site/backend/assets/bangla-qr-merchant.png"),
+        path.join(process.cwd(), "../frontend/public/images/payments/bangla-qr-merchant.png"),
+        path.join(process.cwd(), "shop-site/frontend/public/images/payments/bangla-qr-merchant.png")
+      ];
+      for (const p of qrCandidates) {
+        if (fs.existsSync(p)) {
+          attachments.push({
+            filename: "bangla-qr-merchant.png",
+            path: p,
+            cid: "bangla-qr-merchant"
+          });
+          break;
+        }
+      }
+    }
+
     const mailOptions: any = {
       from: fromAddress,
       to: targetRecipient,
@@ -337,6 +495,7 @@ Warehouse: 1162, East Monipur, Mirpur-2, Dhaka-1216, Bangladesh
       replyTo: "support@glowgoodly.com",
       sender: senderEmail,
       messageId: messageId,
+      attachments: attachments.length > 0 ? attachments : undefined,
       date: new Date(),
       envelope: {
         from: senderEmail,
@@ -441,5 +600,155 @@ https://glowgoodly.com
     console.log(`[DEV OTP FALLBACK] Verification code for ${toEmail}: ${otpCode}`);
     console.log(`====================================================`);
   }
+}
+
+/**
+ * 4. Send Promotional Marketing Campaign Email (Foodpanda-style clean responsive template)
+ */
+export async function sendMarketingCampaignEmail(
+  toEmail: string,
+  recipientName: string,
+  campaign: {
+    title: string;
+    subject: string;
+    bannerUrl?: string;
+    heading: string;
+    description: string;
+    ctaText?: string;
+    ctaUrl?: string;
+  },
+  unsubscribeToken?: string
+) {
+  const config = await getActiveSmtpConfig();
+  const transporter = getTransporter(config);
+  const fromAddress = config.fromAddress || `"GlowGoodly Official" <${config.user || "support@glowgoodly.com"}>`;
+  const ctaUrl = campaign.ctaUrl || "https://shop.glowgoodly.com";
+  const ctaText = campaign.ctaText || "SHOP SPECIAL OFFERS";
+  const unsubscribeUrl = `https://shop.glowgoodly.com/unsubscribe?email=${encodeURIComponent(toEmail)}&token=${unsubscribeToken || "direct"}`;
+
+  const htmlContent = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>${campaign.subject || campaign.title}</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+      <div style="max-width: 600px; margin: 20px auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
+        <!-- Top Brand Header -->
+        <div style="background: linear-gradient(135deg, #e63b7a 0%, #be185d 100%); padding: 22px 20px; text-align: center; color: #ffffff;">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase;">GLOWGOODLY</h1>
+          <p style="margin: 4px 0 0 0; font-size: 13px; font-weight: 600; opacity: 0.92;">100% Authentic Luxury & Daily Beauty</p>
+        </div>
+
+        <!-- Hero Promotional Banner -->
+        ${campaign.bannerUrl ? `
+          <div style="width: 100%; text-align: center; background-color: #f1f5f9;">
+            <img src="${campaign.bannerUrl}" alt="${campaign.heading}" style="width: 100%; max-height: 280px; object-fit: cover; display: block;" />
+          </div>
+        ` : ""}
+
+        <!-- Campaign Content -->
+        <div style="padding: 28px 24px; color: #334155; text-align: center;">
+          <h2 style="font-size: 22px; font-weight: 900; color: #0f172a; margin: 0 0 12px 0; line-height: 1.3;">
+            ${campaign.heading}
+          </h2>
+          <p style="font-size: 14.5px; line-height: 1.6; color: #475569; margin: 0 0 24px 0; text-align: left;">
+            ${campaign.description}
+          </p>
+
+          <!-- Call to Action Button -->
+          <div style="margin: 28px 0;">
+            <a href="${ctaUrl}" style="background-color: #f02c69; color: #ffffff; padding: 14px 34px; text-decoration: none; border-radius: 8px; font-weight: 900; font-size: 14px; display: inline-block; letter-spacing: 0.5px; text-transform: uppercase; box-shadow: 0 4px 14px rgba(240,44,105,0.3);">
+              ${ctaText}
+            </a>
+          </div>
+        </div>
+
+        <!-- Unsubscribe & Compliance Footer -->
+        <div style="background-color: #f8fafc; padding: 20px 24px; text-align: center; font-size: 11.5px; color: #64748b; border-top: 1px solid #e2e8f0; line-height: 1.6;">
+          You are receiving this special offer because you registered on GlowGoodly Bangladesh.<br/>
+          Fulfillment Center: 1162, East Monipur, Mirpur-2, Dhaka-1216 | Support: support@glowgoodly.com<br/>
+          <div style="margin-top: 10px;">
+            <a href="${unsubscribeUrl}" style="color: #94a3b8; text-decoration: underline;">Unsubscribe from promotional emails</a>
+          </div>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  return await transporter.sendMail({
+    from: fromAddress,
+    to: toEmail,
+    subject: campaign.subject || campaign.title,
+    html: htmlContent,
+    headers: {
+      "X-Mailer": "GlowGoodly Campaign Engine 2.0",
+      "List-Unsubscribe": `<${unsubscribeUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"
+    }
+  });
+}
+
+/**
+ * 5. Send Abandoned Cart Email Reminder
+ */
+export async function sendAbandonedCartReminderEmail(
+  toEmail: string,
+  customerName: string,
+  items: any[],
+  cartTotal: number
+) {
+  const config = await getActiveSmtpConfig();
+  const transporter = getTransporter(config);
+  const fromAddress = config.fromAddress || `"GlowGoodly" <${config.user || "support@glowgoodly.com"}>`;
+  const cartUrl = "https://shop.glowgoodly.com/cart";
+  const unsubscribeUrl = `https://shop.glowgoodly.com/unsubscribe?email=${encodeURIComponent(toEmail)}`;
+
+  const itemsHtml = (items || []).map((it: any) => `
+    <div style="display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f1f5f9; font-size: 13.5px;">
+      <div><strong>${it.name || it.productName || "Product"}</strong> x ${it.quantity || 1}</div>
+      <div style="font-weight: 700; color: #e63b7a;">৳${it.price || 0}</div>
+    </div>
+  `).join("");
+
+  const htmlContent = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+      <div style="background: linear-gradient(135deg, #e63b7a 0%, #be185d 100%); padding: 24px; text-align: center; color: #ffffff;">
+        <h1 style="margin: 0; font-size: 24px; font-weight: 900; letter-spacing: 1px;">GLOWGOODLY</h1>
+        <p style="margin: 4px 0 0 0; font-size: 13.5px; opacity: 0.95;">Did you forget something in your bag?</p>
+      </div>
+      <div style="padding: 26px 24px; color: #334155;">
+        <h2 style="font-size: 18px; color: #0f172a; margin-top: 0;">Hello ${customerName || "Beauty Enthusiast"},</h2>
+        <p style="font-size: 14px; line-height: 1.6; color: #475569;">
+          We noticed you left some authentic beauty favorites in your shopping bag. Your reserved items are waiting for you:
+        </p>
+        <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 18px; margin: 18px 0;">
+          ${itemsHtml}
+          <div style="display: flex; justify-content: space-between; padding-top: 10px; font-size: 15px; font-weight: 900; color: #0f172a;">
+            <div>Total:</div>
+            <div style="color: #e63b7a;">৳${cartTotal}</div>
+          </div>
+        </div>
+        <div style="text-align: center; margin: 26px 0;">
+          <a href="${cartUrl}" style="background-color: #f02c69; color: #ffffff; padding: 13px 34px; text-decoration: none; border-radius: 8px; font-weight: 900; font-size: 13.5px; display: inline-block; letter-spacing: 0.5px; text-transform: uppercase;">
+            COMPLETE YOUR ORDER
+          </a>
+        </div>
+      </div>
+      <div style="background-color: #f8fafc; padding: 14px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;">
+        <a href="${unsubscribeUrl}" style="color: #94a3b8; text-decoration: underline;">Unsubscribe from reminder emails</a>
+      </div>
+    </div>
+  `;
+
+  return await transporter.sendMail({
+    from: fromAddress,
+    to: toEmail,
+    subject: "💄 Your GlowGoodly shopping bag misses you! Complete your order",
+    html: htmlContent
+  });
 }
 

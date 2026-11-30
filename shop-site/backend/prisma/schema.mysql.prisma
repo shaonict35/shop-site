@@ -19,9 +19,10 @@ model User {
   isVerified       Boolean   @default(false)
   verificationCode String?
   codeExpiresAt    DateTime?
-  addresses        Address[]
-  orders           Order[]
-  createdAt        DateTime  @default(now())
+  addresses         Address[]
+  orders            Order[]
+  pointTransactions PointTransaction[]
+  createdAt         DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 }
 
@@ -62,9 +63,20 @@ model Category {
 model Product {
   id              String         @id @default(uuid())
   name            String
+  slug            String?
+  shortDescription String?       @db.Text
   description     String         @db.Text
   ingredients     String?        @db.Text
   howToUse        String?        @db.Text
+  skinType        String?
+  countryOfOrigin String?
+  volume          String?
+  benefits        String?        @db.Text
+  lowStockThreshold Int?         @default(5)
+  isFeatured      Boolean        @default(false)
+  isNewArrival    Boolean        @default(false)
+  isBestSeller    Boolean        @default(false)
+  subcategoryId   String?
   brandId         String
   brand           Brand          @relation(fields: [brandId], references: [id])
   categoryId      String
@@ -83,7 +95,9 @@ model Product {
 
   @@index([brandId])
   @@index([categoryId])
+  @@index([subcategoryId])
   @@index([status])
+  @@index([slug])
   @@index([campaignName])
 }
 
@@ -153,6 +167,16 @@ model Order {
   verifiedAt           DateTime?
   verifiedTrxRef       String?
   verificationNotes    String?              @db.Text
+  // Order Call & Scheduling Workflow
+  callAttempts         Int                  @default(0)
+  lastCallAt           DateTime?
+  callNotes            String?              @db.Text
+  confirmedAt          DateTime?
+  confirmedBy          String?
+  scheduledDate        DateTime?
+  deliveryTimeSlot     String?
+  scheduleNotes        String?              @db.Text
+  activities           OrderActivity[]
   statusHistory        OrderStatusHistory[]
   paymentLogs          PaymentLog[]
   orderItems           OrderItem[]
@@ -478,4 +502,32 @@ model ComboItem {
 
   @@index([comboId])
   @@index([productId])
+}
+
+model OrderActivity {
+  id             String   @id @default(uuid())
+  orderId        String
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  previousStatus String?
+  newStatus      String
+  action         String
+  adminId        String?
+  adminName      String?
+  notes          String?  @db.Text
+  createdAt      DateTime @default(now())
+
+  @@index([orderId])
+}
+
+model PointTransaction {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  points      Int
+  type        String   // "EARNED", "REDEEMED", "ADJUSTED", "REFUNDED"
+  orderNumber String?
+  description String   @db.Text
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
 }

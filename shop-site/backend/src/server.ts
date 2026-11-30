@@ -281,7 +281,9 @@ app.use(cors({
     "x-idempotency-key",
     "X-Idempotency-Key",
     "x-access-token",
-    "X-Access-Token"
+    "X-Access-Token",
+    "x-order-token",
+    "X-Order-Token"
   ],
   exposedHeaders: ["x-chat-token", "X-Chat-Token", "X-LiteSpeed-Purge"],
   optionsSuccessStatus: 204
@@ -302,7 +304,7 @@ app.use((req, res, next) => {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-Requested-With, x-requested-with, x-chat-token, X-Chat-Token, Accept, Cache-Control, Pragma, Expires, Origin, X-Custom-Header, baggage, sentry-trace, x-idempotency-key, X-Idempotency-Key, x-access-token, X-Access-Token"
+      "Content-Type, Authorization, X-Requested-With, x-requested-with, x-chat-token, X-Chat-Token, Accept, Cache-Control, Pragma, Expires, Origin, X-Custom-Header, baggage, sentry-trace, x-idempotency-key, X-Idempotency-Key, x-access-token, X-Access-Token, x-order-token, X-Order-Token"
     );
     res.setHeader("Access-Control-Expose-Headers", "x-chat-token, X-Chat-Token, X-LiteSpeed-Purge");
     res.setHeader("Access-Control-Max-Age", "86400");
@@ -1384,6 +1386,14 @@ process.on("uncaughtException", (err) => {
 
 process.on("unhandledRejection", (reason, promise) => {
   console.error("💥 Global unhandledRejection intercepted at:", promise, "reason:", reason);
+});
+
+httpServer.on("error", (err: any) => {
+  if (err.code === "EADDRINUSE") {
+    console.warn(`⚠️ Port ${PORT} is already in use by an active GlowGoodly process. Existing server continues running smoothly.`);
+  } else {
+    console.error("HTTP Server Error:", err);
+  }
 });
 
 httpServer.listen(PORT, async () => {

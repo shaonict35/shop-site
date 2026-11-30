@@ -96,6 +96,8 @@ export interface AuthenticatedRequest extends Request {
     id: string;
     email: string;
     role: string;
+    name?: string;
+    phone?: string;
   };
 }
 
@@ -111,7 +113,7 @@ export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: 
   }
 
   // Security Check: Explicit loopback check for optional dev testing only
-  const remoteIp = String(req.ip || req.socket.remoteAddress || "");
+  const remoteIp = String(req.ip || req.socket?.remoteAddress || "");
   const isStrictLoopback =
     remoteIp === "127.0.0.1" ||
     remoteIp === "::1" ||

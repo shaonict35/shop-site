@@ -134,7 +134,6 @@ export default function RootLayout({
       <head>
         <meta charSet="utf-8" />
         {/* Resource Preconnect & Performance Hints */}
-        <link rel="preconnect" href="https://logo.clearbit.com" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://www.clarity.ms" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://www.clarity.ms" />
 

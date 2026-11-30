@@ -1,4 +1,5 @@
 import { Router, Request, Response } from "express";
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import db, { invalidatePrismaCache } from "../firebase";
 import { PrismaClient } from "@prisma/client";
@@ -7,6 +8,7 @@ import { sendOrderReceiptEmail } from "../mailer";
 import { sendCapiEvent } from "../services/capi";
 import { recordInventorySale } from "./inventory";
 import { clearProductsCache } from "./products";
+import pathaoRouter from "./pathao";
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -439,7 +441,8 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
     }
 
     const total = subTotal + deliveryCharge - discount;
-    const orderNumber = "GG-" + Math.floor(100000 + Math.random() * 900000);
+    // Collision-resistant unique Order Number (timestamp suffix + random digits)
+    const orderNumber = "GG-" + Date.now().toString().slice(-5) + Math.floor(10 + Math.random() * 90);
 
     // Commit variant stock deductions to Firestore in a batch write
     const batch = db.batch();
@@ -468,6 +471,14 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
     clearProductsCache();
     invalidatePrismaCache("products");
 
+    // Cryptographically random high-entropy guest access token for order receipt & cancel authorization (256 bits)
+    const guestAccessToken = crypto.randomBytes(32).toString("hex");
+    const guestTokenHash = crypto.createHash("sha256").update(guestAccessToken).digest("hex");
+    const guestTokenExpiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000; // 30-day token lifetime
+
+    const baseNotes = req.body.notes || (req.body.isManualOrder ? "POS / Manual Order by Admin" : "");
+    const fullNotes = `${baseNotes} [GUEST_TOKEN_HASH:${guestTokenHash}:EXP:${guestTokenExpiresAt}]`.trim();
+
     // Create order document in Firestore
     const orderRef = db.collection("orders").doc();
     const order = {
@@ -487,7 +498,7 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
       transactionId: trxId || transactionId || null,
       senderPhone: senderPhone || senderNumber || null,
       orderStatus: req.body.orderStatus || "Pending",
-      notes: req.body.notes || (req.body.isManualOrder ? "POS / Manual Order by Admin" : ""),
+      notes: fullNotes,
       isManualOrder: Boolean(req.body.isManualOrder),
       paidAmount: req.body.paidAmount !== undefined ? Number(req.body.paidAmount) : undefined,
       dueAmount: req.body.dueAmount !== undefined ? Number(req.body.dueAmount) : undefined,
@@ -550,13 +561,26 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
           paymentMethod: finalPaymentMethod,
           paymentStatus: finalPaymentStatus,
           orderStatus: "Pending",
-          notes: order.notes,
+          notes: fullNotes,
           transactionId: (trxId || transactionId || "").trim() || undefined,
           trxId: (trxId || transactionId || "").trim() || undefined,
           senderPhone: (senderPhone || senderNumber || "").trim() || undefined,
           orderItems: {
             create: safeOrderItems
           }
+        }
+      });
+
+      // Audit Log: Record initial ORDER_CREATED activity
+      await prisma.orderActivity.create({
+        data: {
+          orderId: orderRef.id,
+          previousStatus: null,
+          newStatus: "Pending",
+          action: "ORDER_CREATED",
+          adminId: null,
+          adminName: "Customer Checkout",
+          notes: `Order created via ${finalPaymentMethod}. Total: ৳${total}`
         }
       });
     } catch (prismaOrderErr: any) {
@@ -608,7 +632,7 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
 
     res.status(201).json({
       message: "Order placed successfully",
-      order: { id: orderRef.id, ...order, totalAmount: total }, // totalAmount returned for thank-you page sync
+      order: { id: orderRef.id, ...order, totalAmount: total, guestAccessToken },
     });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
@@ -640,19 +664,64 @@ router.get("/my-orders", authenticateJWT as any, async (req: AuthenticatedReques
 // GET /api/orders/track/:orderNumber (Public order tracking)
 router.get("/track/:orderNumber", async (req: Request, res: Response) => {
   try {
-    const { orderNumber } = req.params;
+    const rawOrderNum = String(req.params.orderNumber || "").trim();
+    if (!rawOrderNum) {
+      return res.status(400).json({ error: "Order number is required" });
+    }
+    const cleanNum = rawOrderNum.replace(/^GG-/, "");
 
-    const snapshot = await db.collection("orders")
-      .where("orderNumber", "==", orderNumber)
-      .limit(1)
-      .get();
+    // 1. Try Prisma first
+    let order: any = await prisma.order.findFirst({
+      where: {
+        OR: [
+          { orderNumber: rawOrderNum },
+          { orderNumber: cleanNum },
+          { orderNumber: "GG-" + cleanNum },
+          { id: rawOrderNum }
+        ]
+      },
+      include: { orderItems: true }
+    });
 
-    if (snapshot.empty) {
+    // 2. Fallback to db (Firestore / mock)
+    if (!order) {
+      const snapshot = await db.collection("orders")
+        .where("orderNumber", "==", rawOrderNum)
+        .limit(1)
+        .get();
+
+      if (!snapshot.empty) {
+        const orderDoc = snapshot.docs[0];
+        order = { id: orderDoc.id, ...orderDoc.data() };
+      } else {
+        const snapshot2 = await db.collection("orders")
+          .where("orderNumber", "==", cleanNum)
+          .limit(1)
+          .get();
+        if (!snapshot2.empty) {
+          const orderDoc = snapshot2.docs[0];
+          order = { id: orderDoc.id, ...orderDoc.data() };
+        }
+      }
+    }
+
+    if (!order) {
       return res.status(404).json({ error: "Order not found" });
     }
 
-    const orderDoc = snapshot.docs[0];
-    const order = { id: orderDoc.id, ...orderDoc.data() } as any;
+    // Fetch chronological activities for live customer tracking timeline
+    let activities: any[] = [];
+    try {
+      activities = await prisma.orderActivity.findMany({
+        where: {
+          OR: [
+            { orderId: order.id },
+            { order: { orderNumber: order.orderNumber } }
+          ]
+        },
+        orderBy: { createdAt: "asc" }
+      });
+    } catch (_) {}
 
     res.json({
       orderNumber: order.orderNumber,
@@ -660,12 +729,236 @@ router.get("/track/:orderNumber", async (req: Request, res: Response) => {
       createdAt: order.createdAt,
       orderStatus: order.orderStatus,
       paymentStatus: order.paymentStatus,
+      paymentMethod: order.paymentMethod,
       total: order.total,
-      trackingLink: order.trackingLink || "Preparing for dispatch. Courier tracking will be generated shortly.",
+      scheduledDate: order.scheduledDate || null,
+      deliveryTimeSlot: order.deliveryTimeSlot || null,
+      consignmentId: order.consignmentId || order.courierConsignmentId || null,
+      courierName: order.courierName || (order.consignmentId ? "Pathao Courier" : null),
+      trackingLink: order.trackingLink || (order.consignmentId ? `https://merchant.pathao.com/tracking?consignment_id=${order.consignmentId}` : null),
       items: order.orderItems,
+      activities
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/orders/receipt/:orderNumber (Ownership-Verified, PII-Safe Order Receipt Endpoint)
+router.get("/receipt/:orderNumber", async (req: Request, res: Response) => {
+  try {
+    const rawOrderNum = String(req.params.orderNumber || "").trim();
+    if (!rawOrderNum) {
+      return res.status(400).json({ error: "Order number is required" });
+    }
+
+    const order = await prisma.order.findFirst({
+      where: {
+        OR: [
+          { orderNumber: rawOrderNum },
+          { orderNumber: "GG-" + rawOrderNum },
+          { id: rawOrderNum }
+        ]
+      },
+      include: { orderItems: true }
+    });
+
+    if (!order) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    // ─── OWNERSHIP AUTHORIZATION VERIFICATION ───
+    let isAuthorized = false;
+
+    // Check 1: Authenticated JWT user matches order's customerId
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      try {
+        const token = authHeader.split(" ")[1];
+        const jwtSecret = process.env.JWT_SECRET || "fallback_secret_key_glowgoodly";
+        const decoded: any = jwt.verify(token, jwtSecret);
+        if (decoded?.id && order.customerId && decoded.id === order.customerId) {
+          isAuthorized = true;
+        }
+      } catch (_) {}
+    }
+
+    // Check 2: Guest Order Access Token (header x-order-token strictly required)
+    const clientToken = (req.headers["x-order-token"] || "") as string;
+    if (!isAuthorized && clientToken && typeof clientToken === "string") {
+      const clientHash = crypto.createHash("sha256").update(clientToken.trim()).digest("hex");
+      if (order.notes) {
+        const hashMatch = order.notes.match(/\[GUEST_TOKEN_HASH:([a-f0-9]{64})(?::EXP:(\d+))?\]/);
+        if (hashMatch && hashMatch[1] === clientHash) {
+          const exp = hashMatch[2] ? parseInt(hashMatch[2], 10) : Infinity;
+          if (Date.now() <= exp) {
+            isAuthorized = true;
+          }
+        }
+      }
+    }
+
+    if (!isAuthorized) {
+      return res.status(403).json({
+        error: "Access denied. Valid customer session (JWT) or authorized guest order access token is required."
+      });
+    }
+
+    // Strip internal secret hashes from notes before returning
+    const safeNotes = (order.notes || "").replace(/\[GUEST_TOKEN_HASH:[^\]]+\]/g, "").trim() || null;
+
+    // Return authoritative database state with strict PII protection
+    res.json({
+      orderNumber: order.orderNumber,
+      createdAt: order.createdAt,
+      total: order.total,
+      subTotal: order.subTotal,
+      deliveryCharge: order.deliveryCharge,
+      paymentMethod: order.paymentMethod,
+      orderStatus: order.orderStatus,
+      paymentStatus: order.paymentStatus,
+      transactionId: order.transactionId || order.trxId || null,
+      notes: safeNotes,
+      itemsCount: order.orderItems.length
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed to retrieve order receipt" });
+  }
+});
+
+// POST /api/orders/cancel-customer (Secure, Ownership-Verified Customer Cancellation)
+router.post("/cancel-customer", async (req: Request, res: Response) => {
+  try {
+    const { orderNumber, phone, token, guestAccessToken } = req.body;
+    if (!orderNumber) {
+      return res.status(400).json({ error: "Order number is required" });
+    }
+
+    const cleanOrderNum = String(orderNumber).trim();
+    const order = await prisma.order.findFirst({
+      where: {
+        OR: [
+          { orderNumber: cleanOrderNum },
+          { orderNumber: "GG-" + cleanOrderNum },
+          { id: cleanOrderNum }
+        ]
+      },
+      include: { orderItems: true }
+    });
+
+    if (!order) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    // ─── SECURITY DEFENSE 1: OWNERSHIP VERIFICATION ───
+    let isAuthorized = false;
+
+    // Check 1: Authenticated JWT user matches order's customerId
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      try {
+        const jwtToken = authHeader.split(" ")[1];
+        const jwtSecret = process.env.JWT_SECRET || "fallback_secret_key_glowgoodly";
+        const decoded: any = jwt.verify(jwtToken, jwtSecret);
+        if (decoded?.id && order.customerId && decoded.id === order.customerId) {
+          isAuthorized = true;
+        }
+      } catch (_) {}
+    }
+
+    // Check 2: Guest Order Access Token (header x-order-token, body token, or body guestAccessToken)
+    const clientToken = (req.headers["x-order-token"] || token || guestAccessToken) as string;
+    if (!isAuthorized && clientToken && typeof clientToken === "string") {
+      const clientHash = crypto.createHash("sha256").update(clientToken.trim()).digest("hex");
+      if (order.notes) {
+        const hashMatch = order.notes.match(/\[GUEST_TOKEN_HASH:([a-f0-9]{64})(?::EXP:(\d+))?\]/);
+        if (hashMatch && hashMatch[1] === clientHash) {
+          const exp = hashMatch[2] ? parseInt(hashMatch[2], 10) : Infinity;
+          if (Date.now() <= exp) {
+            isAuthorized = true;
+          }
+        }
+      }
+    }
+
+    if (!isAuthorized) {
+      return res.status(403).json({
+        error: "Ownership verification failed. Valid customer session (JWT) or authorized guest order access token is required."
+      });
+    }
+
+    // ─── SECURITY DEFENSE 2: IDEMPOTENT ALREADY-CANCELLED CHECK ───
+    if (order.orderStatus === "Cancelled") {
+      return res.json({
+        success: true,
+        message: "Order is already cancelled",
+        orderStatus: "Cancelled"
+      });
+    }
+
+    // ─── SECURITY DEFENSE 3: PAID ORDER IMMUTABILITY ───
+    if (order.paymentStatus === "PAID" || order.paymentStatus === "PARTIAL_PAID") {
+      return res.status(400).json({
+        error: "Paid orders cannot be cancelled directly by customers. Please contact GlowGoodly support."
+      });
+    }
+
+    // ─── SECURITY DEFENSE 4: STATUS ELIGIBILITY ───
+    if (order.orderStatus !== "Pending") {
+      return res.status(400).json({
+        error: `Order is already in '${order.orderStatus}' status and cannot be cancelled.`
+      });
+    }
+
+    // ─── SECURITY DEFENSE 5: CONCURRENCY-SAFE ATOMIC STOCK RESTORATION ───
+    let stockRestoredThisTx = false;
+    await prisma.$transaction(async (tx) => {
+      // Atomic conditional update ensures only ONE concurrent request can successfully cancel
+      const updateResult = await tx.order.updateMany({
+        where: {
+          id: order.id,
+          orderStatus: "Pending"
+        },
+        data: {
+          orderStatus: "Cancelled",
+          notes: order.notes ? `${order.notes} [CANCELLED_BY_CUSTOMER][STOCK_RESTORED]` : "[CANCELLED_BY_CUSTOMER][STOCK_RESTORED]"
+        }
+      });
+
+      if (updateResult.count > 0) {
+        stockRestoredThisTx = true;
+        for (const item of order.orderItems) {
+          if (item.variantId && item.quantity > 0) {
+            await tx.variant.updateMany({
+              where: { id: item.variantId },
+              data: { stock: { increment: item.quantity } }
+            });
+          }
+        }
+      }
+    });
+
+    // Mirror to Firestore asynchronously
+    try {
+      const fsQuery = await db.collection("orders").where("orderNumber", "==", order.orderNumber).limit(1).get();
+      if (!fsQuery.empty) {
+        await fsQuery.docs[0].ref.update({
+          orderStatus: "Cancelled",
+          status: "Cancelled",
+          notes: order.notes ? `${order.notes} [CANCELLED_BY_CUSTOMER][STOCK_RESTORED]` : "[CANCELLED_BY_CUSTOMER][STOCK_RESTORED]",
+          updatedAt: new Date().toISOString()
+        });
+      }
+    } catch (_) {}
+
+    res.json({
+      success: true,
+      message: "Order cancelled successfully",
+      orderStatus: "Cancelled",
+      stockRestored: stockRestoredThisTx
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed to cancel order" });
   }
 });
 
@@ -684,14 +977,219 @@ router.get("/all", authenticateJWT as any, requireRole(["SuperAdmin", "Manager",
   }
 });
 
-// PUT /api/orders/:id/status (Admin order status update + simulated SMS/Courier API integrations)
-router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// ─── ADVANCED ORDER CONFIRMATION & SCHEDULING SYSTEM ─────────────────────────
+const VALID_ORDER_STATUSES = [
+  "Pending",
+  "Calling",
+  "No Answer",
+  "Confirmed",
+  "Scheduled",
+  "Processing",
+  "Shipped",
+  "Delivered",
+  "Cancelled",
+  "On Hold"
+];
+
+// GET /api/orders/scheduled (Filter orders by scheduled delivery date)
+router.get("/scheduled", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: Request, res: Response) => {
+  try {
+    const filterType = (req.query.date as string || "all").toLowerCase();
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    const tomorrowStart = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000);
+    const tomorrowEnd = new Date(todayEnd.getTime() + 24 * 60 * 60 * 1000);
+
+    let dateFilter: any = { not: null };
+    if (filterType === "today") {
+      dateFilter = { gte: todayStart, lte: todayEnd };
+    } else if (filterType === "tomorrow") {
+      dateFilter = { gte: tomorrowStart, lte: tomorrowEnd };
+    }
+
+    const scheduledOrders = await prisma.order.findMany({
+      where: {
+        scheduledDate: dateFilter,
+        orderStatus: { not: "Cancelled" }
+      },
+      include: { orderItems: true },
+      orderBy: { scheduledDate: "asc" }
+    });
+
+    res.json(scheduledOrders);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/orders/:id/activity (Order Activity Timeline & Audit Log)
+router.get("/:id/activity", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const { status, notes } = req.body; // Pending, Processing, Shipped, Delivered, Cancelled
+    const cleanId = String(id).trim();
 
-    if (!status) {
-      return res.status(400).json({ error: "Status is required" });
+    const activities = await prisma.orderActivity.findMany({
+      where: {
+        OR: [
+          { orderId: cleanId },
+          { order: { orderNumber: cleanId } },
+          { order: { orderNumber: "GG-" + cleanId } }
+        ]
+      },
+      orderBy: { createdAt: "desc" }
+    });
+
+    res.json(activities);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/orders/:id/call-attempt (Calling & No Answer Workflow)
+router.post("/:id/call-attempt", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { action, callNotes } = req.body; // action: "START_CALLING" | "NO_ANSWER"
+
+    const docRef = db.collection("orders").doc(id as string);
+    const doc = await docRef.get();
+    if (!doc.exists) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    const order = doc.data() as any;
+    const now = new Date();
+    const prevStatus = order.orderStatus || order.status || "Pending";
+    const adminName = req.user?.name || req.user?.email || "Admin Staff";
+
+    if (action === "START_CALLING") {
+      const updates: any = {
+        status: "Calling",
+        orderStatus: "Calling",
+        lastCallAt: now.toISOString(),
+        updatedAt: now.toISOString()
+      };
+      if (callNotes) updates.callNotes = callNotes;
+      await docRef.update(updates);
+
+      await prisma.orderActivity.create({
+        data: {
+          orderId: order.id || id,
+          previousStatus: prevStatus,
+          newStatus: "Calling",
+          action: "START_CALLING",
+          adminId: req.user?.id || null,
+          adminName,
+          notes: callNotes || "Started calling customer for phone confirmation"
+        }
+      });
+
+      return res.json({
+        message: "Order marked as Calling",
+        order: { ...order, ...updates }
+      });
+    } else if (action === "NO_ANSWER") {
+      const newAttempts = (order.callAttempts || 0) + 1;
+      const noteEntry = callNotes 
+        ? `Attempt #${newAttempts} (${now.toLocaleTimeString()}): ${callNotes}`
+        : `Attempt #${newAttempts} (${now.toLocaleTimeString()}): No answer from customer`;
+      const combinedNotes = order.callNotes ? `${order.callNotes}\n${noteEntry}` : noteEntry;
+
+      const updates: any = {
+        status: "No Answer",
+        orderStatus: "No Answer",
+        callAttempts: newAttempts,
+        lastCallAt: now.toISOString(),
+        callNotes: combinedNotes,
+        updatedAt: now.toISOString()
+      };
+      await docRef.update(updates);
+
+      await prisma.orderActivity.create({
+        data: {
+          orderId: order.id || id,
+          previousStatus: prevStatus,
+          newStatus: "No Answer",
+          action: "NO_ANSWER",
+          adminId: req.user?.id || null,
+          adminName,
+          notes: noteEntry
+        }
+      });
+
+      return res.json({
+        message: `Call attempt #${newAttempts} recorded (No Answer)`,
+        order: { ...order, ...updates }
+      });
+    } else {
+      return res.status(400).json({ error: "Invalid action. Allowed values: START_CALLING, NO_ANSWER" });
+    }
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/orders/:id/confirm (Confirmed Workflow)
+router.post("/:id/confirm", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { notes } = req.body;
+
+    const docRef = db.collection("orders").doc(id as string);
+    const doc = await docRef.get();
+    if (!doc.exists) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    const order = doc.data() as any;
+    const now = new Date();
+    const prevStatus = order.orderStatus || order.status || "Pending";
+    const adminName = req.user?.name || req.user?.email || "Admin Staff";
+
+    const updates: any = {
+      status: "Confirmed",
+      orderStatus: "Confirmed",
+      confirmedAt: now.toISOString(),
+      confirmedBy: adminName,
+      updatedAt: now.toISOString()
+    };
+    if (notes) updates.notes = notes;
+    await docRef.update(updates);
+
+    await prisma.orderActivity.create({
+      data: {
+        orderId: order.id || id,
+        previousStatus: prevStatus,
+        newStatus: "Confirmed",
+        action: "CUSTOMER_CONFIRMED",
+        adminId: req.user?.id || null,
+        adminName,
+        notes: notes || "Order successfully verified and confirmed by customer"
+      }
+    });
+
+    res.json({
+      message: "Order successfully confirmed",
+      order: { ...order, ...updates }
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/orders/:id/schedule (Delivery Scheduling Workflow)
+router.post("/:id/schedule", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { scheduledDate, deliveryTimeSlot, notes } = req.body;
+
+    if (!scheduledDate) {
+      return res.status(400).json({ error: "Scheduled delivery date is required" });
+    }
+    const parsedDate = new Date(scheduledDate);
+    if (isNaN(parsedDate.getTime())) {
+      return res.status(400).json({ error: "Invalid date format for scheduledDate" });
     }
 
     const docRef = db.collection("orders").doc(id as string);
@@ -701,19 +1199,128 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
     }
 
     const order = doc.data() as any;
+    const prevStatus = order.orderStatus || order.status || "Pending";
+    const adminName = req.user?.name || req.user?.email || "Admin Staff";
+
+    // Business rule: Order must be Confirmed before scheduling delivery (or if already Scheduled/Processing)
+    if (prevStatus !== "Confirmed" && prevStatus !== "Scheduled" && prevStatus !== "Processing") {
+      return res.status(400).json({
+        error: `Order must be Confirmed by customer before scheduling delivery. Current status is '${prevStatus}'.`
+      });
+    }
+
+    const isReschedule = Boolean(order.scheduledDate);
+    const updates: any = {
+      status: "Scheduled",
+      orderStatus: "Scheduled",
+      scheduledDate: parsedDate.toISOString(),
+      deliveryTimeSlot: deliveryTimeSlot || null,
+      scheduleNotes: notes || null,
+      updatedAt: new Date().toISOString()
+    };
+    await docRef.update(updates);
+
+    const dateFormatted = parsedDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    const slotStr = deliveryTimeSlot ? ` (${deliveryTimeSlot})` : "";
+    await prisma.orderActivity.create({
+      data: {
+        orderId: order.id || id,
+        previousStatus: prevStatus,
+        newStatus: "Scheduled",
+        action: isReschedule ? "SCHEDULE_CHANGED" : "DELIVERY_SCHEDULED",
+        adminId: req.user?.id || null,
+        adminName,
+        notes: notes 
+          ? `${isReschedule ? 'Rescheduled' : 'Scheduled'} for ${dateFormatted}${slotStr}: ${notes}` 
+          : `Delivery ${isReschedule ? 'rescheduled' : 'scheduled'} for ${dateFormatted}${slotStr}`
+      }
+    });
+
+    res.json({
+      message: `Delivery ${isReschedule ? 'rescheduled' : 'scheduled'} for ${dateFormatted}`,
+      order: { ...order, ...updates }
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// PUT /api/orders/:id/status (Full 10-Status Admin Order Workflow Update)
+router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { status, notes, scheduledDate, deliveryTimeSlot } = req.body;
+
+    if (!status) {
+      return res.status(400).json({ error: "Status is required" });
+    }
+
+    // Match status cleanly
+    const matchedStatus = VALID_ORDER_STATUSES.find(
+      s => s.toLowerCase() === String(status).trim().toLowerCase()
+    );
+    if (!matchedStatus) {
+      return res.status(400).json({
+        error: `Invalid status '${status}'. Valid statuses: ${VALID_ORDER_STATUSES.join(", ")}`
+      });
+    }
+
+    const docRef = db.collection("orders").doc(id as string);
+    const doc = await docRef.get();
+    if (!doc.exists) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    const order = doc.data() as any;
+    const currentStatus = order.orderStatus || order.status || "Pending";
+    const adminName = req.user?.name || req.user?.email || "Admin Staff";
+
+    // Business Rule 1: Scheduled requires a valid delivery date
+    if (matchedStatus === "Scheduled" && !scheduledDate && !order.scheduledDate) {
+      return res.status(400).json({
+        error: "A valid delivery schedule date is required to mark an order as Scheduled."
+      });
+    }
+
+    // Business Rule 2: Cannot schedule unless order is Confirmed or already Scheduled/Processing
+    if (matchedStatus === "Scheduled" && currentStatus !== "Confirmed" && currentStatus !== "Scheduled" && currentStatus !== "Processing") {
+      return res.status(400).json({
+        error: `Order must be Confirmed before scheduling delivery. Current status is '${currentStatus}'.`
+      });
+    }
+
+    // Business Rule 3: Duplicate status guard
+    if (currentStatus === matchedStatus && !notes && !scheduledDate) {
+      return res.json({
+        message: `Order is already in ${matchedStatus} status`,
+        order: { id, ...order }
+      });
+    }
 
     // Prepare updates
-    const updates: any = { status, orderStatus: status, updatedAt: new Date().toISOString() };
+    const updates: any = {
+      status: matchedStatus,
+      orderStatus: matchedStatus,
+      updatedAt: new Date().toISOString()
+    };
     if (notes) updates.notes = notes;
+    if (scheduledDate) {
+      const parsed = new Date(scheduledDate);
+      if (!isNaN(parsed.getTime())) updates.scheduledDate = parsed.toISOString();
+    }
+    if (deliveryTimeSlot) updates.deliveryTimeSlot = deliveryTimeSlot;
+    if (matchedStatus === "Confirmed" && !order.confirmedAt) {
+      updates.confirmedAt = new Date().toISOString();
+      updates.confirmedBy = adminName;
+    }
 
     // ─── TASK 5: ATOMIC CANCELLATION & CONCURRENCY GUARD (Prisma $transaction) ───
-    const isAlreadyCancelled = order.orderStatus === "Cancelled" || order.status === "Cancelled";
-    if (status === "Cancelled" && !isAlreadyCancelled && !order.stockRestored) {
+    const isAlreadyCancelled = currentStatus === "Cancelled";
+    if (matchedStatus === "Cancelled" && !isAlreadyCancelled && !order.stockRestored) {
       updates.stockRestored = true;
 
       try {
         await prisma.$transaction(async (tx) => {
-          // 1. Fetch authoritative order from Prisma with items
           const pOrder = await tx.order.findFirst({
             where: {
               OR: [
@@ -725,13 +1332,9 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
           });
 
           if (pOrder) {
-            // Guard: Check if already cancelled or stock already restored in Prisma notes
             const alreadyRestoredInPrisma = pOrder.orderStatus === "Cancelled" || (pOrder.notes && pOrder.notes.includes("[STOCK_RESTORED]"));
-            if (alreadyRestoredInPrisma) {
-              return; // Idempotent exit: Do not restore stock twice
-            }
+            if (alreadyRestoredInPrisma) return;
 
-            // 2. Mark order status as Cancelled and record [STOCK_RESTORED] in notes atomically
             const newNotes = pOrder.notes ? `${pOrder.notes} [STOCK_RESTORED]` : "[STOCK_RESTORED]";
             await tx.order.update({
               where: { id: pOrder.id },
@@ -741,7 +1344,6 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
               }
             });
 
-            // 3. Increment stock and create InventoryLog atomically
             const itemsToRestore = pOrder.orderItems.length > 0 ? pOrder.orderItems : (Array.isArray(order.orderItems) ? order.orderItems : []);
             for (const item of itemsToRestore) {
               const vId = item.variantId;
@@ -771,48 +1373,117 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
       invalidatePrismaCache("products");
     }
 
+    // ─── RE-OPENING A CANCELLED ORDER: Re-deduct stock atomically ───
+    if (isAlreadyCancelled && matchedStatus !== "Cancelled") {
+      try {
+        await prisma.$transaction(async (tx) => {
+          const pOrder = await tx.order.findFirst({
+            where: {
+              OR: [
+                { id: String(id) },
+                { orderNumber: String(order.orderNumber || id) }
+              ]
+            },
+            include: { orderItems: true }
+          });
+
+          if (pOrder && pOrder.notes && pOrder.notes.includes("[STOCK_RESTORED]")) {
+            const cleanedNotes = pOrder.notes.replace(/\[STOCK_RESTORED\]/g, "").trim();
+            await tx.order.update({
+              where: { id: pOrder.id },
+              data: {
+                orderStatus: matchedStatus,
+                notes: cleanedNotes
+              }
+            });
+
+            const itemsToDeduct = pOrder.orderItems.length > 0 ? pOrder.orderItems : (Array.isArray(order.orderItems) ? order.orderItems : []);
+            for (const item of itemsToDeduct) {
+              const vId = item.variantId;
+              const qty = Number(item.quantity || 1);
+              if (vId && !vId.startsWith("pos-") && !vId.startsWith("combo-")) {
+                await tx.variant.update({
+                  where: { id: vId },
+                  data: { stock: { decrement: qty } }
+                });
+              }
+            }
+          }
+        });
+      } catch (reopenErr: any) {
+        console.error("Reopening order stock adjustment warning:", reopenErr.message);
+      }
+      clearProductsCache();
+      invalidatePrismaCache("products");
+    }
+
+    // ─── REWARD POINTS: Award points upon Delivered status ───
+    if (matchedStatus === "Delivered" && order.customerId) {
+      try {
+        const orderNum = order.orderNumber || id;
+        const alreadyAwarded = await prisma.pointTransaction.findFirst({
+          where: {
+            orderNumber: orderNum,
+            type: "EARNED"
+          }
+        });
+
+        if (!alreadyAwarded) {
+          const pointsEarned = Math.floor(Number(order.total || 0) * 0.05);
+          if (pointsEarned > 0) {
+            await prisma.$transaction([
+              prisma.pointTransaction.create({
+                data: {
+                  userId: order.customerId,
+                  points: pointsEarned,
+                  type: "EARNED",
+                  orderNumber: orderNum,
+                  description: `5% Glow Points earned on delivered Order #${orderNum}`
+                }
+              }),
+              prisma.user.update({
+                where: { id: order.customerId },
+                data: { points: { increment: pointsEarned } }
+              })
+            ]);
+          }
+        }
+      } catch (ptErr: any) {
+        console.warn("Points award on delivery warning:", ptErr.message);
+      }
+    }
+
     // Simulate Courier integration when moving to "Shipped"
-    if (status === "Shipped" && !order.trackingLink) {
-      // Read settings from Firestore
+    if (matchedStatus === "Shipped" && !order.trackingLink) {
       const courierDoc = await db.collection("settings").doc("COURIER_PROVIDER").get();
       const provider = (courierDoc.exists ? courierDoc.data()?.value : "Steadfast") || "Steadfast";
-
       const trackingId = "TRACK-" + Math.floor(1000000 + Math.random() * 9000000);
       updates.trackingLink = `https://track.glowgoodly.com/${provider.toLowerCase()}/${trackingId}`;
-      console.log(`[Courier API Integration] Order ${order.orderNumber} successfully synced with ${provider}. Generated Tracking ID: ${trackingId}`);
     }
 
     await docRef.update(updates);
 
+    // Audit Log: Record STATUS_CHANGE in OrderActivity
+    try {
+      await prisma.orderActivity.create({
+        data: {
+          orderId: order.id || id,
+          previousStatus: currentStatus,
+          newStatus: matchedStatus,
+          action: "STATUS_CHANGE",
+          adminId: req.user?.id || null,
+          adminName,
+          notes: notes || `Status changed from ${currentStatus} to ${matchedStatus}`
+        }
+      });
+    } catch (actErr: any) {
+      console.warn("OrderActivity logging warning:", actErr.message);
+    }
+
     const updatedOrder = { ...order, ...updates };
 
-    // Simulate SMS triggers based on templates in settings
-    let smsMessage = "";
-    if (status === "Processing") {
-      const templateDoc = await db.collection("settings").doc("SMS_TEMPLATE_ORDER_PLACED").get();
-      smsMessage = templateDoc.exists ? templateDoc.data()?.value : "";
-    } else if (status === "Shipped") {
-      const templateDoc = await db.collection("settings").doc("SMS_TEMPLATE_ORDER_SHIPPED").get();
-      smsMessage = templateDoc.exists ? templateDoc.data()?.value : "";
-    }
-
-    if (smsMessage) {
-      const smsUrl = await db.collection("settings").doc("SMS_PROVIDER_URL").get();
-      const smsApiKey = await db.collection("settings").doc("SMS_API_KEY").get();
-      const smsSender = await db.collection("settings").doc("SMS_SENDER_ID").get();
-
-      let message = smsMessage
-        .replace("[CustomerName]", order.customerName)
-        .replace("[OrderNumber]", order.orderNumber)
-        .replace("[Total]", order.total.toString())
-        .replace("[TrackingLink]", updates.trackingLink || order.trackingLink || "");
-
-      console.log(`[SMS Gateway Integration] Sending via gateway: ${smsUrl?.exists ? smsUrl.data()?.value : "default"} (API Key: ${smsApiKey?.exists ? "****" : "none"}, Sender ID: ${smsSender?.exists ? smsSender.data()?.value : "default"})`);
-      console.log(`[SMS Sent to ${order.customerPhone}]: "${message}"`);
-    }
-
     res.json({
-      message: `Order status updated to ${status}`,
+      message: `Order status updated to ${matchedStatus}`,
       order: { id, ...updatedOrder },
     });
   } catch (error: any) {
@@ -1164,5 +1835,7 @@ router.put("/:id/customer-edit", authenticateJWT as any, async (req: Authenticat
     res.status(500).json({ error: error.message });
   }
 });
+
+router.use(pathaoRouter);
 
 export default router;

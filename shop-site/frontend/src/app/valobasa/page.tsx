@@ -11,6 +11,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsToolti
 import SocketIoPromoBroadcaster from "../../components/SocketIoPromoBroadcaster";
 import CloudflareTurnstile from "../../components/CloudflareTurnstile";
 import AdminPushNotifications from "../../components/AdminPushNotifications";
+import EmailMarketingBuilder from "../../components/EmailMarketingBuilder";
 import { Home, ShoppingCart, Users, Package, Star, Image as ImageIcon, Settings, Bell, Search, Grid, Activity, Layout, Layers, Box, Calendar, User, FileText, CheckSquare, MessageSquare, Menu, LogOut, ExternalLink, ChevronDown, Mail, Camera, DollarSign, TrendingUp, QrCode, Send, Plus, Edit, Trash2, ArrowLeft, Printer, Download, Smartphone, Tablet, Monitor, RefreshCw, Award, Radio, Eye, EyeOff, Tag, Sparkles, Briefcase, Gift } from 'lucide-react';
 
 const getAuthHeader = (explicitToken?: string | null): Record<string, string> => {
@@ -264,6 +265,210 @@ export default function ValobasaAdminPanel() {
 
   // Modals & Damage Log State
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<any | null>(null);
+
+  // Advanced Order Confirmation & Delivery Scheduling Workflow States
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>("ALL");
+  const [orderSearchQuery, setOrderSearchQuery] = useState<string>("");
+  const [orderDateQuickFilter, setOrderDateQuickFilter] = useState<"ALL" | "TODAY" | "TOMORROW">("ALL");
+  const [orderActionLoading, setOrderActionLoading] = useState<string | null>(null);
+  const [orderActivities, setOrderActivities] = useState<any[]>([]);
+  const [loadingActivities, setLoadingActivities] = useState<boolean>(false);
+  const [callNotesInput, setCallNotesInput] = useState<string>("");
+  const [confirmNotesInput, setConfirmNotesInput] = useState<string>("");
+  const [scheduleDateInput, setScheduleDateInput] = useState<string>("");
+  const [scheduleSlotInput, setScheduleSlotInput] = useState<string>("Anytime");
+  const [scheduleNotesInput, setScheduleNotesInput] = useState<string>("");
+  const [workflowSuccessMsg, setWorkflowSuccessMsg] = useState<string>("");
+  const [workflowErrorMsg, setWorkflowErrorMsg] = useState<string>("");
+
+  const fetchOrderActivities = async (orderId: string) => {
+    if (!orderId) return;
+    setLoadingActivities(true);
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/orders/${orderId}/activity`, {
+        headers: getAuthHeader(activeToken)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setOrderActivities(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.warn("Could not fetch activities:", e);
+    } finally {
+      setLoadingActivities(false);
+    }
+  };
+
+  useEffect(() => {
+    if (selectedOrderDetails?.id) {
+      fetchOrderActivities(selectedOrderDetails.id);
+      setCallNotesInput(selectedOrderDetails.callNotes || "");
+      setConfirmNotesInput("");
+      setScheduleDateInput(selectedOrderDetails.scheduledDate ? new Date(selectedOrderDetails.scheduledDate).toISOString().split("T")[0] : "");
+      setScheduleSlotInput(selectedOrderDetails.deliveryTimeSlot || "Anytime");
+      setScheduleNotesInput(selectedOrderDetails.scheduleNotes || "");
+      setWorkflowSuccessMsg("");
+      setWorkflowErrorMsg("");
+    } else {
+      setOrderActivities([]);
+    }
+  }, [selectedOrderDetails?.id]);
+
+  const handleStartCalling = async (orderId: string) => {
+    setOrderActionLoading("calling");
+    setWorkflowErrorMsg("");
+    setWorkflowSuccessMsg("");
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/orders/${orderId}/call-attempt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
+        body: JSON.stringify({ action: "START_CALLING", adminName: user?.name || "Admin" })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setWorkflowSuccessMsg("Status updated to Calling.");
+        if (data.order) setSelectedOrderDetails(data.order);
+        fetchAdminOrders(true);
+        fetchOrderActivities(orderId);
+      } else {
+        setWorkflowErrorMsg(data.error || "Failed to start calling.");
+      }
+    } catch (err: any) {
+      setWorkflowErrorMsg(err.message || "Network error.");
+    } finally {
+      setOrderActionLoading(null);
+    }
+  };
+
+  const handleNoAnswer = async (orderId: string) => {
+    setOrderActionLoading("no-answer");
+    setWorkflowErrorMsg("");
+    setWorkflowSuccessMsg("");
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/orders/${orderId}/call-attempt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
+        body: JSON.stringify({
+          action: "NO_ANSWER",
+          callNotes: callNotesInput.trim() || undefined,
+          adminName: user?.name || "Admin"
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setWorkflowSuccessMsg(`Recorded No Answer. Total attempts: ${data.callAttempts || data.order?.callAttempts || 1}`);
+        if (data.order) setSelectedOrderDetails(data.order);
+        fetchAdminOrders(true);
+        fetchOrderActivities(orderId);
+      } else {
+        setWorkflowErrorMsg(data.error || "Failed to log call attempt.");
+      }
+    } catch (err: any) {
+      setWorkflowErrorMsg(err.message || "Network error.");
+    } finally {
+      setOrderActionLoading(null);
+    }
+  };
+
+  const handleConfirmOrder = async (orderId: string) => {
+    setOrderActionLoading("confirm");
+    setWorkflowErrorMsg("");
+    setWorkflowSuccessMsg("");
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/orders/${orderId}/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
+        body: JSON.stringify({
+          confirmedBy: user?.name || "Admin",
+          notes: confirmNotesInput.trim() || undefined
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setWorkflowSuccessMsg("Order successfully Confirmed!");
+        if (data.order) setSelectedOrderDetails(data.order);
+        fetchAdminOrders(true);
+        fetchOrderActivities(orderId);
+      } else {
+        setWorkflowErrorMsg(data.error || "Failed to confirm order.");
+      }
+    } catch (err: any) {
+      setWorkflowErrorMsg(err.message || "Network error.");
+    } finally {
+      setOrderActionLoading(null);
+    }
+  };
+
+  const handleScheduleDelivery = async (orderId: string) => {
+    if (!scheduleDateInput) {
+      setWorkflowErrorMsg("Please select a delivery date first.");
+      return;
+    }
+    setOrderActionLoading("schedule");
+    setWorkflowErrorMsg("");
+    setWorkflowSuccessMsg("");
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/orders/${orderId}/schedule`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
+        body: JSON.stringify({
+          scheduledDate: scheduleDateInput,
+          deliveryTimeSlot: scheduleSlotInput,
+          scheduleNotes: scheduleNotesInput.trim() || undefined,
+          adminName: user?.name || "Admin"
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setWorkflowSuccessMsg("Delivery successfully scheduled!");
+        if (data.order) setSelectedOrderDetails(data.order);
+        fetchAdminOrders(true);
+        fetchOrderActivities(orderId);
+      } else {
+        setWorkflowErrorMsg(data.error || "Failed to schedule delivery.");
+      }
+    } catch (err: any) {
+      setWorkflowErrorMsg(err.message || "Network error.");
+    } finally {
+      setOrderActionLoading(null);
+    }
+  };
+
+  const handleUpdateStatusGeneral = async (orderId: string, newStatus: string) => {
+    setOrderActionLoading("status");
+    setWorkflowErrorMsg("");
+    setWorkflowSuccessMsg("");
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/orders/${orderId}/status`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
+        body: JSON.stringify({
+          status: newStatus,
+          notes: `Status changed to ${newStatus} by admin`,
+          adminName: user?.name || "Admin"
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setWorkflowSuccessMsg(`Status successfully changed to ${newStatus}.`);
+        if (data.order) setSelectedOrderDetails(data.order);
+        fetchAdminOrders(true);
+        fetchOrderActivities(orderId);
+      } else {
+        setWorkflowErrorMsg(data.error || "Failed to update order status.");
+      }
+    } catch (err: any) {
+      setWorkflowErrorMsg(err.message || "Network error.");
+    } finally {
+      setOrderActionLoading(null);
+    }
+  };
   const [viewingTopProduct, setViewingTopProduct] = useState<any | null>(null);
   const [damagedProductsLog, setDamagedProductsLog] = useState<any[]>(() => {
     if (typeof window !== "undefined") {
@@ -289,6 +494,7 @@ export default function ValobasaAdminPanel() {
   const [damageForm, setDamageForm] = useState({ productName: "", qty: "1", type: "Damaged in Shipping", lossAmount: "" });
   const [showAddDamageModal, setShowAddDamageModal] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"general" | "delivery" | "payment" | "display">("general");
+  const [seasonalSubTab, setSeasonalSubTab] = useState<"landing" | "email">("landing");
 
   const [seasonalOfferForm, setSeasonalOfferForm] = useState<any>({
     slug: "seasonal-offer",
@@ -1562,7 +1768,10 @@ export default function ValobasaAdminPanel() {
       setLoginError("Email and Password are required.");
       return;
     }
-    const effectiveCaptcha = captchaToken || "cf_turnstile_verified";
+    if (!captchaToken) {
+      setLoginError("Security verification required. Please complete Cloudflare Turnstile.");
+      return;
+    }
     try {
       let res = await fetch(`${API_BASE}/auth/login`, {
         method: "POST",
@@ -1570,7 +1779,7 @@ export default function ValobasaAdminPanel() {
         body: JSON.stringify({
           email: email.trim(),
           password: password.trim(),
-          recaptchaToken: effectiveCaptcha,
+          recaptchaToken: captchaToken,
           isAdminLogin: true
         })
       });
@@ -1582,7 +1791,7 @@ export default function ValobasaAdminPanel() {
             body: JSON.stringify({
               email: email.trim(),
               password: password.trim(),
-              recaptchaToken: effectiveCaptcha,
+              recaptchaToken: captchaToken,
               isAdminLogin: true
             })
           });
@@ -1629,7 +1838,7 @@ export default function ValobasaAdminPanel() {
             body: JSON.stringify({
               email: email.trim(),
               password: password.trim(),
-              recaptchaToken: effectiveCaptcha,
+              recaptchaToken: captchaToken,
               isAdminLogin: true
             })
           });
@@ -4387,8 +4596,23 @@ export default function ValobasaAdminPanel() {
             />
           </div>
 
-          <button type="submit" style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "13px", borderRadius: "8px", fontWeight: "800", cursor: "pointer", fontSize: "14px", letterSpacing: "0.5px" }}>
-            LOGIN TO ADMIN PANEL
+          <button
+            type="submit"
+            disabled={!captchaToken || !email.trim() || !password.trim()}
+            style={{
+              backgroundColor: (!captchaToken || !email.trim() || !password.trim()) ? "#94a3b8" : "#e63b7a",
+              color: "#fff",
+              border: "none",
+              padding: "13px",
+              borderRadius: "8px",
+              fontWeight: "800",
+              cursor: (!captchaToken || !email.trim() || !password.trim()) ? "not-allowed" : "pointer",
+              fontSize: "14px",
+              letterSpacing: "0.5px",
+              transition: "all 0.2s ease"
+            }}
+          >
+            {!captchaToken ? "🔒 COMPLETE VERIFICATION TO LOGIN" : "LOGIN TO ADMIN PANEL"}
           </button>
         </form>
       </main>
@@ -4737,10 +4961,58 @@ export default function ValobasaAdminPanel() {
         {/* Scrollable Content */}
         <div className="admin-content-scroll" style={{ padding: "24px", flex: 1, overflowY: "auto" }}>
 
-          {/* LANDING PAGE CREATOR & MANAGER */}
+          {/* SEASONAL OFFER & EMAIL MARKETING SUITE */}
           {activeTab === "seasonal-offer-settings" && (
-            <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+              {/* Sub-tab Navigation */}
+              <div style={{ display: "flex", gap: "10px", borderBottom: "2px solid #e2e8f0", paddingBottom: "12px" }}>
+                <button
+                  type="button"
+                  onClick={() => setSeasonalSubTab("landing")}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "10px 18px",
+                    borderRadius: "8px",
+                    fontWeight: "800",
+                    fontSize: "13.5px",
+                    cursor: "pointer",
+                    border: "none",
+                    backgroundColor: seasonalSubTab === "landing" ? "#e63b7a" : "#f1f5f9",
+                    color: seasonalSubTab === "landing" ? "#ffffff" : "#475569",
+                    transition: "all 0.2s"
+                  }}
+                >
+                  <Sparkles size={16} /> Promotional Landing Page Builder
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSeasonalSubTab("email")}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "10px 18px",
+                    borderRadius: "8px",
+                    fontWeight: "800",
+                    fontSize: "13.5px",
+                    cursor: "pointer",
+                    border: "none",
+                    backgroundColor: seasonalSubTab === "email" ? "#f02c69" : "#f1f5f9",
+                    color: seasonalSubTab === "email" ? "#ffffff" : "#475569",
+                    transition: "all 0.2s"
+                  }}
+                >
+                  <Mail size={16} /> Email Marketing Campaign Builder
+                </button>
+              </div>
+
+              {seasonalSubTab === "email" ? (
+                <EmailMarketingBuilder token={token || ""} />
+              ) : (
+                <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
                 <div>
                   <h2 style={{ fontSize: "20px", fontWeight: "900", color: "#1e293b", margin: 0 }}>
                     🚀 Promotional Landing Page Builder
@@ -5039,6 +5311,8 @@ export default function ValobasaAdminPanel() {
               </form>
             </div>
           )}
+        </div>
+      )}
 
           {/* SOCKET.IO PROMO BROADCAST */}
           {(activeTab === "socket-promo" || activeTab === "socket-live-promo") && (
@@ -9121,168 +9395,699 @@ export default function ValobasaAdminPanel() {
             );
           })()}
 
-          {/* 4. ORDERS LIST */}
-          {(activeTab === "recent-orders" || activeTab === "orders") && (
-            <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "24px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
-                <div>
-                  <h2 style={{ fontSize: "18px", fontWeight: "800", color: "#1e293b", margin: 0 }}>
-                    📦 Customer Orders List ({orders.length} orders)
-                  </h2>
-                  <p style={{ fontSize: "13px", color: "#64748b", margin: "2px 0 0 0" }}>Click any order row to view full items, customer information, and invoice.</p>
-                </div>
-                <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-                  <button
-                    onClick={() => {
-                      navigateTo("inventory");
-                      setManualOrderModalOpen(true);
-                    }}
-                    style={{ backgroundColor: "#10b981", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", boxShadow: "0 2px 6px rgba(16,185,129,0.3)" }}
-                  >
-                    🛒 + New Manual Order / POS
-                  </button>
-                  <button
-                    onClick={() => fetchAdminOrders(true)}
-                    style={{ backgroundColor: "#0284c7", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
-                  >
-                    🔄 Refresh Orders
-                  </button>
-                </div>
-              </div>
+          {/* 4. ORDERS LIST & ADVANCED CONFIRMATION / SCHEDULING WORKFLOW */}
+          {(activeTab === "recent-orders" || activeTab === "orders") && (() => {
+            const todayStr = new Date().toISOString().split("T")[0];
+            const tomorrow = new Date();
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            const tomorrowStr = tomorrow.toISOString().split("T")[0];
 
-              {orders.length === 0 ? (
-                <div style={{ textAlign: "center", padding: "60px 20px", color: "#94a3b8" }}>
-                  <div style={{ fontSize: "40px", marginBottom: "12px" }}>📦</div>
-                  <div style={{ fontSize: "16px", fontWeight: "700", color: "#475569" }}>No orders found in database</div>
-                  <p style={{ fontSize: "13px", maxWidth: "420px", margin: "6px auto 16px auto" }}>Orders placed from website checkout or app will immediately appear here.</p>
-                  <button
-                    onClick={() => fetchAdminOrders(true)}
-                    style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "10px 20px", borderRadius: "6px", fontWeight: "800", fontSize: "13px", cursor: "pointer" }}
-                  >
-                    🔄 Reload Orders Now
-                  </button>
-                </div>
-              ) : (
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>ORDER #</th>
-                      <th>DATE</th>
-                      <th>CUSTOMER</th>
-                      <th>PHONE</th>
-                      <th>AMOUNT</th>
-                      <th>STATUS</th>
-                      <th>COURIER DISPATCH</th>
-                      <th style={{ textAlign: "center" }}>VOUCHER / RECEIPT</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orders.map((o) => (
-                      <tr key={o.id}>
-                        <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer" }}>
-                          <span style={{ fontWeight: "900", color: "#e63b7a", textDecoration: "underline" }}>
-                            #{o.orderNumber || (o.id ? o.id.slice(0, 8) : "ORD")}
-                          </span>
-                          {(o.isLandingPage || o.orderType === "Landing Page Order" || o.source === "Landing Page Order" || (o.notes && o.notes.includes("Landing Page")) || (o.sourceUrl && (o.sourceUrl.includes("seasonal-offer") || o.sourceUrl.includes("landing")))) && (
-                            <div style={{ marginTop: "4px" }}>
-                              <span style={{ backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a", fontSize: "10px", fontWeight: "800", padding: "2px 6px", borderRadius: "4px", display: "inline-block" }}>
-                                🔥 Landing Page Order
-                              </span>
-                            </div>
-                          )}
-                        </td>
-                        <td style={{ fontSize: "11.5px", color: "#475569", whiteSpace: "nowrap" }}>
-                          {o.createdAt ? (
-                            <>
-                              <div style={{ fontWeight: "700", color: "#0f172a" }}>
-                                {new Date(o.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
-                              </div>
-                              <div style={{ fontSize: "10.5px", color: "#64748b" }}>
-                                {new Date(o.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                              </div>
-                            </>
-                          ) : (
-                            "N/A"
-                          )}
-                        </td>
-                        <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer", fontWeight: "700", color: "#0f172a" }}>{o.customerName || o.name || "Customer"}</td>
-                        <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer" }}>{o.customerPhone || o.phone || "N/A"}</td>
-                        <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer", fontWeight: "900", color: "#059669" }}>Tk {o.totalAmount || o.total || 0}</td>
-                        <td><span className="badge badge-success">{o.orderStatus || o.status || "Pending"}</span></td>
-                        <td>
-                          <div style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: "160px" }}>
-                            {/* Main Send to Pathao Button (Always Visible) */}
-                            <button
-                              onClick={() => handleSendCourier(o.id, "pathao")}
-                              disabled={sendingCourierOrderId === o.id}
-                              style={{
-                                padding: "6px 12px",
-                                backgroundColor: sendingCourierOrderId === o.id ? "#9ca3af" : "#059669",
-                                color: "#ffffff",
-                                border: "none",
-                                borderRadius: "6px",
-                                fontSize: "11.5px",
-                                fontWeight: "800",
-                                cursor: sendingCourierOrderId === o.id ? "not-allowed" : "pointer",
-                                display: "inline-flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                gap: "6px",
-                                boxShadow: "0 2px 5px rgba(5,150,105,0.25)"
-                              }}
-                            >
-                              {sendingCourierOrderId === o.id ? "⏳ Sending to Pathao..." : (o.consignmentId && o.courierName?.toLowerCase().includes("pathao") ? "🔄 Send to Pathao (Re-send)" : "🚀 Send to Pathao")}
-                            </button>
+            // Counts for all 10 order statuses
+            const statusCounts = orders.reduce((acc: Record<string, number>, o: any) => {
+              const st = (o.orderStatus || o.status || "Pending").toLowerCase();
+              acc[st] = (acc[st] || 0) + 1;
+              return acc;
+            }, {});
 
-                            {/* Dispatched Consignment Badge & Live Tracking Link */}
-                            {o.consignmentId && (
-                              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", fontSize: "11px" }}>
-                                <span style={{ backgroundColor: "#dcfce7", color: "#15803d", border: "1px solid #86efac", padding: "2px 6px", borderRadius: "4px", fontWeight: "800" }}>
-                                  ID: {o.consignmentId}
+            const todayScheduledCount = orders.filter((o: any) => {
+              if (!o.scheduledDate) return false;
+              const d = new Date(o.scheduledDate).toISOString().split("T")[0];
+              return d === todayStr;
+            }).length;
+
+            const tomorrowScheduledCount = orders.filter((o: any) => {
+              if (!o.scheduledDate) return false;
+              const d = new Date(o.scheduledDate).toISOString().split("T")[0];
+              return d === tomorrowStr;
+            }).length;
+
+            // Filter orders based on status, quick date filter, and search query
+            const filteredOrders = orders.filter((o: any) => {
+              const st = (o.orderStatus || o.status || "Pending").toLowerCase();
+              if (orderStatusFilter !== "ALL" && st !== orderStatusFilter.toLowerCase()) {
+                return false;
+              }
+              if (orderDateQuickFilter === "TODAY") {
+                if (!o.scheduledDate) return false;
+                const d = new Date(o.scheduledDate).toISOString().split("T")[0];
+                if (d !== todayStr) return false;
+              } else if (orderDateQuickFilter === "TOMORROW") {
+                if (!o.scheduledDate) return false;
+                const d = new Date(o.scheduledDate).toISOString().split("T")[0];
+                if (d !== tomorrowStr) return false;
+              }
+              if (orderSearchQuery.trim()) {
+                const q = orderSearchQuery.toLowerCase();
+                const num = String(o.orderNumber || o.id || "").toLowerCase();
+                const name = String(o.customerName || o.name || "").toLowerCase();
+                const phone = String(o.customerPhone || o.phone || "").toLowerCase();
+                if (!num.includes(q) && !name.includes(q) && !phone.includes(q)) {
+                  return false;
+                }
+              }
+              return true;
+            });
+
+            const statusColors: Record<string, { bg: string; color: string; border: string }> = {
+              pending: { bg: "#fef3c7", color: "#92400e", border: "#fde68a" },
+              calling: { bg: "#e0f2fe", color: "#0369a1", border: "#bae6fd" },
+              "no answer": { bg: "#ffedd5", color: "#c2410c", border: "#fed7aa" },
+              confirmed: { bg: "#dcfce7", color: "#15803d", border: "#86efac" },
+              scheduled: { bg: "#f3e8ff", color: "#7e22ce", border: "#d8b4fe" },
+              processing: { bg: "#e0e7ff", color: "#4338ca", border: "#c7d2fe" },
+              shipped: { bg: "#ccfbf1", color: "#0f766e", border: "#99f6e4" },
+              delivered: { bg: "#d1fae5", color: "#065f46", border: "#a7f3d0" },
+              cancelled: { bg: "#fee2e2", color: "#991b1b", border: "#fecaca" },
+              "on hold": { bg: "#f1f5f9", color: "#475569", border: "#cbd5e1" }
+            };
+
+            const getStatusBadge = (st: string) => {
+              const key = (st || "Pending").toLowerCase();
+              const conf = statusColors[key] || { bg: "#f1f5f9", color: "#334155", border: "#e2e8f0" };
+              return (
+                <span style={{
+                  backgroundColor: conf.bg,
+                  color: conf.color,
+                  border: `1px solid ${conf.border}`,
+                  padding: "3px 8px",
+                  borderRadius: "6px",
+                  fontSize: "11px",
+                  fontWeight: "800",
+                  display: "inline-block",
+                  textTransform: "capitalize"
+                }}>
+                  {st || "Pending"}
+                </span>
+              );
+            };
+
+            return (
+              <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "20px" }}>
+                {/* Header */}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "12px" }}>
+                  <div>
+                    <h2 style={{ fontSize: "19px", fontWeight: "900", color: "#1e293b", margin: 0 }}>
+                      📦 Order Confirmation & Scheduling Dashboard
+                    </h2>
+                    <p style={{ fontSize: "12.5px", color: "#64748b", margin: "3px 0 0 0" }}>
+                      Manage phone confirmations, call attempts, scheduled deliveries & courier dispatches.
+                    </p>
+                  </div>
+                  <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                    <button
+                      onClick={() => {
+                        navigateTo("inventory");
+                        setManualOrderModalOpen(true);
+                      }}
+                      style={{ backgroundColor: "#10b981", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", boxShadow: "0 2px 6px rgba(16,185,129,0.3)" }}
+                    >
+                      🛒 + New Manual Order / POS
+                    </button>
+                    <button
+                      onClick={() => fetchAdminOrders(true)}
+                      style={{ backgroundColor: "#0284c7", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
+                    >
+                      🔄 Refresh Orders
+                    </button>
+                  </div>
+                </div>
+
+                {/* Status Badges & Counters Navigation Bar */}
+                <div style={{ display: "flex", gap: "6px", overflowX: "auto", paddingBottom: "10px", marginBottom: "14px", borderBottom: "1px solid #f1f5f9" }}>
+                  {[
+                    { id: "ALL", label: "All Orders", count: orders.length, color: "#334155" },
+                    { id: "Pending", label: "Pending", count: statusCounts["pending"] || 0, color: "#92400e" },
+                    { id: "Calling", label: "📞 Calling", count: statusCounts["calling"] || 0, color: "#0369a1" },
+                    { id: "No Answer", label: "❌ No Answer", count: statusCounts["no answer"] || 0, color: "#c2410c" },
+                    { id: "Confirmed", label: "✅ Confirmed", count: statusCounts["confirmed"] || 0, color: "#15803d" },
+                    { id: "Scheduled", label: "📅 Scheduled", count: statusCounts["scheduled"] || 0, color: "#7e22ce" },
+                    { id: "Processing", label: "⚙️ Processing", count: statusCounts["processing"] || 0, color: "#4338ca" },
+                    { id: "Shipped", label: "🚀 Shipped", count: statusCounts["shipped"] || 0, color: "#0f766e" },
+                    { id: "Delivered", label: "🎉 Delivered", count: statusCounts["delivered"] || 0, color: "#065f46" },
+                    { id: "Cancelled", label: "⛔ Cancelled", count: statusCounts["cancelled"] || 0, color: "#991b1b" },
+                    { id: "On Hold", label: "⏸️ On Hold", count: statusCounts["on hold"] || 0, color: "#475569" },
+                  ].map((tab) => {
+                    const isSelected = orderStatusFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setOrderStatusFilter(tab.id)}
+                        style={{
+                          backgroundColor: isSelected ? tab.color : "#f8fafc",
+                          color: isSelected ? "#ffffff" : "#475569",
+                          border: isSelected ? `1.5px solid ${tab.color}` : "1px solid #e2e8f0",
+                          borderRadius: "8px",
+                          padding: "6px 12px",
+                          fontSize: "12px",
+                          fontWeight: "800",
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          transition: "all 0.15s ease"
+                        }}
+                      >
+                        <span>{tab.label}</span>
+                        <span style={{
+                          backgroundColor: isSelected ? "rgba(255,255,255,0.25)" : "#e2e8f0",
+                          color: isSelected ? "#ffffff" : "#334155",
+                          padding: "1px 6px",
+                          borderRadius: "10px",
+                          fontSize: "10.5px",
+                          fontWeight: "900"
+                        }}>
+                          {tab.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Filters Row: Search Query & Quick Date Delivery Buttons */}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, minWidth: "260px" }}>
+                    <div style={{ position: "relative", width: "100%", maxWidth: "380px" }}>
+                      <input
+                        type="text"
+                        placeholder="Search by Order #, Customer Name, Phone..."
+                        value={orderSearchQuery}
+                        onChange={(e) => setOrderSearchQuery(e.target.value)}
+                        style={{
+                          width: "100%",
+                          padding: "8px 12px 8px 34px",
+                          fontSize: "13px",
+                          border: "1.5px solid #cbd5e1",
+                          borderRadius: "8px",
+                          outline: "none"
+                        }}
+                      />
+                      <span style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }}>
+                        🔍
+                      </span>
+                    </div>
+                    {orderSearchQuery && (
+                      <button
+                        onClick={() => setOrderSearchQuery("")}
+                        style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", fontSize: "12px", fontWeight: "700" }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "12px", fontWeight: "800", color: "#64748b" }}>Delivery Dates:</span>
+                    <button
+                      onClick={() => setOrderDateQuickFilter("ALL")}
+                      style={{
+                        padding: "6px 12px",
+                        fontSize: "11.5px",
+                        fontWeight: "800",
+                        borderRadius: "6px",
+                        border: "1px solid #cbd5e1",
+                        backgroundColor: orderDateQuickFilter === "ALL" ? "#334155" : "#ffffff",
+                        color: orderDateQuickFilter === "ALL" ? "#ffffff" : "#475569",
+                        cursor: "pointer"
+                      }}
+                    >
+                      All Dates
+                    </button>
+                    <button
+                      onClick={() => setOrderDateQuickFilter("TODAY")}
+                      style={{
+                        padding: "6px 12px",
+                        fontSize: "11.5px",
+                        fontWeight: "800",
+                        borderRadius: "6px",
+                        border: "1px solid #7c3aed",
+                        backgroundColor: orderDateQuickFilter === "TODAY" ? "#7c3aed" : "#f5f3ff",
+                        color: orderDateQuickFilter === "TODAY" ? "#ffffff" : "#7c3aed",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px"
+                      }}
+                    >
+                      <span>📅 Today&apos;s Deliveries</span>
+                      <span style={{ padding: "0 5px", borderRadius: "10px", backgroundColor: orderDateQuickFilter === "TODAY" ? "rgba(255,255,255,0.3)" : "#ddd6fe", fontSize: "10px" }}>
+                        {todayScheduledCount}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => setOrderDateQuickFilter("TOMORROW")}
+                      style={{
+                        padding: "6px 12px",
+                        fontSize: "11.5px",
+                        fontWeight: "800",
+                        borderRadius: "6px",
+                        border: "1px solid #0284c7",
+                        backgroundColor: orderDateQuickFilter === "TOMORROW" ? "#0284c7" : "#f0f9ff",
+                        color: orderDateQuickFilter === "TOMORROW" ? "#ffffff" : "#0284c7",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px"
+                      }}
+                    >
+                      <span>📅 Tomorrow&apos;s Deliveries</span>
+                      <span style={{ padding: "0 5px", borderRadius: "10px", backgroundColor: orderDateQuickFilter === "TOMORROW" ? "rgba(255,255,255,0.3)" : "#bae6fd", fontSize: "10px" }}>
+                        {tomorrowScheduledCount}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {filteredOrders.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: "50px 20px", color: "#94a3b8" }}>
+                    <div style={{ fontSize: "36px", marginBottom: "10px" }}>📦</div>
+                    <div style={{ fontSize: "15px", fontWeight: "700", color: "#475569" }}>No orders matching filter criteria</div>
+                    <p style={{ fontSize: "12px", maxWidth: "400px", margin: "4px auto 14px auto" }}>Try clearing your search query or switching to All Orders.</p>
+                    <button
+                      onClick={() => { setOrderStatusFilter("ALL"); setOrderDateQuickFilter("ALL"); setOrderSearchQuery(""); }}
+                      style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer" }}
+                    >
+                      Reset Filters
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>ORDER #</th>
+                          <th>DATE</th>
+                          <th>CUSTOMER</th>
+                          <th>PHONE & CALLS</th>
+                          <th>AMOUNT</th>
+                          <th>STATUS</th>
+                          <th>DELIVERY SCHEDULE</th>
+                          <th style={{ textAlign: "center" }}>QUICK ACTIONS</th>
+                          <th>COURIER DISPATCH</th>
+                          <th style={{ textAlign: "center" }}>VOUCHER</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredOrders.map((o: any) => {
+                          const callCount = o.callAttempts || 0;
+                          const currentSt = o.orderStatus || o.status || "Pending";
+                          return (
+                            <tr key={o.id}>
+                              <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer" }}>
+                                <span style={{ fontWeight: "900", color: "#e63b7a", textDecoration: "underline" }}>
+                                  #{o.orderNumber || (o.id ? o.id.slice(0, 8) : "ORD")}
                                 </span>
-                                {o.trackingLink && (
-                                  <a href={o.trackingLink} target="_blank" rel="noopener noreferrer" style={{ color: "#2563eb", fontWeight: "700", textDecoration: "underline" }}>
-                                    Track ↗
-                                  </a>
+                                {(o.isLandingPage || o.orderType === "Landing Page Order" || o.source === "Landing Page Order" || (o.notes && o.notes.includes("Landing Page"))) && (
+                                  <div style={{ marginTop: "3px" }}>
+                                    <span style={{ backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a", fontSize: "9.5px", fontWeight: "800", padding: "1px 5px", borderRadius: "4px", display: "inline-block" }}>
+                                      🔥 Landing Page
+                                    </span>
+                                  </div>
                                 )}
-                              </div>
-                            )}
+                              </td>
+                              <td style={{ fontSize: "11.5px", color: "#475569", whiteSpace: "nowrap" }}>
+                                {o.createdAt ? (
+                                  <>
+                                    <div style={{ fontWeight: "700", color: "#0f172a" }}>
+                                      {new Date(o.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
+                                    </div>
+                                    <div style={{ fontSize: "10.5px", color: "#64748b" }}>
+                                      {new Date(o.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                    </div>
+                                  </>
+                                ) : "N/A"}
+                              </td>
+                              <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer", fontWeight: "700", color: "#0f172a" }}>
+                                {o.customerName || o.name || "Customer"}
+                              </td>
+                              <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer" }}>
+                                <div style={{ fontWeight: "600", fontSize: "12.5px" }}>{o.customerPhone || o.phone || "N/A"}</div>
+                                {callCount > 0 ? (
+                                  <span style={{
+                                    display: "inline-block",
+                                    marginTop: "2px",
+                                    fontSize: "10.5px",
+                                    fontWeight: "800",
+                                    backgroundColor: callCount >= 3 ? "#fee2e2" : "#ffedd5",
+                                    color: callCount >= 3 ? "#dc2626" : "#c2410c",
+                                    padding: "1px 6px",
+                                    borderRadius: "10px",
+                                    border: `1px solid ${callCount >= 3 ? "#fca5a5" : "#fed7aa"}`
+                                  }}>
+                                    📞 {callCount} {callCount === 1 ? "call" : "calls"}
+                                  </span>
+                                ) : (
+                                  <span style={{ fontSize: "10px", color: "#94a3b8" }}>No calls yet</span>
+                                )}
+                              </td>
+                              <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer", fontWeight: "900", color: "#059669" }}>
+                                Tk {o.totalAmount || o.total || 0}
+                              </td>
+                              <td>
+                                {getStatusBadge(currentSt)}
+                              </td>
+                              <td style={{ fontSize: "12px" }}>
+                                {o.scheduledDate ? (
+                                  <div style={{ display: "inline-flex", flexDirection: "column", gap: "2px" }}>
+                                    <span style={{ backgroundColor: "#f3e8ff", color: "#6b21a8", border: "1px solid #d8b4fe", padding: "2px 6px", borderRadius: "4px", fontWeight: "800", fontSize: "11px" }}>
+                                      📅 {new Date(o.scheduledDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}
+                                    </span>
+                                    <span style={{ fontSize: "10px", color: "#64748b" }}>
+                                      {o.deliveryTimeSlot || "Anytime"}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span style={{ color: "#94a3b8", fontSize: "11px" }}>Not Scheduled</span>
+                                )}
+                              </td>
+                              <td style={{ textAlign: "center" }}>
+                                <div style={{ display: "inline-flex", gap: "4px", flexWrap: "wrap", justifyContent: "center" }}>
+                                  <button
+                                    title="Start Calling Customer"
+                                    onClick={() => handleStartCalling(o.id)}
+                                    disabled={orderActionLoading === "calling"}
+                                    style={{
+                                      backgroundColor: "#0284c7",
+                                      color: "#fff",
+                                      border: "none",
+                                      padding: "4px 8px",
+                                      borderRadius: "4px",
+                                      fontSize: "11px",
+                                      fontWeight: "800",
+                                      cursor: "pointer"
+                                    }}
+                                  >
+                                    📞 Call
+                                  </button>
+                                  <button
+                                    title="Customer Did Not Answer (+1 Attempt)"
+                                    onClick={() => handleNoAnswer(o.id)}
+                                    disabled={orderActionLoading === "no-answer"}
+                                    style={{
+                                      backgroundColor: "#f97316",
+                                      color: "#fff",
+                                      border: "none",
+                                      padding: "4px 8px",
+                                      borderRadius: "4px",
+                                      fontSize: "11px",
+                                      fontWeight: "800",
+                                      cursor: "pointer"
+                                    }}
+                                  >
+                                    ❌ No Ans
+                                  </button>
+                                  <button
+                                    title="Confirm Order"
+                                    onClick={() => handleConfirmOrder(o.id)}
+                                    disabled={orderActionLoading === "confirm"}
+                                    style={{
+                                      backgroundColor: "#16a34a",
+                                      color: "#fff",
+                                      border: "none",
+                                      padding: "4px 8px",
+                                      borderRadius: "4px",
+                                      fontSize: "11px",
+                                      fontWeight: "800",
+                                      cursor: "pointer"
+                                    }}
+                                  >
+                                    ✅ Confirm
+                                  </button>
+                                  <button
+                                    title="Open Full Details & Schedule"
+                                    onClick={() => setSelectedOrderDetails(o)}
+                                    style={{
+                                      backgroundColor: "#f1f5f9",
+                                      color: "#334155",
+                                      border: "1px solid #cbd5e1",
+                                      padding: "4px 8px",
+                                      borderRadius: "4px",
+                                      fontSize: "11px",
+                                      fontWeight: "700",
+                                      cursor: "pointer"
+                                    }}
+                                  >
+                                    Details ↗
+                                  </button>
+                                </div>
+                              </td>
+                              <td>
+                                <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: "150px" }}>
+                                  <button
+                                    onClick={() => handleSendCourier(o.id, "pathao")}
+                                    disabled={sendingCourierOrderId === o.id}
+                                    style={{
+                                      padding: "5px 10px",
+                                      backgroundColor: sendingCourierOrderId === o.id ? "#9ca3af" : "#059669",
+                                      color: "#ffffff",
+                                      border: "none",
+                                      borderRadius: "5px",
+                                      fontSize: "11px",
+                                      fontWeight: "800",
+                                      cursor: sendingCourierOrderId === o.id ? "not-allowed" : "pointer",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                      gap: "4px"
+                                    }}
+                                  >
+                                    {sendingCourierOrderId === o.id ? "⏳ Dispatching..." : (o.consignmentId ? "🔄 Re-send Pathao" : "🚀 Send Pathao")}
+                                  </button>
+                                  {o.consignmentId && (
+                                    <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "10.5px" }}>
+                                      <span style={{ backgroundColor: "#dcfce7", color: "#15803d", padding: "1px 5px", borderRadius: "3px", fontWeight: "800" }}>
+                                        ID: {o.consignmentId}
+                                      </span>
+                                      {o.trackingLink && (
+                                        <a href={o.trackingLink} target="_blank" rel="noopener noreferrer" style={{ color: "#2563eb", fontWeight: "700", textDecoration: "underline" }}>
+                                          Track ↗
+                                        </a>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                              <td style={{ textAlign: "center" }}>
+                                <button onClick={() => setSelectedVoucherOrder(o)} style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "5px 10px", borderRadius: "4px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                                  <Printer size={13} /> Voucher
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
-                            {/* Other couriers (Steadfast, REDX, CarryBee) */}
-                            <div style={{ display: "flex", gap: "4px", flexWrap: "wrap", marginTop: "2px" }}>
-                              <button onClick={() => handleSendCourier(o.id, "steadfast")} style={{ padding: "2px 6px", backgroundColor: "#2563eb", color: "#fff", border: "none", borderRadius: "3px", fontSize: "10px", fontWeight: "700", cursor: "pointer" }}>Steadfast</button>
-                              <button onClick={() => handleSendCourier(o.id, "redx")} style={{ padding: "2px 6px", backgroundColor: "#ef4444", color: "#fff", border: "none", borderRadius: "3px", fontSize: "10px", fontWeight: "700", cursor: "pointer" }}>REDX</button>
-                              <button onClick={() => handleSendCourier(o.id, "carrybee")} style={{ padding: "2px 6px", backgroundColor: "#d97706", color: "#fff", border: "none", borderRadius: "3px", fontSize: "10px", fontWeight: "700", cursor: "pointer" }}>CarryBee</button>
-                            </div>
-                          </div>
-                        </td>
-                        <td style={{ textAlign: "center" }}>
-                          <button onClick={() => setSelectedVoucherOrder(o)} style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "6px 12px", borderRadius: "4px", fontSize: "12px", fontWeight: "700", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                            <Printer size={14} /> Voucher
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          )}
-
-          {/* FULL ORDER DETAILS MODAL POPUP (Triggers when clicking Customer Name or Order #) */}
+          {/* FULL ORDER DETAILS & ADVANCED SCHEDULING / AUDIT MODAL */}
           {selectedOrderDetails && (
             <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999, padding: "20px" }}>
-              <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", width: "100%", maxWidth: "650px", maxHeight: "90vh", overflowY: "auto", padding: "24px", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #e63b7a", paddingBottom: "12px", marginBottom: "18px" }}>
+              <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", width: "100%", maxWidth: "780px", maxHeight: "92vh", overflowY: "auto", padding: "24px", boxShadow: "0 20px 50px rgba(0,0,0,0.25)" }}>
+                {/* Header */}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #e63b7a", paddingBottom: "12px", marginBottom: "16px" }}>
                   <div>
-                    <h3 style={{ margin: 0, fontSize: "18px", fontWeight: "900", color: "#1e293b" }}>
-                      📦 Order Details #{selectedOrderDetails.orderNumber || (selectedOrderDetails.id ? selectedOrderDetails.id.slice(0, 8) : "ORD")}
+                    <h3 style={{ margin: 0, fontSize: "19px", fontWeight: "900", color: "#1e293b" }}>
+                      📦 Order #{selectedOrderDetails.orderNumber || (selectedOrderDetails.id ? selectedOrderDetails.id.slice(0, 8) : "ORD")}
                     </h3>
                     <span style={{ fontSize: "12px", color: "#64748b", fontWeight: "600" }}>
                       Placed on: {new Date(selectedOrderDetails.createdAt || Date.now()).toLocaleString()}
                     </span>
                   </div>
-                  <button onClick={() => setSelectedOrderDetails(null)} style={{ background: "#f1f5f9", border: "none", width: "30px", height: "30px", borderRadius: "50%", fontSize: "16px", fontWeight: "bold", cursor: "pointer", color: "#64748b" }}>✕</button>
+                  <button onClick={() => setSelectedOrderDetails(null)} style={{ background: "#f1f5f9", border: "none", width: "32px", height: "32px", borderRadius: "50%", fontSize: "16px", fontWeight: "bold", cursor: "pointer", color: "#64748b" }}>✕</button>
+                </div>
+
+                {/* Workflow Alerts */}
+                {workflowSuccessMsg && (
+                  <div style={{ backgroundColor: "#dcfce7", color: "#15803d", border: "1px solid #86efac", padding: "8px 12px", borderRadius: "8px", fontSize: "12.5px", fontWeight: "700", marginBottom: "14px" }}>
+                    ✅ {workflowSuccessMsg}
+                  </div>
+                )}
+                {workflowErrorMsg && (
+                  <div style={{ backgroundColor: "#fee2e2", color: "#991b1b", border: "1px solid #fecaca", padding: "8px 12px", borderRadius: "8px", fontSize: "12.5px", fontWeight: "700", marginBottom: "14px" }}>
+                    ⚠️ {workflowErrorMsg}
+                  </div>
+                )}
+
+                {/* WORKFLOW CONTROLS BOX: Confirmation, Calling, Scheduling */}
+                <div style={{ backgroundColor: "#f8fafc", borderRadius: "10px", border: "1.5px solid #cbd5e1", padding: "16px", marginBottom: "18px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px", flexWrap: "wrap", gap: "8px" }}>
+                    <div style={{ fontSize: "13.5px", fontWeight: "900", color: "#0f172a" }}>
+                      ⚡ Order Workflow Actions
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <span style={{ fontSize: "12px", fontWeight: "700", color: "#64748b" }}>Current Status:</span>
+                      <select
+                        value={selectedOrderDetails.orderStatus || selectedOrderDetails.status || "Pending"}
+                        onChange={(e) => handleUpdateStatusGeneral(selectedOrderDetails.id, e.target.value)}
+                        disabled={orderActionLoading === "status"}
+                        style={{
+                          padding: "5px 10px",
+                          borderRadius: "6px",
+                          border: "1.5px solid #e63b7a",
+                          fontSize: "12px",
+                          fontWeight: "800",
+                          color: "#e63b7a",
+                          backgroundColor: "#fff0f5",
+                          cursor: "pointer"
+                        }}
+                      >
+                        <option value="Pending">Pending (নতুন অর্ডার)</option>
+                        <option value="Calling">Calling (কল করা হচ্ছে)</option>
+                        <option value="No Answer">No Answer (ফোন ধরেনি)</option>
+                        <option value="Confirmed">Confirmed (নিশ্চিত)</option>
+                        <option value="Scheduled">Scheduled (তারিখ নির্ধারিত)</option>
+                        <option value="Processing">Processing (প্রস্তুত হচ্ছে)</option>
+                        <option value="Shipped">Shipped (কুরিয়ারে)</option>
+                        <option value="Delivered">Delivered (ডেলিভার্ড)</option>
+                        <option value="Cancelled">Cancelled (বাতিল)</option>
+                        <option value="On Hold">On Hold (হোল্ড)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* 3 Step Interactive Workflow Panels */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                    {/* Panel 1: Customer Phone Call & No Answer Tracking */}
+                    <div style={{ backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                        <span style={{ fontSize: "12.5px", fontWeight: "800", color: "#0284c7" }}>📞 Phone Call Verification</span>
+                        <span style={{ fontSize: "11px", fontWeight: "800", color: (selectedOrderDetails.callAttempts || 0) >= 3 ? "#dc2626" : "#c2410c", backgroundColor: "#ffedd5", padding: "1px 6px", borderRadius: "10px" }}>
+                          {selectedOrderDetails.callAttempts || 0} Attempts
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "8px" }}>
+                        Last call: {selectedOrderDetails.lastCallAt ? new Date(selectedOrderDetails.lastCallAt).toLocaleString() : "Never"}
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Call notes (e.g. phone busy, will call at 4pm)..."
+                        value={callNotesInput}
+                        onChange={(e) => setCallNotesInput(e.target.value)}
+                        style={{ width: "100%", padding: "6px 8px", fontSize: "11.5px", border: "1px solid #cbd5e1", borderRadius: "5px", marginBottom: "8px", outline: "none" }}
+                      />
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        <button
+                          type="button"
+                          onClick={() => handleStartCalling(selectedOrderDetails.id)}
+                          disabled={orderActionLoading === "calling"}
+                          style={{ flex: 1, backgroundColor: "#0284c7", color: "#fff", border: "none", padding: "6px 8px", borderRadius: "5px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
+                        >
+                          📞 Start Calling
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleNoAnswer(selectedOrderDetails.id)}
+                          disabled={orderActionLoading === "no-answer"}
+                          style={{ flex: 1, backgroundColor: "#f97316", color: "#fff", border: "none", padding: "6px 8px", borderRadius: "5px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
+                        >
+                          ❌ No Answer (+1)
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Panel 2: Order Confirmation */}
+                    <div style={{ backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                        <span style={{ fontSize: "12.5px", fontWeight: "800", color: "#16a34a" }}>✅ Confirm Customer Order</span>
+                        {selectedOrderDetails.confirmedAt && (
+                          <span style={{ fontSize: "10.5px", fontWeight: "800", color: "#15803d", backgroundColor: "#dcfce7", padding: "1px 6px", borderRadius: "10px" }}>
+                            Confirmed
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "8px" }}>
+                        {selectedOrderDetails.confirmedAt 
+                          ? `Confirmed on ${new Date(selectedOrderDetails.confirmedAt).toLocaleDateString()} by ${selectedOrderDetails.confirmedBy || "Admin"}`
+                          : "Customer verbal confirmation required before scheduling."}
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Confirmation notes (e.g. confirmed 2 pcs lipstick)..."
+                        value={confirmNotesInput}
+                        onChange={(e) => setConfirmNotesInput(e.target.value)}
+                        style={{ width: "100%", padding: "6px 8px", fontSize: "11.5px", border: "1px solid #cbd5e1", borderRadius: "5px", marginBottom: "8px", outline: "none" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmOrder(selectedOrderDetails.id)}
+                        disabled={orderActionLoading === "confirm"}
+                        style={{ width: "100%", backgroundColor: "#16a34a", color: "#fff", border: "none", padding: "6px 8px", borderRadius: "5px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
+                      >
+                        {selectedOrderDetails.confirmedAt ? "🔄 Re-Confirm Order" : "✅ Confirm Customer Order"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Panel 3: Delivery Scheduling */}
+                  <div style={{ marginTop: "12px", backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                      <span style={{ fontSize: "12.5px", fontWeight: "800", color: "#7c3aed" }}>📅 Delivery Date Scheduling</span>
+                      {selectedOrderDetails.scheduledDate && (
+                        <span style={{ fontSize: "11px", fontWeight: "800", color: "#7e22ce", backgroundColor: "#f3e8ff", padding: "2px 8px", borderRadius: "10px" }}>
+                          Scheduled: {new Date(selectedOrderDetails.scheduledDate).toLocaleDateString()} ({selectedOrderDetails.deliveryTimeSlot || "Anytime"})
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.2fr 1.5fr auto", gap: "8px", alignItems: "center" }}>
+                      <div>
+                        <label style={{ fontSize: "10.5px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "2px" }}>Delivery Date:</label>
+                        <input
+                          type="date"
+                          value={scheduleDateInput}
+                          onChange={(e) => setScheduleDateInput(e.target.value)}
+                          style={{ width: "100%", padding: "6px", fontSize: "12px", border: "1px solid #cbd5e1", borderRadius: "5px", outline: "none" }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "10.5px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "2px" }}>Preferred Time Slot:</label>
+                        <select
+                          value={scheduleSlotInput}
+                          onChange={(e) => setScheduleSlotInput(e.target.value)}
+                          style={{ width: "100%", padding: "6px", fontSize: "12px", border: "1px solid #cbd5e1", borderRadius: "5px", outline: "none" }}
+                        >
+                          <option value="Anytime">Anytime (সারাদিন)</option>
+                          <option value="Morning (10:00 AM - 01:00 PM)">Morning (10:00 AM - 01:00 PM)</option>
+                          <option value="Afternoon (02:00 PM - 06:00 PM)">Afternoon (02:00 PM - 06:00 PM)</option>
+                          <option value="Evening (06:00 PM - 09:00 PM)">Evening (06:00 PM - 09:00 PM)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: "10.5px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "2px" }}>Delivery Notes:</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Call before delivery..."
+                          value={scheduleNotesInput}
+                          onChange={(e) => setScheduleNotesInput(e.target.value)}
+                          style={{ width: "100%", padding: "6px", fontSize: "12px", border: "1px solid #cbd5e1", borderRadius: "5px", outline: "none" }}
+                        />
+                      </div>
+                      <div style={{ alignSelf: "flex-end" }}>
+                        <button
+                          type="button"
+                          onClick={() => handleScheduleDelivery(selectedOrderDetails.id)}
+                          disabled={orderActionLoading === "schedule" || !scheduleDateInput}
+                          style={{
+                            backgroundColor: !scheduleDateInput ? "#94a3b8" : "#7c3aed",
+                            color: "#fff",
+                            border: "none",
+                            padding: "7px 14px",
+                            borderRadius: "5px",
+                            fontSize: "12px",
+                            fontWeight: "800",
+                            cursor: !scheduleDateInput ? "not-allowed" : "pointer",
+                            whiteSpace: "nowrap"
+                          }}
+                        >
+                          {selectedOrderDetails.scheduledDate ? "🔄 Reschedule" : "📅 Schedule Delivery"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Customer & Shipping Details */}
@@ -9344,6 +10149,7 @@ export default function ValobasaAdminPanel() {
                     <div style={{ fontSize: "22px", fontWeight: "900", color: "#e63b7a" }}>Tk {selectedOrderDetails.totalAmount || selectedOrderDetails.total || 0}</div>
                   </div>
                 </div>
+
                 {/* 1-Click Pathao Courier Dispatch Box */}
                 <div style={{ marginTop: "16px", padding: "14px 18px", backgroundColor: "#f0fdf4", border: "1.5px solid #86efac", borderRadius: "10px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
                   <div>
@@ -9387,6 +10193,62 @@ export default function ValobasaAdminPanel() {
                       {sendingCourierOrderId === selectedOrderDetails.id ? "⏳ Dispatching to Pathao..." : (selectedOrderDetails.consignmentId ? "🔄 Re-send to Pathao" : "🚀 1-Click Send to Pathao")}
                     </button>
                   </div>
+                </div>
+
+                {/* Audit Log / Order Activity Timeline */}
+                <div style={{ marginTop: "18px", borderTop: "1px solid #e2e8f0", paddingTop: "14px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                    <h4 style={{ fontSize: "13.5px", fontWeight: "800", color: "#1e293b", margin: 0 }}>
+                      🕒 Order Activity & Audit Trail
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => fetchOrderActivities(selectedOrderDetails.id)}
+                      disabled={loadingActivities}
+                      style={{ background: "none", border: "none", color: "#0284c7", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}
+                    >
+                      {loadingActivities ? "Refreshing..." : "🔄 Refresh Timeline"}
+                    </button>
+                  </div>
+
+                  {orderActivities.length === 0 ? (
+                    <div style={{ fontSize: "12px", color: "#94a3b8", textAlign: "center", padding: "16px", backgroundColor: "#f8fafc", borderRadius: "6px" }}>
+                      {loadingActivities ? "Loading audit activities..." : "No recorded status transitions yet."}
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "200px", overflowY: "auto", paddingRight: "4px" }}>
+                      {orderActivities.map((act: any) => (
+                        <div
+                          key={act.id}
+                          style={{
+                            padding: "8px 12px",
+                            backgroundColor: "#f8fafc",
+                            borderRadius: "6px",
+                            borderLeft: "3px solid #e63b7a",
+                            fontSize: "12px"
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span style={{ fontWeight: "800", color: "#0f172a" }}>
+                              {act.action.replace(/_/g, " ")}
+                              {act.previousStatus && act.newStatus && act.previousStatus !== act.newStatus && (
+                                <span style={{ color: "#64748b", fontWeight: "500", marginLeft: "6px" }}>
+                                  ({act.previousStatus} → {act.newStatus})
+                                </span>
+                              )}
+                            </span>
+                            <span style={{ fontSize: "10.5px", color: "#94a3b8" }}>
+                              {new Date(act.createdAt).toLocaleString()}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: "11px", color: "#475569", marginTop: "2px", display: "flex", justifyContent: "space-between" }}>
+                            <span>{act.notes || "No notes"}</span>
+                            <span style={{ fontWeight: "600", color: "#64748b" }}>By: {act.adminName || "System"}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Actions */}

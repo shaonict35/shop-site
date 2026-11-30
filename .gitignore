@@ -14,3 +14,4 @@ build/
 **/glowgoodly_database_dump.sql
 **/sitecadh_glowgoodly_db.sql
 **/chat_messages_backup.json
+scratch/

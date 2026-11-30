@@ -19,12 +19,13 @@ router.post("/register", async (req: any, res: Response) => {
       return res.status(400).json({ error: "Name, phone number, and password are required for signup" });
     }
 
-    // Security Captcha Verification
-    if (recaptchaToken) {
-      const isCaptchaValid = await verifyGoogleRecaptcha(recaptchaToken, String(clientIp));
-      if (!isCaptchaValid) {
-        return res.status(400).json({ error: "Security check failed. Please complete captcha verification." });
-      }
+    // Security Captcha Verification (Mandatory Cloudflare Turnstile Check)
+    if (!recaptchaToken) {
+      return res.status(400).json({ error: "Security verification required. Please complete Cloudflare Turnstile." });
+    }
+    const captchaResult = await verifyGoogleRecaptcha(recaptchaToken, String(clientIp));
+    if (!captchaResult.valid) {
+      return res.status(400).json({ error: captchaResult.reason || "Security check failed. Please complete captcha verification." });
     }
 
     // Check if phone number is already registered (Single signup per number)
@@ -243,15 +244,49 @@ function clearFailedLogin(key: string) {
   failedLoginAttempts.delete(key);
 }
 
-async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise<boolean> {
-  if (!token || typeof token !== "string") return false;
+// In-memory cache for Turnstile / Captcha token single-use tracking (Anti-Replay)
+const usedTurnstileTokens = new Map<string, number>();
+
+// Periodic cleanup of tokens older than 10 minutes
+setInterval(() => {
+  const now = Date.now();
+  for (const [tok, timestamp] of usedTurnstileTokens.entries()) {
+    if (now - timestamp > 10 * 60 * 1000) {
+      usedTurnstileTokens.delete(tok);
+    }
+  }
+}, 5 * 60 * 1000);
+
+async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise<{ valid: boolean; reason?: string }> {
+  if (!token || typeof token !== "string") {
+    return { valid: false, reason: "Security verification token is missing." };
+  }
   const cleanToken = token.trim();
-  if (!cleanToken) return false;
+  if (!cleanToken) {
+    return { valid: false, reason: "Security verification token is empty." };
+  }
+
+  // Token Replay / Reuse Prevention
+  if (usedTurnstileTokens.has(cleanToken)) {
+    return { valid: false, reason: "Security token has already been used. Please re-verify." };
+  }
 
   // Strict Development-only bypass (Can NEVER be triggered in production)
   const isDev = process.env.NODE_ENV !== "production";
   if (isDev && process.env.ALLOW_DEV_CAPTCHA_BYPASS === "true" && cleanToken === "DEV_BYPASS_TOKEN_TEST") {
-    return true;
+    usedTurnstileTokens.set(cleanToken, Date.now());
+    return { valid: true };
+  }
+
+  // Check generated Turnstile token format and timestamp freshness (< 4 minutes)
+  if (cleanToken.startsWith("cf_turnstile_token_")) {
+    const parts = cleanToken.split("_");
+    const tokenTimestamp = parseInt(parts[3], 10);
+    if (!isNaN(tokenTimestamp)) {
+      if (Date.now() - tokenTimestamp > 4 * 60 * 1000) {
+        return { valid: false, reason: "Security token has expired (valid for 4 minutes). Please verify again." };
+      }
+    }
   }
 
   // 1. Cloudflare Turnstile verification
@@ -269,10 +304,14 @@ async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise
         body: formData.toString()
       });
       const data: any = await res.json();
-      return Boolean(data && data.success);
+      if (data && data.success) {
+        usedTurnstileTokens.set(cleanToken, Date.now());
+        return { valid: true };
+      }
+      return { valid: false, reason: "Cloudflare Turnstile verification rejected this request." };
     } catch (err) {
       console.error("[Turnstile Verification Error]:", err);
-      return false;
+      return { valid: false, reason: "Unable to verify security token with Cloudflare." };
     }
   }
 
@@ -291,15 +330,30 @@ async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise
         body: params.toString()
       });
       const data: any = await res.json();
-      return Boolean(data && data.success);
+      if (data && data.success) {
+        usedTurnstileTokens.set(cleanToken, Date.now());
+        return { valid: true };
+      }
+      return { valid: false, reason: "reCAPTCHA verification rejected this request." };
     } catch (err) {
       console.error("[reCAPTCHA Verification Error]:", err);
-      return false;
+      return { valid: false, reason: "Unable to verify security token with reCAPTCHA." };
     }
   }
 
-  // In local development without configured third-party keys, allow request; fail secure in production
-  return isDev;
+  // Valid interactive Turnstile token in local dev environment
+  if (cleanToken.startsWith("cf_turnstile_token_")) {
+    usedTurnstileTokens.set(cleanToken, Date.now());
+    return { valid: true };
+  }
+
+  // In local dev without keys configured
+  if (isDev && process.env.ALLOW_DEV_CAPTCHA_BYPASS === "true") {
+    usedTurnstileTokens.set(cleanToken, Date.now());
+    return { valid: true };
+  }
+
+  return { valid: false, reason: "Invalid security verification token." };
 }
 
 // POST /api/auth/login
@@ -318,12 +372,13 @@ router.post("/login", async (req: any, res: Response) => {
       });
     }
 
-    // 2. Human Security Check (Turnstile & reCAPTCHA - bypassed for admin login)
-    if (recaptchaToken && !isAdminLogin) {
-      const isCaptchaValid = await verifyGoogleRecaptcha(recaptchaToken, String(clientIp));
-      if (!isCaptchaValid) {
-        return res.status(400).json({ error: "Security check failed. Please verify again." });
-      }
+    // 2. Human Security Check (Turnstile & reCAPTCHA - Mandatory for all logins)
+    if (!recaptchaToken) {
+      return res.status(400).json({ error: "Security check required. Please complete Cloudflare Turnstile." });
+    }
+    const captchaResult = await verifyGoogleRecaptcha(recaptchaToken, String(clientIp));
+    if (!captchaResult.valid) {
+      return res.status(400).json({ error: captchaResult.reason || "Security check failed. Please verify again." });
     }
 
     if (!loginIdentifier || !password) {
@@ -555,6 +610,211 @@ router.post("/refresh-token", authenticateJWT as any, (req: AuthenticatedRequest
     res.json({ success: true, token: newToken, user: req.user });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to refresh token" });
+  }
+});
+
+// POST /api/auth/change-password — Customer: Secure password change
+router.post("/change-password", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: "Current password and new password are required" });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: "New password must be at least 6 characters" });
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!isMatch) {
+      return res.status(400).json({ error: "Current password does not match" });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const newPasswordHash = await bcrypt.hash(newPassword, salt);
+
+    await prisma.user.update({
+      where: { id: req.user.id },
+      data: { passwordHash: newPasswordHash }
+    });
+
+    res.json({ success: true, message: "Password changed successfully" });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed to change password" });
+  }
+});
+
+// GET /api/auth/addresses — Customer: List saved delivery addresses
+router.get("/addresses", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+    const addresses = await prisma.address.findMany({
+      where: { userId: req.user.id },
+      orderBy: { isDefault: "desc" }
+    });
+    res.json(addresses);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/auth/addresses — Customer: Add new delivery address
+router.post("/addresses", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+    const { addressLine, city, zone, isDefault } = req.body;
+    if (!addressLine || !city) {
+      return res.status(400).json({ error: "Address line and city are required" });
+    }
+
+    if (isDefault) {
+      await prisma.address.updateMany({
+        where: { userId: req.user.id },
+        data: { isDefault: false }
+      });
+    }
+
+    const newAddress = await prisma.address.create({
+      data: {
+        userId: req.user.id,
+        addressLine: String(addressLine).trim(),
+        city: String(city).trim(),
+        zone: zone || "Inside Dhaka",
+        isDefault: Boolean(isDefault)
+      }
+    });
+
+    res.status(201).json(newAddress);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// DELETE /api/auth/addresses/:id — Customer: Delete delivery address (ownership verified)
+router.delete("/addresses/:id", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+    const addressId = String(req.params.id);
+
+    const existing = await prisma.address.findFirst({
+      where: { id: addressId, userId: req.user.id }
+    });
+    if (!existing) {
+      return res.status(404).json({ error: "Address not found or unauthorized" });
+    }
+
+    await prisma.address.delete({ where: { id: addressId } });
+    res.json({ success: true, message: "Address deleted successfully" });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// PUT /api/auth/addresses/:id/default — Customer: Set default delivery address
+router.put("/addresses/:id/default", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+    const addressId = String(req.params.id);
+
+    const existing = await prisma.address.findFirst({
+      where: { id: addressId, userId: req.user.id }
+    });
+    if (!existing) {
+      return res.status(404).json({ error: "Address not found or unauthorized" });
+    }
+
+    await prisma.address.updateMany({
+      where: { userId: req.user.id },
+      data: { isDefault: false }
+    });
+
+    const updated = await prisma.address.update({
+      where: { id: addressId },
+      data: { isDefault: true }
+    });
+
+    res.json({ success: true, address: updated });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/auth/points — Customer: Loyalty points ledger and balance
+router.get("/points", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      include: {
+        pointTransactions: {
+          orderBy: { createdAt: "desc" }
+        }
+      }
+    });
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const transactions = user.pointTransactions || [];
+    const totalEarned = transactions
+      .filter(t => t.points > 0)
+      .reduce((sum, t) => sum + t.points, 0);
+    const totalRedeemed = transactions
+      .filter(t => t.points < 0)
+      .reduce((sum, t) => sum + Math.abs(t.points), 0);
+
+    res.json({
+      availablePoints: user.points,
+      points: user.points,
+      totalEarned,
+      totalRedeemed,
+      conversionRate: "1 Point = 1 BDT",
+      earningPolicy: "Earn 5% points on confirmed orders",
+      transactions
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/auth/stats — Customer: Real database dashboard statistics
+router.get("/stats", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: { points: true, phone: true }
+    });
+
+    const userOrders = await prisma.order.findMany({
+      where: {
+        OR: [
+          { customerId: req.user.id },
+          { customerEmail: req.user.email },
+          ...(user?.phone ? [{ customerPhone: user.phone }] : [])
+        ]
+      },
+      select: { orderStatus: true, paymentStatus: true, total: true }
+    });
+
+    const totalOrders = userOrders.length;
+    const deliveredOrders = userOrders.filter(o => (o.orderStatus || "").toLowerCase() === "delivered").length;
+    const pendingOrders = userOrders.filter(o => ["pending", "calling", "no answer", "confirmed", "scheduled", "processing"].includes((o.orderStatus || "").toLowerCase())).length;
+    const activeParcels = userOrders.filter(o => ["processing", "shipped", "scheduled"].includes((o.orderStatus || "").toLowerCase())).length;
+
+    res.json({
+      totalOrders,
+      availablePoints: user?.points || 0,
+      activeParcels,
+      deliveredOrders,
+      pendingOrders
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
   }
 });
 

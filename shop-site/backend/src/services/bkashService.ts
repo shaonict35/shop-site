@@ -116,9 +116,28 @@ class BkashService {
       })
     });
 
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.id_token) {
-      const errMsg = data.statusMessage || data.message || JSON.stringify(data) || "bKash Token Grant failed";
+    const resText = await res.text();
+    let data: any = {};
+    try {
+      data = JSON.parse(resText);
+    } catch (_) {
+      data = {};
+    }
+
+    const isTokenValid = res.ok && data.id_token && (!data.statusCode || data.statusCode === "0000");
+    if (!isTokenValid) {
+      let errMsg = "";
+      if (data.statusMessage) {
+        errMsg = data.statusMessage;
+      } else if (data.message) {
+        errMsg = data.message;
+      } else if (resText.trim().length > 0 && !resText.includes("secret") && !resText.includes("password")) {
+        errMsg = resText.slice(0, 150);
+      } else if (config.mode === "sandbox") {
+        errMsg = "Sandbox credentials rejected by bKash. Please verify App Key, App Secret, Username and Password.";
+      } else {
+        errMsg = "bKash credentials not configured or rejected by gateway.";
+      }
       throw new Error(`bKash Token Error (${res.status}): ${errMsg}`);
     }
 

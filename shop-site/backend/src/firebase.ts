@@ -400,6 +400,18 @@ class MockCollection {
           notes: o.notes,
           trackingLink: o.trackingLink,
           salesmanId: o.salesmanId,
+          consignmentId: o.consignmentId || o.courierConsignmentId || null,
+          courierTrackingId: o.courierTrackingId || null,
+          courierConsignmentId: o.courierConsignmentId || null,
+          courierName: o.courierName || null,
+          callAttempts: o.callAttempts ?? 0,
+          lastCallAt: o.lastCallAt ? o.lastCallAt.toISOString() : null,
+          callNotes: o.callNotes || null,
+          confirmedAt: o.confirmedAt ? o.confirmedAt.toISOString() : null,
+          confirmedBy: o.confirmedBy || null,
+          scheduledDate: o.scheduledDate ? o.scheduledDate.toISOString() : null,
+          deliveryTimeSlot: o.deliveryTimeSlot || null,
+          scheduleNotes: o.scheduleNotes || null,
           orderItems: o.orderItems || [],
           createdAt: o.createdAt ? o.createdAt.toISOString() : new Date().toISOString(),
           updatedAt: o.updatedAt ? o.updatedAt.toISOString() : new Date().toISOString(),
@@ -1306,7 +1318,9 @@ async function mockUpdatePrisma(colName: string, id: string, data: any) {
       "customerPhone", "address", "zone", "deliveryCharge", "subTotal",
       "discount", "total", "paymentStatus", "paymentMethod", "orderStatus",
       "notes", "trackingLink", "salesmanId", "courierTrackingId", "courierConsignmentId",
-      "courierName", "courierResponse", "transactionId", "senderPhone", "updatedAt"
+      "consignmentId", "courierName", "courierResponse", "transactionId", "senderPhone",
+      "callAttempts", "lastCallAt", "callNotes", "confirmedAt", "confirmedBy",
+      "scheduledDate", "deliveryTimeSlot", "scheduleNotes", "updatedAt"
     ];
     const safeData: any = {};
     for (const key of allowedKeys) {
@@ -1317,6 +1331,15 @@ async function mockUpdatePrisma(colName: string, id: string, data: any) {
     }
     if (safeData.updatedAt && typeof safeData.updatedAt === "string") {
       safeData.updatedAt = new Date(safeData.updatedAt);
+    }
+    if (safeData.lastCallAt && typeof safeData.lastCallAt === "string") {
+      safeData.lastCallAt = new Date(safeData.lastCallAt);
+    }
+    if (safeData.confirmedAt && typeof safeData.confirmedAt === "string") {
+      safeData.confirmedAt = new Date(safeData.confirmedAt);
+    }
+    if (safeData.scheduledDate && typeof safeData.scheduledDate === "string") {
+      safeData.scheduledDate = new Date(safeData.scheduledDate);
     }
     await prisma.order.update({ where: { id }, data: safeData });
   } else if (colName === "menu_items" || colName === "menus" || colName === "MenuItem") {

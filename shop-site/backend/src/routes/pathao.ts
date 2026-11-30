@@ -59,8 +59,8 @@ router.post("/stores", authenticateJWT as any, requireRole(["SuperAdmin", "Manag
   }
 });
 
-// POST /api/admin/orders/:id/send-pathao — Dispatch single order to Pathao Courier
-router.post("/orders/:id/send-pathao", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// POST /api/admin/orders/:id/send-pathao (or /api/orders/:id/send-pathao) — Dispatch single order to Pathao Courier
+router.post(["/orders/:id/send-pathao", "/:id/send-pathao"], authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const orderId = String(req.params.id || "");
     if (!orderId) {
@@ -169,8 +169,8 @@ router.post("/orders/:id/send-pathao", authenticateJWT as any, requireRole(["Sup
   }
 });
 
-// POST /api/admin/orders/bulk-send-pathao — Bulk Dispatch Orders to Pathao Courier
-router.post("/orders/bulk-send-pathao", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// POST /api/admin/orders/bulk-send-pathao (or /api/orders/bulk-send-pathao) — Bulk Dispatch Orders to Pathao Courier
+router.post(["/orders/bulk-send-pathao", "/bulk-send-pathao"], authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { orderIds, store_id, delivery_type, item_weight } = req.body;
     if (!Array.isArray(orderIds) || orderIds.length === 0) {

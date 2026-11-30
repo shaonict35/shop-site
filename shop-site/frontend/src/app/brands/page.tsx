@@ -167,7 +167,8 @@ export default function BrandsPage() {
                 {/* Brands Logo Grid */}
                 <div className="brand-logo-grid">
                   {groupedBrands[letter].map((b) => {
-                    const logo = b.logoUrl || brandLogosMap[b.name] || `/images/brands/${generateSlug(b.name)}.svg`;
+                    const rawLogo = b.logoUrl && !b.logoUrl.includes("clearbit.com") ? b.logoUrl : null;
+                    const logo = rawLogo || brandLogosMap[b.name] || `/images/brands/${generateSlug(b.name)}.svg`;
                     const brandTarget = b.slug || generateSlug(b.name) || b.id;
                     return (
                       <Link
@@ -203,13 +204,16 @@ export default function BrandsPage() {
                           <img
                             src={logo}
                             alt={b.name}
+                            onError={(e) => {
+                              // Gracefully hide broken image element so clean typography pill remains visible
+                              (e.currentTarget as HTMLElement).style.display = "none";
+                            }}
                             style={{ maxHeight: "40px", maxWidth: "85%", objectFit: "contain", marginBottom: "6px" }}
                           />
-                        ) : (
-                          <span style={{ fontSize: "13px", fontWeight: "900", color: "#4a5568", textTransform: "uppercase", letterSpacing: "0.2px", textAlign: "center" }}>
-                            {b.name}
-                          </span>
-                        )}
+                        ) : null}
+                        <span style={{ fontSize: "12px", fontWeight: "900", color: "#4a5568", textTransform: "uppercase", letterSpacing: "0.2px", textAlign: "center" }}>
+                          {b.name}
+                        </span>
                         <span style={{ fontSize: "10px", fontWeight: "800", color: "#718096", textTransform: "uppercase", textAlign: "center", marginTop: "4px" }}>
                           {b.name}
                         </span>

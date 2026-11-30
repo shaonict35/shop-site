@@ -1064,7 +1064,10 @@ router.get("/brands", async (req: any, res: any) => {
     const snapshot = await db.collection("brands").get();
     const brands: any[] = [];
     snapshot.forEach(doc => {
-      brands.push({ id: doc.id, ...doc.data() });
+      const data = doc.data() as any;
+      const rawLogo = data?.logoUrl;
+      const cleanLogo = rawLogo && typeof rawLogo === "string" && !rawLogo.includes("clearbit.com") ? rawLogo : null;
+      brands.push({ id: doc.id, ...data, logoUrl: cleanLogo });
     });
     let result = brands;
     if (result.length === 0) {

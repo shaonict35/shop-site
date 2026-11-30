@@ -104,17 +104,16 @@ class PathaoService {
       siteSettings?.pathaoMode ||
       kvMap["PATHAO_MODE"] ||
       process.env.PATHAO_MODE ||
-      "sandbox"
-    ).toLowerCase() === "live" ? "live" : "sandbox";
+      "live"
+    ).toLowerCase() === "sandbox" ? "sandbox" : "live";
 
-    const defaultBaseUrl = mode === "live" 
-      ? "https://api-hermes.pathao.com" 
-      : "https://courier-api-sandbox.pathao.com";
+    // Pathao Commerce API Base URL (environment variable takes precedence)
+    const defaultBaseUrl = "https://commerce-api.pathao.com";
 
     const baseUrl = (
+      process.env.PATHAO_BASE_URL ||
       siteSettings?.pathaoBaseUrl ||
       kvMap["PATHAO_BASE_URL"] ||
-      process.env.PATHAO_BASE_URL ||
       defaultBaseUrl
     ).replace(/\/$/, "");
 
@@ -249,6 +248,12 @@ class PathaoService {
    */
   async getValidAccessToken(): Promise<{ token: string; config: PathaoConfig }> {
     const config = await this.getConfig();
+
+    // 1. Direct Merchant Developer Token from Environment (highest precedence)
+    const directToken = process.env.PATHAO_ACCESS_TOKEN || process.env.PATHAO_API_TOKEN;
+    if (directToken && directToken.trim().length > 20) {
+      return { token: directToken.trim(), config };
+    }
 
     // Check memory first
     if (this.inMemoryToken && Date.now() < this.tokenExpiresAt) {

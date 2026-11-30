@@ -1,8 +1,6 @@
 import LandingClient from "./LandingClient";
 
-export async function generateStaticParams() {
-  return [{ slug: "seasonal-offer" }];
-}
+export const dynamic = "force-dynamic";
 
 export default function Page() {
   return <LandingClient />;

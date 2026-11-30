@@ -22,9 +22,10 @@ model User {
   isVerified   Boolean   @default(false)
   verificationCode String?
   codeExpiresAt DateTime?
-  addresses    Address[]
-  orders       Order[]
-  createdAt    DateTime  @default(now())
+  addresses         Address[]
+  orders            Order[]
+  pointTransactions PointTransaction[]
+  createdAt         DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 }
 
@@ -164,9 +165,19 @@ model Order {
   trxId                String?
   paymentId            String?
   senderPhone          String?
-  orderItems     OrderItem[]
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  // Order Call & Scheduling Workflow
+  callAttempts         Int             @default(0)
+  lastCallAt           DateTime?
+  callNotes            String?
+  confirmedAt          DateTime?
+  confirmedBy          String?
+  scheduledDate        DateTime?
+  deliveryTimeSlot     String?
+  scheduleNotes        String?
+  activities           OrderActivity[]
+  orderItems           OrderItem[]
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
 }
 
 model OrderItem {
@@ -461,4 +472,32 @@ model ComboItem {
 
   @@index([comboId])
   @@index([productId])
+}
+
+model OrderActivity {
+  id             String   @id @default(uuid())
+  orderId        String
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  previousStatus String?
+  newStatus      String
+  action         String
+  adminId        String?
+  adminName      String?
+  notes          String?
+  createdAt      DateTime @default(now())
+
+  @@index([orderId])
+}
+
+model PointTransaction {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  points      Int
+  type        String   // "EARNED", "REDEEMED", "ADJUSTED", "REFUNDED"
+  orderNumber String?
+  description String
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
 }

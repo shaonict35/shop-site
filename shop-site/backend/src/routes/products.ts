@@ -730,9 +730,12 @@ router.get("/brands", async (req: Request, res: Response) => {
     let brandsList: any[] = [];
     snapshot.forEach(doc => {
       const bData = doc.data() as any;
+      const rawLogo = bData?.logoUrl;
+      const cleanLogo = rawLogo && typeof rawLogo === "string" && !rawLogo.includes("clearbit.com") ? rawLogo : null;
       brandsList.push({ 
         id: doc.id, 
         ...bData,
+        logoUrl: cleanLogo,
         slug: bData?.slug || generateSlug(bData?.name || doc.id)
       });
     });
