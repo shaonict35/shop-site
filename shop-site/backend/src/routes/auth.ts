@@ -471,10 +471,17 @@ router.post("/login", async (req: any, res: Response) => {
 
     const effectiveRole = normalizeRole(user.role);
 
-    // SECURITY ENFORCEMENT: Customer accounts are strictly barred from admin login
+    // STRICT PANEL SEPARATION:
+    // 1. Admin Portal login strictly rejects Customer accounts
     if (isAdminLogin && !isStaffRole(effectiveRole)) {
       return res.status(403).json({
-        error: "Access Denied: Customer accounts cannot access the admin panel. Only authorized administrators and staff are permitted."
+        error: "Access Denied: Customer accounts cannot access the Admin Panel. Only authorized administrators and staff are permitted."
+      });
+    }
+    // 2. Customer Portal login strictly rejects Admin / Staff accounts
+    if (!isAdminLogin && isStaffRole(effectiveRole)) {
+      return res.status(403).json({
+        error: "Access Denied: Admin & Staff accounts are completely separate from Customer accounts. Please sign in through the Admin Panel."
       });
     }
 
@@ -528,7 +535,7 @@ router.post("/login", async (req: any, res: Response) => {
         area: user.area || "",
         role: effectiveRole,
         permissions,
-        points: user.points || 0,
+        points: isStaffRole(effectiveRole) ? 0 : (user.points || 0),
         status: user.status,
       },
     });
@@ -579,7 +586,7 @@ router.get("/me", authenticateJWT as any, async (req: AuthenticatedRequest, res:
         area: userData.area || "",
         role: effectiveRole,
         permissions,
-        points: userData.points || 0,
+        points: isStaffRole(effectiveRole) ? 0 : (userData.points || 0),
         status: userData.status,
       }
     });
@@ -622,7 +629,7 @@ router.put("/profile", authenticateJWT as any, async (req: AuthenticatedRequest,
         city: userData.city || "Dhaka",
         area: userData.area || "",
         role: userData.role,
-        points: userData.points || 0,
+        points: isStaffRole(normalizeRole(userData.role)) ? 0 : (userData.points || 0),
         status: userData.status,
       }
     });
@@ -809,10 +816,13 @@ router.put("/addresses/:id/default", authenticateJWT as any, async (req: Authent
   }
 });
 
-// GET /api/auth/points — Customer: Loyalty points ledger and balance
+// GET /api/auth/points — Customer: Loyalty points ledger and balance (Customers ONLY)
 router.get("/points", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+    if (isStaffRole(normalizeRole(req.user.role))) {
+      return res.status(403).json({ error: "GlowPoints are exclusively for Customer accounts." });
+    }
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
       include: {
@@ -822,6 +832,9 @@ router.get("/points", authenticateJWT as any, async (req: AuthenticatedRequest, 
       }
     });
     if (!user) return res.status(404).json({ error: "User not found" });
+    if (isStaffRole(normalizeRole(user.role))) {
+      return res.status(403).json({ error: "GlowPoints are exclusively for Customer accounts." });
+    }
 
     const transactions = user.pointTransactions || [];
     const totalEarned = transactions
@@ -863,7 +876,7 @@ router.get("/stats", authenticateJWT as any, async (req: AuthenticatedRequest, r
 
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
-      select: { points: true }
+      select: { points: true, role: true }
     });
 
     const userOrders = await prisma.order.findMany({
@@ -876,9 +889,10 @@ router.get("/stats", authenticateJWT as any, async (req: AuthenticatedRequest, r
     const pendingOrders = userOrders.filter(o => ["pending", "calling", "no answer", "confirm details", "confirmed", "scheduled", "processing", "on hold"].includes((o.orderStatus || "").toLowerCase())).length;
     const activeParcels = userOrders.filter(o => ["processing", "shipped", "scheduled"].includes((o.orderStatus || "").toLowerCase())).length;
 
+    const effStatsRole = normalizeRole(user?.role || req.user.role);
     res.json({
       totalOrders,
-      availablePoints: user?.points || 0,
+      availablePoints: isStaffRole(effStatsRole) ? 0 : (user?.points || 0),
       activeParcels,
       deliveredOrders,
       pendingOrders

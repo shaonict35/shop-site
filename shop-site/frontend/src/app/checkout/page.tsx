@@ -244,7 +244,7 @@ export default function CheckoutPage() {
         couponCode: effectiveDiscount > 0 ? (couponCode || `AUTO_${autoDiscount}OFF`) : null,
       };
 
-      const authToken = token || (typeof window !== "undefined" ? (localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token")) : null);
+      const authToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") : null);
       const res = await fetch(`${API_BASE}/orders`, {
         method: "POST",
         headers: { 

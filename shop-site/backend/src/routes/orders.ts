@@ -12,6 +12,7 @@ import pathaoRouter from "./pathao";
 import { mapAdminStatusToCustomerDisplay, sanitizeOrderForCustomer, filterActivitiesForCustomer, emitOrderSyncAndNotify } from "../utils/orderSync";
 import { getJwtSecret } from "../config/jwt";
 import { recordAuditLog } from "../utils/auditLogger";
+import { isStaffRole, normalizeRole } from "../config/rbac";
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -1601,15 +1602,17 @@ router.put("/:id/status", authenticateJWT as any, requirePermission("orders.upda
       invalidatePrismaCache("products");
     }
 
-    // ─── REWARD POINTS: Award points strictly once upon Delivered (configurable policy) ───
+    // ─── REWARD POINTS: Award points strictly once upon Delivered for Customer accounts ONLY ───
     if (matchedStatus === "Delivered" && order.customerId) {
       try {
+        const targetCustomer = await prisma.user.findUnique({ where: { id: order.customerId }, select: { role: true } }).catch(() => null);
+        const isCustomerAccount = Boolean(targetCustomer && !isStaffRole(normalizeRole(targetCustomer.role)));
         const orderNum = order.orderNumber || id;
         const alreadyAwarded = await prisma.pointTransaction.findFirst({
           where: { orderNumber: orderNum, type: "EARNED" }
         });
 
-        if (!alreadyAwarded) {
+        if (isCustomerAccount && !alreadyAwarded) {
           const earnSetting = await prisma.setting.findUnique({ where: { key: "REWARD_POINTS_EARN_PERCENT" } }).catch(() => null);
           const earnPercent = Number(earnSetting?.value) || 5;
           const pointsEarned = Math.floor((Number(order.total || 0) * earnPercent) / 100);

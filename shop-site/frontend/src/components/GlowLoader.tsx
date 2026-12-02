@@ -308,8 +308,9 @@ export default function GlowLoader({
                 style={{
                   width: "100%",
                   height: "100%",
-                  maxWidth: "76px",
-                  maxHeight: "76px",
+                  maxWidth: "88px",
+                  maxHeight: "88px",
+                  borderRadius: "50%",
                   objectFit: "contain",
                   display: "block",
                   margin: "auto",

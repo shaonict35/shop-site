@@ -32,6 +32,7 @@ export default function Footer() {
 
       {/* Purple Trust Badges Row (Full Width) - Attached Directly to Footer */}
       <div 
+        className="footer-trust-wrapper"
         style={{ 
           backgroundColor: "#821f9b", 
           color: "#ffffff", 
@@ -100,40 +101,49 @@ export default function Footer() {
           .footer-payments-container {
             margin-top: 20px;
             width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
           }
           .footer-payments-cards-row {
             display: flex;
-            gap: 4px;
+            gap: 5px;
             flex-wrap: nowrap;
             align-items: center;
+            justify-content: center;
             width: 100%;
+            margin: 0 auto;
           }
           @media (min-width: 992px) {
             .footer-payments-container {
               margin-left: 0;
               width: 100%;
+              align-items: center;
             }
             .footer-payments-cards-row {
-              margin-left: -40px;
-              width: calc(100% + 40px);
-              max-width: 250px;
+              margin-left: 0;
+              width: 100%;
+              max-width: 268px;
+              justify-content: center;
             }
           }
           @media (min-width: 769px) and (max-width: 991px) {
             .footer-payments-container {
               margin-left: 0;
               width: 100%;
+              align-items: center;
             }
             .footer-payments-cards-row {
               display: flex !important;
               flex-direction: row !important;
               flex-wrap: nowrap !important;
-              justify-content: flex-start !important;
+              justify-content: center !important;
               align-items: center !important;
               margin-left: 0 !important;
               width: 100% !important;
               max-width: 320px !important;
-              gap: 4px !important;
+              gap: 5px !important;
             }
             .footer-payments-cards-row > div {
               flex: 1 1 0 !important;
@@ -141,25 +151,74 @@ export default function Footer() {
             }
           }
           @media (max-width: 768px) {
+            .footer-trust-wrapper {
+              padding: 28px 0 !important;
+            }
+            .footer-col-brand {
+              grid-column: 1 / -1 !important;
+              align-items: center !important;
+              text-align: center !important;
+              padding-bottom: 18px !important;
+              margin-bottom: 4px !important;
+              border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+            }
+            .footer-brand-links-wrap {
+              flex-direction: row !important;
+              flex-wrap: wrap !important;
+              justify-content: center !important;
+              align-items: center !important;
+              gap: 10px 16px !important;
+            }
+            .footer-social-container {
+              width: 100% !important;
+              align-items: center !important;
+              text-align: center !important;
+              margin: 12px auto 0 auto !important;
+            }
+            .footer-social-container h4 {
+              text-align: center !important;
+              width: 100% !important;
+            }
+            .footer-social-icons-row {
+              justify-content: center !important;
+              width: 100% !important;
+            }
+            .footer-col-beauty {
+              grid-column: 1 / -1 !important;
+              text-align: center !important;
+              align-items: center !important;
+              padding-top: 12px !important;
+              border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+            }
+            .footer-col-beauty h4 {
+              text-align: center !important;
+              width: 100% !important;
+            }
+            .footer-col-beauty > div {
+              flex-direction: row !important;
+              flex-wrap: wrap !important;
+              justify-content: center !important;
+              gap: 10px 16px !important;
+            }
             .footer-col-help {
               grid-column: 1 / -1 !important;
               text-align: center !important;
               align-items: center !important;
               width: 100% !important;
-              margin-top: 15px !important;
-              padding-top: 15px !important;
-              border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+              margin-top: 12px !important;
+              padding-top: 16px !important;
+              border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
             }
             .footer-col-help h4 {
               text-align: center !important;
               margin-bottom: 12px !important;
-              font-size: 13px !important;
+              font-size: 12.5px !important;
             }
             .footer-help-links {
               display: grid !important;
               grid-template-columns: 1fr 1fr !important;
-              column-gap: 20px !important;
-              row-gap: 12px !important;
+              column-gap: 16px !important;
+              row-gap: 10px !important;
               width: 100% !important;
               max-width: 340px !important;
               margin: 0 auto 16px auto !important;
@@ -170,18 +229,13 @@ export default function Footer() {
             .footer-help-links a {
               font-size: 11px !important;
               white-space: normal !important;
-            }
-            .footer-help-links a:nth-child(odd) {
-              text-align: left !important;
-            }
-            .footer-help-links a:nth-child(even) {
-              text-align: right !important;
+              text-align: center !important;
             }
             .footer-payments-container {
               margin-left: 0 !important;
               width: 100% !important;
-              max-width: 350px !important;
-              margin: 0 auto !important;
+              max-width: 340px !important;
+              margin: 4px auto 0 auto !important;
               text-align: center !important;
               display: flex !important;
               flex-direction: column !important;
@@ -194,19 +248,19 @@ export default function Footer() {
             .footer-payments-cards-row {
               margin: 0 auto !important;
               width: 100% !important;
-              max-width: 350px !important;
+              max-width: 340px !important;
               display: flex !important;
               flex-direction: row !important;
               flex-wrap: nowrap !important;
-              justify-content: space-between !important;
+              justify-content: center !important;
               align-items: center !important;
-              gap: 4px !important;
+              gap: 5px !important;
               overflow-x: visible !important;
             }
             .footer-payments-cards-row > div {
               flex: 1 1 0 !important;
               min-width: 0 !important;
-              max-width: 54px !important;
+              max-width: 52px !important;
               height: 34px !important;
               padding: 2px 2px !important;
               box-sizing: border-box !important;
@@ -217,7 +271,7 @@ export default function Footer() {
           {/* Main Columns Grid */}
           <div className="footer-columns">
             {/* Column 1: Logo & Socials */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
+            <div className="footer-col-brand" style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
               <Link href="/" style={{ textDecoration: "none", display: "inline-block", marginBottom: "4px" }}>
                 <h3
                   className="footer-brand-title"
@@ -232,7 +286,7 @@ export default function Footer() {
                   GLOWGOODLY
                 </h3>
               </Link>
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontWeight: "700" }}>
+              <div className="footer-brand-links-wrap" style={{ display: "flex", flexDirection: "column", gap: "8px", fontWeight: "700" }}>
                 <Link href="/about" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>Our Story</Link>
                 <Link href="/magazine" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>GlowGoodly Magazine</Link>
                 <Link href="/join-our-team" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>Join Our Team</Link>
@@ -264,11 +318,11 @@ export default function Footer() {
                 </a>
               </div>
               
-              <div style={{ marginTop: "15px" }}>
-                <h4 style={{ fontSize: "13px", fontWeight: "900", color: "#ffffff", textTransform: "uppercase", letterSpacing: "2.5px", marginBottom: "12px", whiteSpace: "nowrap" }}>
+              <div className="footer-social-container" style={{ marginTop: "15px", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", width: "fit-content", maxWidth: "100%" }}>
+                <h4 style={{ fontSize: "13px", fontWeight: "900", color: "#ffffff", textTransform: "uppercase", letterSpacing: "2px", marginBottom: "12px", whiteSpace: "nowrap", textAlign: "center", width: "100%" }}>
                   Share Your Love
                 </h4>
-                <div style={{ display: "flex", gap: "6px", flexWrap: "nowrap", alignItems: "center" }}>
+                <div className="footer-social-icons-row" style={{ display: "flex", gap: "6px", flexWrap: "nowrap", alignItems: "center", justifyContent: "center" }}>
                   {/* Facebook */}
                   <a href="https://www.facebook.com/glowgoodly" target="_blank" rel="noopener noreferrer" style={{ width: "30px", height: "30px", borderRadius: "50%", border: "1.5px solid #ffffff", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "all 0.2s", flexShrink: 0 }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#1877F2"; e.currentTarget.style.borderColor = "#1877F2"; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "transparent"; e.currentTarget.style.borderColor = "#ffffff"; }} title="Facebook">
                     <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"></path></svg>
@@ -336,7 +390,7 @@ export default function Footer() {
             </div>
 
             {/* Column 4: All About Beauty */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <div className="footer-col-beauty" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               <h4 style={{ fontSize: "12px", fontWeight: "800", color: "#e52860", textTransform: "uppercase", letterSpacing: "0.5px", cursor: "default", transition: "color 0.2s" }} onMouseEnter={(e) => (e.currentTarget.style.color = "#ff6ba8")} onMouseLeave={(e) => (e.currentTarget.style.color = "#e52860")}>
                 All About Beauty
               </h4>
@@ -363,13 +417,13 @@ export default function Footer() {
                 <Link href="/privacy-policy" style={{ color: "#ffffff", textDecoration: "none", transition: "color 0.2s" }} onMouseEnter={(e) => (e.currentTarget.style.color = "#e52860")} onMouseLeave={(e) => (e.currentTarget.style.color = "#ffffff")}>PRIVACY POLICY</Link>
               </div>
 
-              <div className="footer-payments-container">
+              <div className="footer-payments-container" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", width: "100%" }}>
                 <div style={{ width: "100%", height: "1px", backgroundColor: "rgba(255,255,255,0.18)", marginBottom: "14px" }} />
-                <h4 style={{ fontSize: "13px", fontWeight: "800", color: "#ffffff", textTransform: "uppercase", letterSpacing: "1.5px", marginBottom: "12px", fontFamily: "'Outfit', 'Montserrat', sans-serif" }}>
+                <h4 style={{ fontSize: "13px", fontWeight: "800", color: "#ffffff", textTransform: "uppercase", letterSpacing: "1.5px", marginBottom: "12px", fontFamily: "'Outfit', 'Montserrat', sans-serif", textAlign: "center", width: "100%" }}>
                   PAYMENTS ACCEPTED
                 </h4>
-                {/* All 6 cards in ONE SINGLE LINE */}
-                <div className="footer-payments-cards-row" style={{ display: "flex", flexDirection: "row", flexWrap: "nowrap", alignItems: "center", width: "100%", gap: "4px" }}>
+                {/* All 6 cards in ONE SINGLE LINE centered */}
+                <div className="footer-payments-cards-row" style={{ display: "flex", flexDirection: "row", flexWrap: "nowrap", alignItems: "center", justifyContent: "center", width: "100%", gap: "5px", margin: "0 auto" }}>
                   {/* 1. bKash Card (Official Vector) */}
                   <div
                     title="bKash"

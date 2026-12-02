@@ -1103,42 +1103,63 @@ export default function ProductEditorForm({
               const vImgs = v.images || [];
               return (
                 <div key={v.id || vIdx} style={{ backgroundColor: "#ffffff", padding: "12px 14px", borderRadius: "9px", border: "1.5px solid #fbcfe8", display: "flex", flexDirection: "column", gap: "10px" }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: "8px", alignItems: "center" }}>
-                    <select
-                      value={v.optionType || "Size"}
-                      onChange={(e) => updateV({ optionType: e.target.value })}
-                      style={{ padding: "7px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700" }}
-                    >
-                      <option value="Shade">Shade / Color</option>
-                      <option value="Size">Size</option>
-                      <option value="Volume">Volume (ml)</option>
-                      <option value="Weight">Weight (g/kg)</option>
-                      <option value="Package Type">Package Type</option>
-                      <option value="Custom">Custom</option>
-                    </select>
-
-                    <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                      {(v.optionType === "Shade" || v.optionType === "Color") && (
-                        <input type="color" value={v.shadeColor || "#e63b7a"} onChange={(e) => updateV({ shadeColor: e.target.value })} style={{ width: "30px", height: "30px", border: "1px solid #cbd5e1", borderRadius: "5px", cursor: "pointer", padding: 0 }} />
-                      )}
-                      <input value={v.name} onChange={(e) => updateV({ name: e.target.value })} placeholder="30ml / 01 Ivory" style={{ flex: 1, minWidth: 0, padding: "7px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12.5px", fontWeight: "700" }} />
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: "8px", alignItems: "end" }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: "10px", fontWeight: "800", color: "#9d174d", marginBottom: "2px" }}>Option Type</label>
+                      <select
+                        value={v.optionType || "Size"}
+                        onChange={(e) => updateV({ optionType: e.target.value })}
+                        style={{ width: "100%", padding: "7px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700" }}
+                      >
+                        <option value="Shade">Shade / Color</option>
+                        <option value="Size">Size</option>
+                        <option value="Volume">Volume (ml)</option>
+                        <option value="Weight">Weight (g/kg)</option>
+                        <option value="Package Type">Package Type</option>
+                        <option value="Custom">Custom</option>
+                      </select>
                     </div>
 
-                    <input value={v.sku || ""} onChange={(e) => updateV({ sku: e.target.value })} placeholder="Variant SKU" style={{ padding: "7px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }} />
-                    <input type="number" min="0" value={v.price ?? ""} onChange={(e) => updateV({ price: e.target.value })} placeholder="Price (৳)" style={{ padding: "7px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }} />
-                    <input type="number" min="0" value={v.discountPrice ?? ""} onChange={(e) => updateV({ discountPrice: e.target.value })} placeholder="Sale (৳)" style={{ padding: "7px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }} />
-                    <input type="number" min="0" value={v.stock ?? ""} onChange={(e) => updateV({ stock: e.target.value })} placeholder="Stock" style={{ padding: "7px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }} />
+                    <div>
+                      <label style={{ display: "block", fontSize: "10px", fontWeight: "800", color: "#9d174d", marginBottom: "2px" }}>Shade / Variant Name *</label>
+                      <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                        {(v.optionType === "Shade" || v.optionType === "Color") && (
+                          <input type="color" value={v.shadeColor || "#e63b7a"} onChange={(e) => updateV({ shadeColor: e.target.value })} style={{ width: "30px", height: "30px", border: "1px solid #cbd5e1", borderRadius: "5px", cursor: "pointer", padding: 0 }} />
+                        )}
+                        <input value={v.name} onChange={(e) => updateV({ name: e.target.value })} placeholder="e.g. 01 Rose Pink / 30ml" style={{ flex: 1, minWidth: 0, padding: "7px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12.5px", fontWeight: "700" }} />
+                      </div>
+                    </div>
 
-                    <select value={v.status || "Active"} onChange={(e) => updateV({ status: e.target.value as any })} style={{ padding: "7px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700" }}>
-                      <option value="Active">🟢 Available</option>
-                      <option value="OutOfStock">🟡 Out of Stock</option>
-                      <option value="Disabled">🔴 Disabled</option>
-                    </select>
+                    <div>
+                      <label style={{ display: "block", fontSize: "10px", fontWeight: "800", color: "#475569", marginBottom: "2px" }}>Variant SKU</label>
+                      <input value={v.sku || ""} onChange={(e) => updateV({ sku: e.target.value })} placeholder="Variant SKU" style={{ width: "100%", padding: "7px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }} />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "10px", fontWeight: "800", color: "#475569", marginBottom: "2px" }}>Price (৳)</label>
+                      <input type="number" min="0" value={v.price ?? ""} onChange={(e) => updateV({ price: e.target.value })} placeholder="Price (৳)" style={{ width: "100%", padding: "7px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }} />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "10px", fontWeight: "800", color: "#475569", marginBottom: "2px" }}>Sale (৳)</label>
+                      <input type="number" min="0" value={v.discountPrice ?? ""} onChange={(e) => updateV({ discountPrice: e.target.value })} placeholder="Sale (৳)" style={{ width: "100%", padding: "7px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }} />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "10px", fontWeight: "800", color: "#475569", marginBottom: "2px" }}>Stock</label>
+                      <input type="number" min="0" value={v.stock ?? ""} onChange={(e) => updateV({ stock: e.target.value })} placeholder="Stock" style={{ width: "100%", padding: "7px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }} />
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "10px", fontWeight: "800", color: "#475569", marginBottom: "2px" }}>Status</label>
+                      <select value={v.status || "Active"} onChange={(e) => updateV({ status: e.target.value as any })} style={{ width: "100%", padding: "7px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700" }}>
+                        <option value="Active">🟢 Available</option>
+                        <option value="OutOfStock">🟡 Out of Stock</option>
+                        <option value="Disabled">🔴 Disabled</option>
+                      </select>
+                    </div>
 
                     <button
                       type="button"
                       onClick={() => setForm((prev) => ({ ...prev, variants: prev.variants.filter((_, i) => i !== vIdx) }))}
-                      style={{ backgroundColor: "#fee2e2", color: "#dc2626", border: "none", padding: "7px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
+                      style={{ backgroundColor: "#fee2e2", color: "#dc2626", border: "none", padding: "8px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
                     >
                       🗑️ Remove
                     </button>

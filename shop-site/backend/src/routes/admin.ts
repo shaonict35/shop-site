@@ -239,7 +239,11 @@ router.get("/users", authenticateJWT as any, requirePermission("users.manage") a
         hasCustomPermissions: customPerms !== null,
         status: data.status || "Active",
         avatarUrl: data.avatarUrl || data.imageUrl || data.photoURL || data.image || null,
-        points: data.points || 0,
+        points: isStaffRole(effRole) ? 0 : (data.points || 0),
+        address: data.address || "",
+        city: data.city || "",
+        area: data.area || "",
+        isVerified: Boolean(data.isVerified),
         createdAt: data.createdAt,
       });
     }
@@ -306,6 +310,8 @@ router.post(["/staff", "/users"], authenticateJWT as any, requirePermission("use
     const defaultAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(name.trim())}&background=${["Admin", "SuperAdmin"].includes(userRole) ? "7c3aed" : "e63b7a"}&color=fff&bold=true`;
     const finalAvatar = avatarUrl || imageUrl || defaultAvatar;
 
+    const finalPoints = staffAccount ? 0 : Math.max(0, Math.round(Number(points || 0)));
+
     // 1. Save directly into Prisma User table
     await prisma.user.create({
       data: {
@@ -316,7 +322,7 @@ router.post(["/staff", "/users"], authenticateJWT as any, requirePermission("use
         phone: phone.trim(),
         role: userRole,
         status: initialStatus,
-        points: Number(points || 0),
+        points: finalPoints,
       }
     });
 
@@ -336,7 +342,7 @@ router.post(["/staff", "/users"], authenticateJWT as any, requirePermission("use
       phone: phone.trim(),
       role: userRole,
       status: initialStatus,
-      points: Number(points || 0),
+      points: finalPoints,
       avatarUrl: finalAvatar,
       createdAt: new Date().toISOString(),
     };
@@ -444,8 +450,13 @@ const handleUpdateUserOrStaff = async (req: AuthenticatedRequest, res: Response)
     if (phone !== undefined) updatePayload.phone = phone ? String(phone).trim() : null;
     if (updatedRole && hasUsersPerm) updatePayload.role = updatedRole;
     if (status && hasUsersPerm) updatePayload.status = status;
-    // Security Fix: Only authorized user managers can adjust customer/user reward points directly
-    if (points !== undefined && hasUsersPerm) {
+    const targetFinalRole = updatedRole || targetPrevRole;
+    const targetIsStaff = isStaffRole(targetFinalRole);
+
+    // Security Fix: Only Customers hold GlowPoints (staff/admin accounts strictly have 0 points)
+    if (targetIsStaff) {
+      updatePayload.points = 0;
+    } else if (points !== undefined && hasUsersPerm) {
       const nextPoints = Math.max(0, Math.round(Number(points)));
       const prevPoints = Number(userData.points || 0);
       updatePayload.points = nextPoints;
@@ -695,6 +706,12 @@ router.get("/customers", authenticateJWT as any, requirePermission("customers.vi
         name: c.name,
         email: c.email,
         phone: c.phone,
+        address: c.address || "",
+        city: c.city || "",
+        area: c.area || "",
+        points: c.points || 0,
+        role: "Customer",
+        isVerified: Boolean(c.isVerified),
         status: c.status,
         totalOrders,
         totalSpent,

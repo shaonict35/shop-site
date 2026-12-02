@@ -73,12 +73,18 @@ export default function LoginPage() {
         body: JSON.stringify({ 
           emailOrPhone: identifier, 
           password: password, 
-          recaptchaToken: captchaToken 
+          recaptchaToken: captchaToken,
+          isAdminLogin: false,
         }),
       });
 
       const data = await res.json();
-      if (res.ok && data.token) {
+      if (res.ok && data.token && data.user) {
+        const loginRole = String(data.user.role || "Customer").trim().toLowerCase();
+        if (loginRole !== "customer" && loginRole !== "user") {
+          setErrorMsg("অ্যাডমিন / স্টাফ অ্যাকাউন্ট দিয়ে কাস্টমার পোর্টালে লগইন করা যাবে না। অনুগ্রহ করে কাস্টমার অ্যাকাউন্ট ব্যবহার করুন।");
+          return;
+        }
         login(data.user, data.token);
         setSuccessMsg("লগইন সফল হয়েছে! ড্যাশবোর্ডে প্রবেশ করা হচ্ছে...");
         setTimeout(() => {

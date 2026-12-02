@@ -58,6 +58,12 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+const isCustomerRole = (role?: string | null) => {
+  if (!role) return true;
+  const r = String(role).trim().toLowerCase();
+  return r === "customer" || r === "user";
+};
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<any | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -90,15 +96,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const savedCart = localStorage.getItem("gg_cart");
       const savedWishlist = localStorage.getItem("gg_wishlist");
 
-      if (savedToken) {
-        setToken(savedToken);
-      }
       if (savedUser && savedUser.trim() && savedUser !== "undefined" && savedUser !== "null") {
         try {
-          setUser(JSON.parse(savedUser));
+          const parsedUser = JSON.parse(savedUser);
+          if (isCustomerRole(parsedUser?.role)) {
+            setUser(parsedUser);
+            if (savedToken) setToken(savedToken);
+          } else {
+            localStorage.removeItem("gg_token");
+            localStorage.removeItem("gg_user");
+          }
         } catch (e) {
+          localStorage.removeItem("gg_token");
           localStorage.removeItem("gg_user");
         }
+      } else if (savedToken) {
+        setToken(savedToken);
       }
       if (savedCart && savedCart.trim() && savedCart !== "undefined" && savedCart !== "null") {
         try {
@@ -134,6 +147,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [wishlist]);
 
   const login = (userData: any, userToken: string) => {
+    if (!isCustomerRole(userData?.role)) {
+      console.warn("Blocked non-customer user from Customer AppContext session.");
+      return;
+    }
     setUser(userData);
     setToken(userToken);
     setCheckoutName(userData.name);

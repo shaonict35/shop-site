@@ -22,10 +22,9 @@ const getAuthHeader = (explicitToken?: string | null): Record<string, string> =>
   let activeToken = explicitToken;
   if (!activeToken && typeof window !== "undefined") {
     activeToken =
-      localStorage.getItem("gg_token") ||
+      localStorage.getItem("gg_admin_token") ||
       localStorage.getItem("glowgoodly_token") ||
       localStorage.getItem("glowgoodly_auth_token") ||
-      localStorage.getItem("token") ||
       "";
   }
   if (activeToken === "null" || activeToken === "undefined") {
@@ -53,6 +52,19 @@ const RBAC_ALL_PERMISSIONS = [
   { key: "settings.manage", label: "Manage Store Settings" },
   { key: "reports.view", label: "View Reports & Analytics" },
 ] as const;
+
+const RBAC_ROLE_WORK_DESC: Record<string, string> = {
+  SuperAdmin: "Full platform administration, user RBAC governance, store settings, catalog, orders, and financial analytics.",
+  ProductManager: "Creates and edits products, shade names, variant photos, categories, brands, and pricing.",
+  OrderManager: "Reviews orders, updates fulfillment stages, assigns couriers, handles returns/damage, and coordinates customers.",
+  InventoryManager: "Monitors product stock levels, cost pricing, restocks, and inventory audit logs.",
+  ContentManager: "Manages homepage hero slides, promotional banners, categories, blogs, and storefront visual layout.",
+  SupportStaff: "Handles customer inquiries, live support chat, reviews, and read-only order status assistance.",
+  Admin: "Senior store administrator managing catalog, orders, banners, customer support, and inventory.",
+  Manager: "Operations manager overseeing catalog, orders, store promotions, and daily fulfillment.",
+  Salesman: "Assists customers with orders, live support chat, and fulfillment updates.",
+  Rider: "Handles assigned parcel deliveries and courier status updates.",
+};
 
 const RBAC_ROLE_PRESETS: Record<string, string[]> = {
   SuperAdmin: RBAC_ALL_PERMISSIONS.map((p) => p.key),
@@ -92,7 +104,9 @@ const normalizeUiRole = (role?: string | null): string => {
 };
 
 export default function ValobasaAdminPanel() {
-  const { user, token, login, logout } = useApp();
+  useApp();
+  const [user, setAdminUser] = useState<any | null>(null);
+  const [token, setAdminToken] = useState<string | null>(null);
   const [mounted, setMounted] = useState<boolean>(false);
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [userPermissions, setUserPermissions] = useState<string[] | null>(null);
@@ -1847,6 +1861,10 @@ export default function ValobasaAdminPanel() {
 
   const [customersList, setCustomersList] = useState<any[]>([]);
   const [selectedCustomerModal, setSelectedCustomerModal] = useState<any | null>(null);
+  const [expandedCustomerRowId, setExpandedCustomerRowId] = useState<string | null>(null);
+  const [expandedStaffRowId, setExpandedStaffRowId] = useState<string | null>(null);
+  const [expandedUnifiedUserRowId, setExpandedUnifiedUserRowId] = useState<string | null>(null);
+  const [editingProductShades, setEditingProductShades] = useState<{ product: any; variants: any[]; saving?: boolean } | null>(null);
   const [editingBannerModal, setEditingBannerModal] = useState(false);
 
 
@@ -2015,21 +2033,23 @@ export default function ValobasaAdminPanel() {
       }
       const data = await res.json();
       if (res.ok && data.token && data.user) {
-        const userRole = (data.user.role || "").toLowerCase();
-        if (!["superadmin", "manager", "salesman", "admin"].includes(userRole)) {
+        const normRole = normalizeUiRole(data.user.role);
+        if (normRole === "Customer" || normRole === "User") {
           setLoginError("Access denied. Only Admin / Staff accounts can access this panel.");
           return;
         }
         if (typeof window !== "undefined") {
           sessionStorage.setItem("glowgoodly_admin_session", "active");
           sessionStorage.removeItem("glowgoodly_admin_logged_out");
+          localStorage.setItem("gg_admin_token", data.token);
+          localStorage.setItem("gg_admin_user", JSON.stringify(data.user));
           localStorage.setItem("glowgoodly_token", data.token);
           localStorage.setItem("glowgoodly_user", JSON.stringify(data.user));
-          localStorage.setItem("gg_token", data.token);
-          localStorage.setItem("gg_user", JSON.stringify(data.user));
         }
-        if (login) {
-          login(data.user, data.token);
+        setAdminUser(data.user);
+        setAdminToken(data.token);
+        if (Array.isArray(data.user.permissions)) {
+          setUserPermissions(data.user.permissions);
         }
         setIsAdmin(true);
         setActiveTab("dashboard");
@@ -2061,14 +2081,15 @@ export default function ValobasaAdminPanel() {
             if (normRole !== "Customer" && normRole !== "User") {
               sessionStorage.setItem("glowgoodly_admin_session", "active");
               sessionStorage.removeItem("glowgoodly_admin_logged_out");
+              localStorage.setItem("gg_admin_token", fbData.token);
+              localStorage.setItem("gg_admin_user", JSON.stringify(fbData.user));
               localStorage.setItem("glowgoodly_token", fbData.token);
               localStorage.setItem("glowgoodly_user", JSON.stringify(fbData.user));
-              localStorage.setItem("gg_token", fbData.token);
-              localStorage.setItem("gg_user", JSON.stringify(fbData.user));
+              setAdminUser(fbData.user);
+              setAdminToken(fbData.token);
               if (Array.isArray(fbData.user.permissions)) {
                 setUserPermissions(fbData.user.permissions);
               }
-              if (login) login(fbData.user, fbData.token);
               setIsAdmin(true);
               setActiveTab("dashboard");
               fetchAdminOrders();
@@ -2085,7 +2106,7 @@ export default function ValobasaAdminPanel() {
     }
   };
 
-  // Check admin session — strict auth guard (no auto-heal bypass)
+  // Check admin session — strict auth guard (isolated from Customer tokens)
   useEffect(() => {
     setMounted(true);
     if (typeof window === "undefined") return;
@@ -2097,22 +2118,23 @@ export default function ValobasaAdminPanel() {
         setActivationToken(tok);
       }
     } catch { }
-    const savedToken = localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token");
-    const savedUserStr = localStorage.getItem("glowgoodly_user") || localStorage.getItem("gg_user");
+    const savedToken = localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token");
+    const savedUserStr = localStorage.getItem("gg_admin_user") || localStorage.getItem("glowgoodly_user");
     const isLoggedOut = sessionStorage.getItem("glowgoodly_admin_logged_out") === "true";
 
-    let savedUser = user;
-    if (!savedUser && savedUserStr) {
+    let savedUser: any = null;
+    if (savedUserStr) {
       try { savedUser = JSON.parse(savedUserStr); } catch (e) { }
     }
 
     const normRole = normalizeUiRole(savedUser?.role);
     const isAdminRole = Boolean(savedUser?.role) && normRole !== "Customer" && normRole !== "User";
-    const isSessionActive = sessionStorage.getItem("glowgoodly_admin_session") === "active";
 
-    if (savedUser && isAdminRole && savedToken) {
+    if (savedUser && isAdminRole && savedToken && !isLoggedOut) {
       sessionStorage.setItem("glowgoodly_admin_session", "active");
       sessionStorage.removeItem("glowgoodly_admin_logged_out");
+      setAdminUser(savedUser);
+      setAdminToken(savedToken);
       setIsAdmin(true);
       if (Array.isArray(savedUser.permissions)) {
         setUserPermissions(savedUser.permissions);
@@ -2121,32 +2143,33 @@ export default function ValobasaAdminPanel() {
       fetch(`${API_BASE}/auth/me`, { headers: getAuthHeader(savedToken) })
         .then(async (r) => {
           if (r.status === 401 || r.status === 403) {
-            setIsAdmin(false);
-            if (logout) logout();
+            handleAdminLogout();
             return;
           }
           if (r.ok) {
             const d = await r.json();
             if (d?.user) {
+              const liveNormRole = normalizeUiRole(d.user.role);
+              if (liveNormRole === "Customer" || liveNormRole === "User") {
+                handleAdminLogout();
+                return;
+              }
+              setAdminUser(d.user);
               if (Array.isArray(d.user.permissions)) {
                 setUserPermissions(d.user.permissions);
               }
               try {
+                localStorage.setItem("gg_admin_user", JSON.stringify(d.user));
                 localStorage.setItem("glowgoodly_user", JSON.stringify(d.user));
-                localStorage.setItem("gg_user", JSON.stringify(d.user));
               } catch { }
             }
           }
         })
         .catch(() => { });
-    } else if (isSessionActive && (token || savedToken)) {
-      setIsAdmin(true);
-    } else if (isLoggedOut) {
-      setIsAdmin(false);
     } else {
       setIsAdmin(false);
     }
-  }, [user, token]);
+  }, []);
 
   // Periodic polling for unread Customer Live Chat messages
   useEffect(() => {
@@ -2611,18 +2634,19 @@ export default function ValobasaAdminPanel() {
 
   const handleAdminLogout = () => {
     if (typeof window !== "undefined") {
-      // Clear all session & token data so login screen shows
+      // Clear ONLY admin session & admin token data (keep Customer session completely separate)
       sessionStorage.removeItem("glowgoodly_admin_session");
       sessionStorage.setItem("glowgoodly_admin_logged_out", "true");
+      localStorage.removeItem("gg_admin_token");
+      localStorage.removeItem("gg_admin_user");
       localStorage.removeItem("glowgoodly_token");
       localStorage.removeItem("glowgoodly_user");
       localStorage.removeItem("glowgoodly_auth_token");
-      localStorage.removeItem("gg_token");
-      localStorage.removeItem("gg_user");
-      localStorage.removeItem("token");
     }
+    setAdminUser(null);
+    setAdminToken(null);
+    setUserPermissions(null);
     setIsAdmin(false);
-    logout();
   };
 
   // Inventory
@@ -2899,13 +2923,11 @@ export default function ValobasaAdminPanel() {
             email: updatePayload.email || user.email
           };
           if (typeof window !== "undefined") {
+            localStorage.setItem("gg_admin_user", JSON.stringify(updatedUser));
             localStorage.setItem("glowgoodly_user", JSON.stringify(updatedUser));
-            localStorage.setItem("gg_user", JSON.stringify(updatedUser));
             localStorage.setItem("glowgoodly_user_avatar", updatedUser.avatarUrl || "");
           }
-          if (login) {
-            login(updatedUser, token || "");
-          }
+          setAdminUser(updatedUser);
         }
 
         setEditingUser(null);
@@ -4341,7 +4363,7 @@ export default function ValobasaAdminPanel() {
   const fetchAdminCombos = async () => {
     setIsCombosLoading(true);
     try {
-      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token") || "" : "");
       const res = await fetch(`${API_BASE}/combos?all=true&t=${Date.now()}`, {
         headers: getAuthHeader(activeToken),
         cache: "no-store"
@@ -4431,7 +4453,7 @@ export default function ValobasaAdminPanel() {
     }
 
     try {
-      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token") || "" : "");
 
       const formData = new FormData();
       formData.append("title", comboForm.title.trim());
@@ -4519,7 +4541,7 @@ export default function ValobasaAdminPanel() {
   const handleDeleteCombo = async (id: string) => {
     if (!confirm("Are you sure you want to delete this combo?")) return;
     try {
-      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token") || "" : "");
       const res = await fetch(`${API_BASE}/admin/combos/${id}`, {
         method: "DELETE",
         headers: getAuthHeader(activeToken)
@@ -4541,7 +4563,7 @@ export default function ValobasaAdminPanel() {
     if (selectedComboIds.length === 0) return;
     if (!confirm(`Delete ${selectedComboIds.length} selected combos?`)) return;
     try {
-      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token") || "" : "");
       const res = await fetch(`${API_BASE}/admin/combos/bulk-delete`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
@@ -4563,7 +4585,7 @@ export default function ValobasaAdminPanel() {
 
   const handleToggleComboActive = async (c: any) => {
     try {
-      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token") || "" : "");
       const res = await fetch(`${API_BASE}/admin/combos/${c.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
@@ -4611,7 +4633,7 @@ export default function ValobasaAdminPanel() {
     e.preventDefault();
     setSettingsMessage("");
     try {
-      const activeAuthToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token") || localStorage.getItem("token") || "" : "");
+      const activeAuthToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token") || "" : "");
       const res = await fetch(`${API_BASE}/settings/bulk`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...getAuthHeader(activeAuthToken) },
@@ -5198,7 +5220,7 @@ export default function ValobasaAdminPanel() {
               <div style={{ backgroundColor: "#fef2f2", border: "1px solid #fecaca", borderRadius: "8px", padding: "12px", fontSize: "12.5px", color: "#991b1b" }}>
                 <strong>Signed in as:</strong> {user.name || user.email} ({user.role || "Customer"})
                 <p style={{ margin: "4px 0 8px 0", fontSize: "12px", color: "#b91c1c" }}>This account does not have administrative privileges.</p>
-                <button type="button" onClick={() => logout()} style={{ backgroundColor: "#dc2626", color: "#fff", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}>
+                <button type="button" onClick={() => handleAdminLogout()} style={{ backgroundColor: "#dc2626", color: "#fff", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}>
                   Sign Out &amp; Switch Account
                 </button>
               </div>
@@ -6719,86 +6741,194 @@ export default function ValobasaAdminPanel() {
           )}
           {/* 0.4 REGISTERED CUSTOMERS SIGNUP DATA */}
 
-          {activeTab === "customers-list" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-              <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-                  <div>
-                    <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>Registered Customers List</h2>
-                    <p style={{ color: "#64748b", fontSize: "13px", margin: "2px 0 0 0" }}>All customer signup records, phone numbers, delivery addresses, and account details saved in database.</p>
+          {activeTab === "customers-list" && (() => {
+            const customerOnlyRows = (
+              customersList.length > 0
+                ? customersList
+                : unifiedUsers.filter((u: any) => ["Customer", "User"].includes(normalizeUiRole(u.role)))
+            ).filter((c: any) => {
+              const r = normalizeUiRole(c.role || "Customer");
+              return r === "Customer" || r === "User";
+            });
+            return (
+              <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+                <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
+                    <div>
+                      <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>Registered Customers List</h2>
+                      <p style={{ color: "#64748b", fontSize: "13px", margin: "2px 0 0 0" }}>
+                        Customer signup records, contact details, address, and GlowPoints (strictly separated from Admin/Staff accounts). Click any customer&apos;s name for dropdown details.
+                      </p>
+                    </div>
+                    <div style={{ backgroundColor: "#f1f5f9", padding: "8px 16px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", color: "#e63b7a" }}>
+                      Total Customers: {customerOnlyRows.length}
+                    </div>
                   </div>
-                  <div style={{ backgroundColor: "#f1f5f9", padding: "8px 16px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", color: "#e63b7a" }}>
-                    Total Customers: {customersList.length}
+
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                      <thead>
+                        <tr style={{ backgroundColor: "#f8fafc", textAlign: "left", color: "#475569", borderBottom: "2px solid #e2e8f0" }}>
+                          <th style={{ padding: "12px" }}>Customer Name</th>
+                          <th style={{ padding: "12px" }}>Phone Number</th>
+                          <th style={{ padding: "12px" }}>Email</th>
+                          <th style={{ padding: "12px" }}>Address / City</th>
+                          <th style={{ padding: "12px" }}>GlowPoints</th>
+                          <th style={{ padding: "12px" }}>Signup Date</th>
+                          <th style={{ padding: "12px" }}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {customerOnlyRows.length === 0 ? (
+                          <tr><td colSpan={7} style={{ padding: "30px", textAlign: "center", color: "#94a3b8" }}>No registered customers found.</td></tr>
+                        ) : (
+                          customerOnlyRows.map((c: any) => {
+                            const isExpanded = expandedCustomerRowId === c.id;
+                            const custOrders = orders.filter((o: any) =>
+                              (c.id && o.customerId === c.id) ||
+                              (c.phone && o.customerPhone === c.phone) ||
+                              (c.email && o.customerEmail && o.customerEmail.toLowerCase() === c.email.toLowerCase())
+                            );
+                            const ptsVal = typeof c.points === "number" ? c.points : Number(c.points || 0);
+                            return (
+                              <React.Fragment key={c.id || c.email || c.phone}>
+                                <tr style={{ borderBottom: "1px solid #f1f5f9", backgroundColor: isExpanded ? "#fff5f8" : "transparent" }}>
+                                  <td style={{ padding: "12px", fontWeight: "800", color: "#0f172a" }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedCustomerRowId(isExpanded ? null : c.id)}
+                                      style={{
+                                        background: "none",
+                                        border: "none",
+                                        padding: 0,
+                                        cursor: "pointer",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: "6px",
+                                        fontWeight: "800",
+                                        fontSize: "13px",
+                                        color: isExpanded ? "#be185d" : "#0f172a",
+                                        textAlign: "left",
+                                      }}
+                                    >
+                                      <span>{c.name || "Unnamed Customer"}</span>
+                                      <span style={{ fontSize: "11px", color: "#e63b7a", transition: "transform 0.2s", transform: isExpanded ? "rotate(180deg)" : "rotate(0deg)" }}>▾</span>
+                                    </button>
+                                  </td>
+                                  <td style={{ padding: "12px", fontWeight: "700", color: "#2563eb" }}>{c.phone || "—"}</td>
+                                  <td style={{ padding: "12px", color: "#475569" }}>{c.email || "N/A"}</td>
+                                  <td style={{ padding: "12px", color: "#475569" }}>
+                                    {[c.address, c.area, c.city].filter(Boolean).join(", ") || "Dhaka, Bangladesh"}
+                                  </td>
+                                  <td style={{ padding: "12px", fontWeight: "800", color: "#166534" }}>{ptsVal} pts</td>
+                                  <td style={{ padding: "12px", color: "#64748b" }}>{c.createdAt ? new Date(c.createdAt).toLocaleDateString() : "N/A"}</td>
+                                  <td style={{ padding: "12px" }}>
+                                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setExpandedCustomerRowId(isExpanded ? null : c.id)}
+                                        style={{ backgroundColor: isExpanded ? "#be185d" : "#fdf2f8", color: isExpanded ? "#fff" : "#be185d", border: "1px solid #fbcfe8", padding: "5px 10px", borderRadius: "6px", fontWeight: "800", fontSize: "11.5px", cursor: "pointer" }}
+                                      >
+                                        {isExpanded ? "Hide Info ▴" : "Panel Info ▾"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedCustomerModal(c)}
+                                        style={{ backgroundColor: "#eff6ff", color: "#2563eb", border: "none", padding: "6px 12px", borderRadius: "6px", fontWeight: "800", fontSize: "11.5px", cursor: "pointer" }}
+                                      >
+                                        View Modal
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                                {isExpanded && (
+                                  <tr style={{ backgroundColor: "#fffbfc", borderBottom: "2px solid #fbcfe8" }}>
+                                    <td colSpan={7} style={{ padding: "16px 20px" }}>
+                                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "12px", fontSize: "12.5px", backgroundColor: "#ffffff", border: "1px solid #fbcfe8", borderRadius: "10px", padding: "14px 16px" }}>
+                                        <div>
+                                          <div style={{ fontSize: "11px", fontWeight: "800", color: "#9d174d", textTransform: "uppercase", marginBottom: "4px" }}>Customer Signup Profile</div>
+                                          <div><strong>Name:</strong> {c.name}</div>
+                                          <div><strong>Phone:</strong> {c.phone || "N/A"}</div>
+                                          <div><strong>Email:</strong> {c.email || "N/A"}</div>
+                                          <div><strong>Verified:</strong> {c.isVerified ? "✅ Email Verified" : "⏳ Pending OTP"}</div>
+                                        </div>
+                                        <div>
+                                          <div style={{ fontSize: "11px", fontWeight: "800", color: "#9d174d", textTransform: "uppercase", marginBottom: "4px" }}>Delivery Address &amp; Status</div>
+                                          <div><strong>Address:</strong> {c.address || "Not provided yet"}</div>
+                                          <div><strong>Area / City:</strong> {[c.area, c.city || "Dhaka"].filter(Boolean).join(", ")}</div>
+                                          <div><strong>Account Status:</strong> {c.status || "Active"}</div>
+                                          <div><strong>Signup Time:</strong> {c.createdAt ? new Date(c.createdAt).toLocaleString() : "N/A"}</div>
+                                        </div>
+                                        <div>
+                                          <div style={{ fontSize: "11px", fontWeight: "800", color: "#9d174d", textTransform: "uppercase", marginBottom: "4px" }}>Customer Panel Summary &amp; Points</div>
+                                          <div><strong>GlowPoints Balance:</strong> <span style={{ color: "#15803d", fontWeight: "900" }}>{ptsVal} Points</span></div>
+                                          <div><strong>Orders Placed:</strong> {c.totalOrders ?? custOrders.length} ({c.incompleteOrders ?? 0} pending/cancelled)</div>
+                                          <div><strong>Total Spent:</strong> ৳{c.totalSpent ?? custOrders.reduce((s: number, o: any) => s + Number(o.total || 0), 0)}</div>
+                                          <div><strong>Fraud Risk:</strong> {c.fraudRisk || "Low"}</div>
+                                        </div>
+                                        <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: "6px" }}>
+                                          <button
+                                            type="button"
+                                            onClick={() => navigateTo("recent-orders")}
+                                            style={{ backgroundColor: "#0f172a", color: "#fff", border: "none", padding: "7px 12px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
+                                          >
+                                            📦 Go to Orders Panel
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditingUser({ ...c, role: "Customer", points: ptsVal })}
+                                            style={{ backgroundColor: "#dcfce7", color: "#166534", border: "1px solid #86efac", padding: "7px 12px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
+                                          >
+                                            ✨ Edit Customer / GlowPoints
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setSelectedCustomerModal(c)}
+                                            style={{ backgroundColor: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe", padding: "7px 12px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
+                                          >
+                                            🔍 Full Modal Summary
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </React.Fragment>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
 
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-                    <thead>
-                      <tr style={{ backgroundColor: "#f8fafc", textAlign: "left", color: "#475569", borderBottom: "2px solid #e2e8f0" }}>
-                        <th style={{ padding: "12px" }}>Customer Name</th>
-                        <th style={{ padding: "12px" }}>Phone Number</th>
-                        <th style={{ padding: "12px" }}>Email</th>
-                        <th style={{ padding: "12px" }}>Address / City</th>
-                        <th style={{ padding: "12px" }}>GlowPoints</th>
-                        <th style={{ padding: "12px" }}>Signup Date</th>
-                        <th style={{ padding: "12px" }}>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {customersList.length === 0 ? (
-                        <tr><td colSpan={7} style={{ padding: "30px", textAlign: "center", color: "#94a3b8" }}>No registered customers found.</td></tr>
-                      ) : (
-                        customersList.map((c: any) => (
-                          <tr key={c.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                            <td style={{ padding: "12px", fontWeight: "800", color: "#0f172a" }}>{c.name}</td>
-                            <td style={{ padding: "12px", fontWeight: "700", color: "#2563eb" }}>{c.phone}</td>
-                            <td style={{ padding: "12px", color: "#475569" }}>{c.email || "N/A"}</td>
-                            <td style={{ padding: "12px", color: "#475569" }}>{c.address || c.city || "Dhaka, Bangladesh"}</td>
-                            <td style={{ padding: "12px", fontWeight: "800", color: "#166534" }}>{c.points || 100} pts</td>
-                            <td style={{ padding: "12px", color: "#64748b" }}>{c.createdAt ? new Date(c.createdAt).toLocaleDateString() : "N/A"}</td>
-                            <td style={{ padding: "12px" }}>
-                              <button
-                                onClick={() => setSelectedCustomerModal(c)}
-                                style={{ backgroundColor: "#eff6ff", color: "#2563eb", border: "none", padding: "6px 12px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer" }}
-                              >
-                                View Details
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                {/* Customer Details Modal Popup */}
+                {selectedCustomerModal && (
+                  <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.5)", zIndex: 99999, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
+                    <div style={{ backgroundColor: "#ffffff", padding: "28px", borderRadius: "14px", width: "100%", maxWidth: "550px", boxShadow: "0 20px 50px rgba(0,0,0,0.2)" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #cbd5e1", paddingBottom: "12px", marginBottom: "18px" }}>
+                        <h3 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>Customer Profile Details</h3>
+                        <button onClick={() => setSelectedCustomerModal(null)} style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b" }}>✕</button>
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "13.5px" }}>
+                        <div><strong style={{ color: "#475569" }}>Full Name:</strong> <span style={{ color: "#0f172a", fontWeight: "700" }}>{selectedCustomerModal.name}</span></div>
+                        <div><strong style={{ color: "#475569" }}>Phone Number:</strong> <span style={{ color: "#2563eb", fontWeight: "700" }}>{selectedCustomerModal.phone}</span></div>
+                        <div><strong style={{ color: "#475569" }}>Email Address:</strong> <span style={{ color: "#0f172a" }}>{selectedCustomerModal.email || "N/A"}</span></div>
+                        <div><strong style={{ color: "#475569" }}>Delivery Address:</strong> <span style={{ color: "#0f172a" }}>{selectedCustomerModal.address || "Not specified yet"}</span></div>
+                        <div><strong style={{ color: "#475569" }}>City / Area:</strong> <span style={{ color: "#0f172a" }}>{[selectedCustomerModal.area, selectedCustomerModal.city || "Dhaka"].filter(Boolean).join(", ")}</span></div>
+                        <div><strong style={{ color: "#475569" }}>Account Status:</strong> <span style={{ backgroundColor: "#dcfce7", color: "#166534", padding: "2px 8px", borderRadius: "10px", fontWeight: "800", fontSize: "11px" }}>{selectedCustomerModal.status || "Active Customer"}</span></div>
+                        <div><strong style={{ color: "#475569" }}>GlowPoints Balance:</strong> <span style={{ color: "#166534", fontWeight: "800" }}>{selectedCustomerModal.points ?? 0} Points</span></div>
+                        <div><strong style={{ color: "#475569" }}>Signup Date:</strong> <span style={{ color: "#64748b" }}>{selectedCustomerModal.createdAt ? new Date(selectedCustomerModal.createdAt).toLocaleString() : "N/A"}</span></div>
+                      </div>
+                      <div style={{ marginTop: "20px", display: "flex", justifyContent: "flex-end" }}>
+                        <button onClick={() => setSelectedCustomerModal(null)} style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 24px", borderRadius: "6px", fontWeight: "800", cursor: "pointer" }}>Close Window</button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
-
-              {/* Customer Details Modal Popup */}
-              {selectedCustomerModal && (
-                <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.5)", zIndex: 99999, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
-                  <div style={{ backgroundColor: "#ffffff", padding: "28px", borderRadius: "14px", width: "100%", maxWidth: "550px", boxShadow: "0 20px 50px rgba(0,0,0,0.2)" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #cbd5e1", paddingBottom: "12px", marginBottom: "18px" }}>
-                      <h3 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>Customer Profile Details</h3>
-                      <button onClick={() => setSelectedCustomerModal(null)} style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b" }}>✕</button>
-                    </div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "13.5px" }}>
-                      <div><strong style={{ color: "#475569" }}>Full Name:</strong> <span style={{ color: "#0f172a", fontWeight: "700" }}>{selectedCustomerModal.name}</span></div>
-                      <div><strong style={{ color: "#475569" }}>Phone Number:</strong> <span style={{ color: "#2563eb", fontWeight: "700" }}>{selectedCustomerModal.phone}</span></div>
-                      <div><strong style={{ color: "#475569" }}>Email Address:</strong> <span style={{ color: "#0f172a" }}>{selectedCustomerModal.email || "N/A"}</span></div>
-                      <div><strong style={{ color: "#475569" }}>Delivery Address:</strong> <span style={{ color: "#0f172a" }}>{selectedCustomerModal.address || "Not specified yet"}</span></div>
-                      <div><strong style={{ color: "#475569" }}>City / District:</strong> <span style={{ color: "#0f172a" }}>{selectedCustomerModal.city || "Dhaka"}</span></div>
-                      <div><strong style={{ color: "#475569" }}>Account Status:</strong> <span style={{ backgroundColor: "#dcfce7", color: "#166534", padding: "2px 8px", borderRadius: "10px", fontWeight: "800", fontSize: "11px" }}>{selectedCustomerModal.status || "Active Customer"}</span></div>
-                      <div><strong style={{ color: "#475569" }}>GlowPoints Balance:</strong> <span style={{ color: "#166534", fontWeight: "800" }}>{selectedCustomerModal.points || 100} Points</span></div>
-                      <div><strong style={{ color: "#475569" }}>Signup Date:</strong> <span style={{ color: "#64748b" }}>{selectedCustomerModal.createdAt ? new Date(selectedCustomerModal.createdAt).toLocaleString() : "N/A"}</span></div>
-                    </div>
-                    <div style={{ marginTop: "20px", display: "flex", justifyContent: "flex-end" }}>
-                      <button onClick={() => setSelectedCustomerModal(null)} style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 24px", borderRadius: "6px", fontWeight: "800", cursor: "pointer" }}>Close Window</button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+            );
+          })()}
           {/* 0.5 HOME BANNERS & HERO SLIDES MANAGEMENT */}
 
 
@@ -8747,36 +8877,115 @@ export default function ValobasaAdminPanel() {
                           </td>
                         </tr>
                       ) : (
-                        staffList.filter(s => (s.role || "").toLowerCase() !== "customer").map((st: any) => (
-                          <tr key={st.id || st.email} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                            <td style={{ padding: "12px 14px" }}>
-                              <img
-                                src={st.avatarUrl || st.imageUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"}
-                                alt={st.name}
-                                style={{ width: "36px", height: "36px", borderRadius: "50%", objectFit: "cover", border: "1.5px solid #e2e8f0" }}
-                              />
-                            </td>
-                            <td style={{ padding: "12px 14px", fontWeight: "700", color: "#0f172a" }}>{st.name || "Admin Staff"}</td>
-                            <td style={{ padding: "12px 14px", color: "#2563eb", fontWeight: "600" }}>{st.email || st.phone}</td>
-                            <td style={{ padding: "12px 14px" }}>
-                              <span style={{ backgroundColor: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe", padding: "2px 10px", borderRadius: "12px", fontSize: "11px", fontWeight: "800" }}>
-                                {st.role || "Admin"}
-                              </span>
-                            </td>
-                            <td style={{ padding: "12px 14px" }}>
-                              <span style={{ backgroundColor: "#dcfce7", color: "#166534", padding: "2px 8px", borderRadius: "10px", fontWeight: "800", fontSize: "11px" }}>Active</span>
-                            </td>
-                            <td style={{ padding: "12px 14px", textAlign: "center" }}>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteUser(st.id, st.name || st.email)}
-                                style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "5px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}
-                              >
-                                Delete
-                              </button>
-                            </td>
-                          </tr>
-                        ))
+                        staffList.filter(s => (s.role || "").toLowerCase() !== "customer").map((st: any) => {
+                          const staffKey = st.id || st.email;
+                          const isExpanded = expandedStaffRowId === staffKey;
+                          const stNormRole = normalizeUiRole(st.role || "Admin");
+                          const stPerms: string[] = Array.isArray(st.permissions)
+                            ? st.permissions
+                            : (RBAC_ROLE_PRESETS[stNormRole] || []);
+                          return (
+                            <React.Fragment key={staffKey}>
+                              <tr style={{ borderBottom: "1px solid #f1f5f9", backgroundColor: isExpanded ? "#faf5ff" : "transparent" }}>
+                                <td style={{ padding: "12px 14px" }}>
+                                  <img
+                                    src={st.avatarUrl || st.imageUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"}
+                                    alt={st.name}
+                                    style={{ width: "36px", height: "36px", borderRadius: "50%", objectFit: "cover", border: "1.5px solid #e2e8f0" }}
+                                  />
+                                </td>
+                                <td style={{ padding: "12px 14px", fontWeight: "700", color: "#0f172a" }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedStaffRowId(isExpanded ? null : staffKey)}
+                                    style={{
+                                      background: "none",
+                                      border: "none",
+                                      padding: 0,
+                                      cursor: "pointer",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "6px",
+                                      fontWeight: "800",
+                                      fontSize: "13px",
+                                      color: isExpanded ? "#7e22ce" : "#0f172a",
+                                    }}
+                                  >
+                                    <span>{st.name || "Admin Staff"}</span>
+                                    <span style={{ fontSize: "11px", color: "#7e22ce", transform: isExpanded ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s" }}>▾</span>
+                                  </button>
+                                </td>
+                                <td style={{ padding: "12px 14px", color: "#2563eb", fontWeight: "600" }}>{st.email || st.phone}</td>
+                                <td style={{ padding: "12px 14px" }}>
+                                  <span style={{ backgroundColor: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe", padding: "2px 10px", borderRadius: "12px", fontSize: "11px", fontWeight: "800" }}>
+                                    {st.role || "Admin"}
+                                  </span>
+                                </td>
+                                <td style={{ padding: "12px 14px" }}>
+                                  <span style={{ backgroundColor: st.status === "Disabled" ? "#fee2e2" : "#dcfce7", color: st.status === "Disabled" ? "#dc2626" : "#166534", padding: "2px 8px", borderRadius: "10px", fontWeight: "800", fontSize: "11px" }}>
+                                    {st.status || "Active"}
+                                  </span>
+                                </td>
+                                <td style={{ padding: "12px 14px", textAlign: "center" }}>
+                                  <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedStaffRowId(isExpanded ? null : staffKey)}
+                                      style={{ backgroundColor: isExpanded ? "#7e22ce" : "#faf5ff", color: isExpanded ? "#fff" : "#7e22ce", border: "1px solid #d8b4fe", padding: "5px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}
+                                    >
+                                      {isExpanded ? "Hide Work ▴" : "Work & Role ▾"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteUser(st.id, st.name || st.email)}
+                                      style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "5px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}
+                                    >
+                                      Delete
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                              {isExpanded && (
+                                <tr style={{ backgroundColor: "#fdfbff", borderBottom: "2px solid #e9d5ff" }}>
+                                  <td colSpan={6} style={{ padding: "14px 18px" }}>
+                                    <div style={{ backgroundColor: "#ffffff", border: "1px solid #e9d5ff", borderRadius: "10px", padding: "14px 16px" }}>
+                                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", flexWrap: "wrap", gap: "8px" }}>
+                                        <div>
+                                          <span style={{ fontSize: "12px", fontWeight: "900", color: "#6b21a8", textTransform: "uppercase" }}>
+                                            🛡️ Admin / Staff Assigned Work ({stNormRole})
+                                          </span>
+                                          <p style={{ margin: "3px 0 0 0", fontSize: "12px", color: "#475569" }}>
+                                            {RBAC_ROLE_WORK_DESC[stNormRole] || "Store administrative operations."}
+                                          </p>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingUser({ ...st, permissions: stPerms })}
+                                          style={{ backgroundColor: "#7c3aed", color: "#fff", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "11px", fontWeight: "800", cursor: "pointer" }}
+                                        >
+                                          ✏️ Edit Work Permissions
+                                        </button>
+                                      </div>
+                                      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" }}>
+                                        {stPerms.map((pKey) => {
+                                          const labelObj = RBAC_ALL_PERMISSIONS.find((x) => x.key === pKey);
+                                          return (
+                                            <span
+                                              key={pKey}
+                                              style={{ backgroundColor: "#f3e8ff", color: "#6b21a8", border: "1px solid #d8b4fe", padding: "3px 9px", borderRadius: "999px", fontSize: "11px", fontWeight: "700" }}
+                                            >
+                                              ✓ {labelObj?.label || pKey}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -11850,9 +12059,9 @@ export default function ValobasaAdminPanel() {
                                         <span style={{ fontSize: "10px", color: "#64748b", fontFamily: "monospace", backgroundColor: "#f1f5f9", padding: "1px 5px", borderRadius: "3px" }}>
                                           ID: {p.id.slice(0, 8)}...
                                         </span>
-                                        {variantCount > 1 && (
+                                        {variantCount > 0 && (
                                           <span style={{ fontSize: "10.5px", color: "#be185d", backgroundColor: "#fdf2f8", border: "1px solid #fbcfe8", padding: "1px 6px", borderRadius: "4px", fontWeight: "700" }}>
-                                            🎨 {variantCount} Shades
+                                            🎨 {p.variants.slice(0, 3).map((vx: any) => vx.name).join(" · ")}{variantCount > 3 ? ` (+${variantCount - 3})` : ""}
                                           </span>
                                         )}
                                       </div>
@@ -11891,6 +12100,17 @@ export default function ValobasaAdminPanel() {
                                     </td>
                                     <td style={{ textAlign: "center" }}>
                                       <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingProductShades({
+                                            product: p,
+                                            variants: Array.isArray(p.variants) ? p.variants.map((vx: any) => ({ ...vx })) : [],
+                                            saving: false,
+                                          })}
+                                          style={{ backgroundColor: "#fdf2f8", color: "#be185d", border: "1px solid #fbcfe8", padding: "5px 9px", borderRadius: "5px", fontSize: "11px", fontWeight: "800", cursor: "pointer" }}
+                                        >
+                                          🎨 Shades
+                                        </button>
                                         <button
                                           type="button"
                                           onClick={() => setEditingProduct({
@@ -13114,95 +13334,161 @@ export default function ValobasaAdminPanel() {
                     ) : (
                       filteredUsersList.map((u) => {
                         const roleUpper = (u.role || "Customer").toUpperCase();
+                        const normR = normalizeUiRole(u.role || "Customer");
+                        const isCust = normR === "Customer" || normR === "User";
                         const isSuper = ["SUPERADMIN", "ADMIN"].includes(roleUpper);
                         const isMgr = roleUpper === "MANAGER";
-                        const isStaff = ["SALESMAN", "STAFF"].includes(roleUpper);
+                        const isStaff = !isCust && !isSuper && !isMgr;
+                        const uKey = u.id || u.email;
+                        const isExpanded = expandedUnifiedUserRowId === uKey;
+                        const uPerms: string[] = Array.isArray(u.permissions)
+                          ? u.permissions
+                          : (RBAC_ROLE_PRESETS[normR] || []);
 
                         return (
-                          <tr key={u.id}>
-                            <td style={{ fontWeight: "700", color: "#1e293b" }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                                {u.avatarUrl ? (
-                                  <img
-                                    src={u.avatarUrl}
-                                    alt={u.name}
-                                    style={{ width: "34px", height: "34px", borderRadius: "50%", objectFit: "cover", border: "1.5px solid #cbd5e1" }}
-                                    onError={(e) => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(u.name || "U")}&background=e63b7a&color=fff&bold=true`; }}
-                                  />
-                                ) : (
-                                  <div
-                                    style={{
-                                      width: "34px",
-                                      height: "34px",
-                                      borderRadius: "50%",
-                                      backgroundColor: isSuper ? "#7e22ce" : isMgr ? "#2563eb" : isStaff ? "#e63b7a" : "#059669",
-                                      color: "#fff",
-                                      display: "flex",
-                                      alignItems: "center",
-                                      justifyContent: "center",
-                                      fontWeight: "800",
-                                      fontSize: "13px"
-                                    }}
-                                  >
-                                    {u.name ? u.name.charAt(0).toUpperCase() : "U"}
+                          <React.Fragment key={uKey}>
+                            <tr style={{ backgroundColor: isExpanded ? "#f8fafc" : "transparent" }}>
+                              <td style={{ fontWeight: "700", color: "#1e293b" }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                                  {u.avatarUrl ? (
+                                    <img
+                                      src={u.avatarUrl}
+                                      alt={u.name}
+                                      style={{ width: "34px", height: "34px", borderRadius: "50%", objectFit: "cover", border: "1.5px solid #cbd5e1" }}
+                                      onError={(e) => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(u.name || "U")}&background=e63b7a&color=fff&bold=true`; }}
+                                    />
+                                  ) : (
+                                    <div
+                                      style={{
+                                        width: "34px",
+                                        height: "34px",
+                                        borderRadius: "50%",
+                                        backgroundColor: isSuper ? "#7e22ce" : isMgr ? "#2563eb" : isStaff ? "#e63b7a" : "#059669",
+                                        color: "#fff",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        fontWeight: "800",
+                                        fontSize: "13px"
+                                      }}
+                                    >
+                                      {u.name ? u.name.charAt(0).toUpperCase() : "U"}
+                                    </div>
+                                  )}
+                                  <div>
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedUnifiedUserRowId(isExpanded ? null : uKey)}
+                                      style={{
+                                        background: "none",
+                                        border: "none",
+                                        padding: 0,
+                                        cursor: "pointer",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: "5px",
+                                        fontWeight: "800",
+                                        fontSize: "13px",
+                                        color: isExpanded ? "#7e22ce" : "#1e293b",
+                                        textAlign: "left",
+                                      }}
+                                    >
+                                      <span>{u.name}</span>
+                                      <span style={{ fontSize: "11px", color: isCust ? "#e63b7a" : "#7e22ce", transform: isExpanded ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s" }}>▾</span>
+                                    </button>
+                                    <div style={{ fontSize: "11px", color: "#94a3b8" }}>ID: {(u.id || "").slice(0, 8)}</div>
                                   </div>
-                                )}
-                                <div>
-                                  <div>{u.name}</div>
-                                  <div style={{ fontSize: "11px", color: "#94a3b8" }}>ID: {(u.id || "").slice(0, 8)}</div>
                                 </div>
-                              </div>
-                            </td>
-                            <td>{u.email}</td>
-                            <td>{u.phone || "—"}</td>
-                            <td>
-                              <span
-                                style={{
-                                  display: "inline-block",
-                                  padding: "3px 8px",
-                                  borderRadius: "12px",
-                                  fontSize: "11px",
-                                  fontWeight: "800",
-                                  backgroundColor: isSuper ? "#faf5ff" : isMgr ? "#eff6ff" : isStaff ? "#fdf2f8" : "#f0fdf4",
-                                  color: isSuper ? "#7e22ce" : isMgr ? "#2563eb" : isStaff ? "#e63b7a" : "#15803d",
-                                  border: `1px solid ${isSuper ? "#e9d5ff" : isMgr ? "#bfdbfe" : isStaff ? "#fbcfe8" : "#bbf7d0"}`
-                                }}
-                              >
-                                {u.role || "Customer"}
-                              </span>
-                            </td>
-                            <td style={{ textAlign: "center", fontWeight: "700" }}>{u.points || 0} pts</td>
-                            <td style={{ textAlign: "center" }}>
-                              <span className={`badge ${u.status === "Active" ? "badge-success" : u.status === "Suspicious" ? "badge-warning" : "badge-danger"}`}>
-                                {u.status || "Active"}
-                              </span>
-                            </td>
-                            <td style={{ textAlign: "center" }}>
-                              <div style={{ display: "flex", gap: "6px", justifyContent: "center", flexWrap: "wrap" }}>
-                                <button
-                                  onClick={() => setEditingUser({
-                                    ...u,
-                                    permissions: Array.isArray(u.permissions) ? u.permissions : (RBAC_ROLE_PRESETS[normalizeUiRole(u.role)] || []),
-                                  })}
-                                  style={{ backgroundColor: "#e2e8f0", color: "#1e293b", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
+                              </td>
+                              <td>{u.email}</td>
+                              <td>{u.phone || "—"}</td>
+                              <td>
+                                <span
+                                  style={{
+                                    display: "inline-block",
+                                    padding: "3px 8px",
+                                    borderRadius: "12px",
+                                    fontSize: "11px",
+                                    fontWeight: "800",
+                                    backgroundColor: isSuper ? "#faf5ff" : isMgr ? "#eff6ff" : isStaff ? "#fdf2f8" : "#f0fdf4",
+                                    color: isSuper ? "#7e22ce" : isMgr ? "#2563eb" : isStaff ? "#e63b7a" : "#15803d",
+                                    border: `1px solid ${isSuper ? "#e9d5ff" : isMgr ? "#bfdbfe" : isStaff ? "#fbcfe8" : "#bbf7d0"}`
+                                  }}
                                 >
-                                  Edit &amp; Perms
-                                </button>
-                                <button
-                                  onClick={() => handleUpdateUser(u.id, { status: (u.status || "Active") === "Disabled" ? "Active" : "Disabled" })}
-                                  style={{ backgroundColor: (u.status || "Active") === "Disabled" ? "#dcfce7" : "#fef3c7", color: (u.status || "Active") === "Disabled" ? "#166534" : "#92400e", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
-                                >
-                                  {(u.status || "Active") === "Disabled" ? "Enable" : "Disable"}
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteUser(u.id, u.name)}
-                                  style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
-                                >
-                                  Delete
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
+                                  {u.role || "Customer"}
+                                </span>
+                              </td>
+                              <td style={{ textAlign: "center", fontWeight: "700" }}>
+                                {isCust ? (
+                                  <span style={{ color: "#15803d" }}>{u.points || 0} pts</span>
+                                ) : (
+                                  <span style={{ fontSize: "11px", color: "#64748b", backgroundColor: "#f1f5f9", padding: "2px 8px", borderRadius: "10px", fontWeight: "700" }}>
+                                    N/A · Staff
+                                  </span>
+                                )}
+                              </td>
+                              <td style={{ textAlign: "center" }}>
+                                <span className={`badge ${u.status === "Active" ? "badge-success" : u.status === "Suspicious" ? "badge-warning" : "badge-danger"}`}>
+                                  {u.status || "Active"}
+                                </span>
+                              </td>
+                              <td style={{ textAlign: "center" }}>
+                                <div style={{ display: "flex", gap: "6px", justifyContent: "center", flexWrap: "wrap" }}>
+                                  <button
+                                    onClick={() => setEditingUser({
+                                      ...u,
+                                      permissions: uPerms,
+                                    })}
+                                    style={{ backgroundColor: "#e2e8f0", color: "#1e293b", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
+                                  >
+                                    Edit &amp; Perms
+                                  </button>
+                                  <button
+                                    onClick={() => handleUpdateUser(u.id, { status: (u.status || "Active") === "Disabled" ? "Active" : "Disabled" })}
+                                    style={{ backgroundColor: (u.status || "Active") === "Disabled" ? "#dcfce7" : "#fef3c7", color: (u.status || "Active") === "Disabled" ? "#166534" : "#92400e", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
+                                  >
+                                    {(u.status || "Active") === "Disabled" ? "Enable" : "Disable"}
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteUser(u.id, u.name)}
+                                    style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr style={{ backgroundColor: isCust ? "#fffbfc" : "#fdfbff", borderBottom: "2px solid #e2e8f0" }}>
+                                <td colSpan={7} style={{ padding: "12px 16px" }}>
+                                  {isCust ? (
+                                    <div style={{ backgroundColor: "#ffffff", border: "1px solid #fbcfe8", borderRadius: "8px", padding: "12px 14px", fontSize: "12.5px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "10px" }}>
+                                      <div><strong>Customer Signup Phone:</strong> {u.phone || "N/A"}</div>
+                                      <div><strong>Address / City:</strong> {[u.address, u.area, u.city || "Dhaka"].filter(Boolean).join(", ")}</div>
+                                      <div><strong>GlowPoints Balance:</strong> <span style={{ color: "#15803d", fontWeight: "800" }}>{u.points || 0} Points</span></div>
+                                      <div><strong>Account Joined:</strong> {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "N/A"}</div>
+                                    </div>
+                                  ) : (
+                                    <div style={{ backgroundColor: "#ffffff", border: "1px solid #e9d5ff", borderRadius: "8px", padding: "12px 14px" }}>
+                                      <div style={{ fontSize: "12px", fontWeight: "900", color: "#6b21a8", marginBottom: "4px" }}>
+                                        🛡️ Admin Work Scope ({normR}): {RBAC_ROLE_WORK_DESC[normR] || "Store administrative tasks."}
+                                      </div>
+                                      <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
+                                        {uPerms.map((pk) => {
+                                          const pInfo = RBAC_ALL_PERMISSIONS.find((x) => x.key === pk);
+                                          return (
+                                            <span key={pk} style={{ backgroundColor: "#f3e8ff", color: "#6b21a8", border: "1px solid #d8b4fe", padding: "2px 8px", borderRadius: "999px", fontSize: "11px", fontWeight: "700" }}>
+                                              ✓ {pInfo?.label || pk}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
                         );
                       })
                     )}
@@ -13314,10 +13600,16 @@ export default function ValobasaAdminPanel() {
                       </div>
                     </div>
                   )}
-                  <div>
-                    <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Loyalty Points</label>
-                    <input type="number" value={addUserForm.points} onChange={(e) => setAddUserForm({ ...addUserForm, points: e.target.value })} style={{ width: "100%", padding: "8px 12px", border: "1.5px solid #cbd5e1", borderRadius: "6px" }} />
-                  </div>
+                  {normalizeUiRole(addUserForm.role) === "Customer" ? (
+                    <div>
+                      <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>GlowPoints (Customers Only)</label>
+                      <input type="number" min="0" value={addUserForm.points} onChange={(e) => setAddUserForm({ ...addUserForm, points: e.target.value })} style={{ width: "100%", padding: "8px 12px", border: "1.5px solid #cbd5e1", borderRadius: "6px" }} />
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: "11.5px", color: "#64748b", backgroundColor: "#f8fafc", padding: "8px 10px", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
+                      🛡️ Staff / Admin accounts have 0 GlowPoints (GlowPoints apply strictly to Customer accounts).
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "8px" }}>
                   <button type="button" onClick={() => setShowAddUserModal(false)} style={{ backgroundColor: "#f1f5f9", padding: "10px 18px", border: "1px solid #cbd5e1", borderRadius: "8px", cursor: "pointer", fontWeight: "700", fontSize: "13px", color: "#475569" }}>Cancel</button>
@@ -13454,14 +13746,127 @@ export default function ValobasaAdminPanel() {
                     <input type="text" value={editingUser.avatarUrl || editingUser.imageUrl || ""} onChange={(e) => setEditingUser({ ...editingUser, avatarUrl: e.target.value })} placeholder="Or paste image URL..." style={{ width: "100%", padding: "6px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }} />
                     {(editingUser.avatarUrl || editingUser.imageUrl) && <img src={editingUser.avatarUrl || editingUser.imageUrl} alt="Preview" style={{ width: "45px", height: "45px", borderRadius: "50%", objectFit: "cover", marginTop: "8px", border: "2px solid #e63b7a" }} />}
                   </div>
-                  <div>
-                    <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Loyalty Points</label>
-                    <input type="number" value={editingUser.points || 0} onChange={(e) => setEditingUser({ ...editingUser, points: parseInt(e.target.value) || 0 })} style={{ width: "100%", padding: "8px 12px", border: "1.5px solid #cbd5e1", borderRadius: "6px" }} />
-                  </div>
+                  {normalizeUiRole(editingUser.role) === "Customer" ? (
+                    <div>
+                      <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>GlowPoints (Customers Only)</label>
+                      <input type="number" min="0" value={editingUser.points || 0} onChange={(e) => setEditingUser({ ...editingUser, points: parseInt(e.target.value) || 0 })} style={{ width: "100%", padding: "8px 12px", border: "1.5px solid #cbd5e1", borderRadius: "6px" }} />
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: "11.5px", color: "#64748b", backgroundColor: "#f8fafc", padding: "8px 10px", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
+                      🛡️ Staff / Admin accounts do not use Loyalty / GlowPoints.
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "8px" }}>
                   <button onClick={() => setEditingUser(null)} style={{ backgroundColor: "#f1f5f9", padding: "10px 18px", border: "1px solid #cbd5e1", borderRadius: "8px", cursor: "pointer", fontWeight: "700", fontSize: "13px", color: "#475569" }}>Cancel</button>
-                  <button onClick={() => handleUpdateUser(editingUser.id || user?.id || "superadmin", { name: editingUser.name, email: editingUser.email, phone: editingUser.phone, password: editingUser.password, role: editingUser.role, status: editingUser.status, points: editingUser.points, avatarUrl: editingUser.avatarUrl, permissions: editingUser.permissions })} style={{ backgroundColor: "#059669", color: "#fff", padding: "10px 20px", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: "800", fontSize: "13px", boxShadow: "0 4px 12px rgba(5,150,105,0.3)" }}>Save Changes &amp; Permissions</button>
+                  <button onClick={() => handleUpdateUser(editingUser.id || user?.id || "superadmin", { name: editingUser.name, email: editingUser.email, phone: editingUser.phone, password: editingUser.password, role: editingUser.role, status: editingUser.status, points: normalizeUiRole(editingUser.role) === "Customer" ? (editingUser.points || 0) : 0, avatarUrl: editingUser.avatarUrl, permissions: editingUser.permissions })} style={{ backgroundColor: "#059669", color: "#fff", padding: "10px 20px", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: "800", fontSize: "13px", boxShadow: "0 4px 12px rgba(5,150,105,0.3)" }}>Save Changes &amp; Permissions</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* QUICK SHADE NAME EDITOR MODAL (PRODUCTS PAGE) */}
+          {editingProductShades && (
+            <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 10000, padding: "16px" }}>
+              <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "14px", width: "100%", maxWidth: "560px", maxHeight: "85vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: "14px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #e2e8f0", paddingBottom: "10px" }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: "17px", fontWeight: "900", color: "#0f172a" }}>🎨 Edit Product Shade &amp; Variant Names</h3>
+                    <div style={{ fontSize: "12px", color: "#be185d", fontWeight: "700", marginTop: "2px" }}>{editingProductShades.product?.name}</div>
+                  </div>
+                  <button type="button" onClick={() => setEditingProductShades(null)} style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b" }}>✕</button>
+                </div>
+
+                {editingProductShades.variants.length === 0 ? (
+                  <div style={{ padding: "20px", textAlign: "center", color: "#64748b", fontSize: "13px" }}>
+                    No shades/variants found on this product. Click &ldquo;✏️ Edit&rdquo; to add new shades.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                    {editingProductShades.variants.map((vr: any, idx: number) => {
+                      const thumbUrl = (Array.isArray(vr.images) && vr.images[0]) || vr.imageUrl || editingProductShades.product?.images?.[idx + 1]?.url || editingProductShades.product?.images?.[0]?.url || "/placeholder-product.svg";
+                      return (
+                        <div key={vr.id || idx} style={{ display: "flex", alignItems: "center", gap: "12px", padding: "10px 12px", backgroundColor: "#fdf2f8", border: "1px solid #fbcfe8", borderRadius: "10px" }}>
+                          <img
+                            src={thumbUrl}
+                            alt={vr.name || `Shade ${idx + 1}`}
+                            style={{ width: "48px", height: "48px", borderRadius: "8px", objectFit: "contain", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", flexShrink: 0 }}
+                          />
+                          <div style={{ flex: 1 }}>
+                            <label style={{ display: "block", fontSize: "10.5px", fontWeight: "800", color: "#9d174d", marginBottom: "3px" }}>
+                              Shade / Variant Name #{idx + 1} (Shown below shade photo on details page)
+                            </label>
+                            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                              <input
+                                type="color"
+                                value={vr.shadeColor || "#e63b7a"}
+                                onChange={(e) => {
+                                  const next = [...editingProductShades.variants];
+                                  next[idx] = { ...next[idx], shadeColor: e.target.value };
+                                  setEditingProductShades({ ...editingProductShades, variants: next });
+                                }}
+                                style={{ width: "32px", height: "34px", padding: 0, border: "1px solid #cbd5e1", borderRadius: "6px", cursor: "pointer" }}
+                                title="Shade Color Dot"
+                              />
+                              <input
+                                type="text"
+                                value={vr.name || ""}
+                                onChange={(e) => {
+                                  const next = [...editingProductShades.variants];
+                                  next[idx] = { ...next[idx], name: e.target.value };
+                                  setEditingProductShades({ ...editingProductShades, variants: next });
+                                }}
+                                placeholder="e.g. 01 Rose Pink"
+                                style={{ flex: 1, padding: "8px 10px", borderRadius: "7px", border: "1.5px solid #f472b6", fontSize: "13px", fontWeight: "700", backgroundColor: "#ffffff" }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setEditingProductShades(null)}
+                    style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "9px 16px", borderRadius: "8px", fontWeight: "700", fontSize: "12.5px", cursor: "pointer" }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(editingProductShades.saving)}
+                    onClick={async () => {
+                      const targetProd = editingProductShades.product;
+                      setEditingProductShades((prev) => prev ? { ...prev, saving: true } : prev);
+                      try {
+                        const res = await fetch(`${API_BASE}/products/${targetProd.id}`, {
+                          method: "PUT",
+                          headers: { "Content-Type": "application/json", ...getAuthHeader() },
+                          body: JSON.stringify({ variants: editingProductShades.variants }),
+                        });
+                        if (res.ok) {
+                          clearAllCache();
+                          triggerGlobalDataSync();
+                          await fetchAdminProducts(true);
+                          setEditingProductShades(null);
+                          alert("Shade names updated! They are now live on the product details page.");
+                        } else {
+                          const err = await res.json().catch(() => ({}));
+                          alert(err.error || "Failed to save shade names.");
+                          setEditingProductShades((prev) => prev ? { ...prev, saving: false } : prev);
+                        }
+                      } catch (err: any) {
+                        alert(err?.message || "Failed to update shade names.");
+                        setEditingProductShades((prev) => prev ? { ...prev, saving: false } : prev);
+                      }
+                    }}
+                    style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "9px 18px", borderRadius: "8px", fontWeight: "800", fontSize: "12.5px", cursor: "pointer" }}
+                  >
+                    {editingProductShades.saving ? "Saving..." : "💾 Save Shade Names"}
+                  </button>
                 </div>
               </div>
             </div>

@@ -71,7 +71,7 @@ export default function CustomerAccountPage() {
 
   const getCustomerToken = () =>
     typeof window !== "undefined"
-      ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token") || localStorage.getItem("token"))
+      ? (localStorage.getItem("gg_token") || null)
       : null;
 
   const fetchStatsAndPoints = async () => {
@@ -188,7 +188,7 @@ export default function CustomerAccountPage() {
       setPwError("New password must be at least 6 characters.");
       return;
     }
-    const token = typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token") || localStorage.getItem("token")) : null;
+    const token = getCustomerToken();
     if (!token) return;
     setPwLoading(true);
     try {
@@ -223,7 +223,7 @@ export default function CustomerAccountPage() {
 
   const handleSaveAddress = async (e: React.FormEvent) => {
     e.preventDefault();
-    const token = localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token");
+    const token = getCustomerToken();
     if (!token) return;
     setSavingAddress(true);
     try {
@@ -268,7 +268,7 @@ export default function CustomerAccountPage() {
   useEffect(() => {
     let isMounted = true;
     const fetchAccountData = async () => {
-      const token = typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : null;
+      const token = getCustomerToken();
       try {
         const prodData = await fetchWithCache(`${API_BASE}/products`);
         if (isMounted && Array.isArray(prodData)) {
@@ -1344,7 +1344,7 @@ export default function CustomerAccountPage() {
                               <div style={{ display: "flex", gap: "10px" }}>
                                 <button 
                                   onClick={async () => {
-                                    const token = localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token");
+                                    const token = getCustomerToken();
                                     try {
                                       const res = await fetch(`${API_BASE}/orders/${ord.id}/customer-edit`, {
                                         method: "PUT",
@@ -1586,7 +1586,7 @@ export default function CustomerAccountPage() {
                 {showAddressForm ? (
                   <form onSubmit={async (e) => {
                     e.preventDefault();
-                    const token = localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token") || localStorage.getItem("token");
+                    const token = getCustomerToken();
                     if (!token) return;
                     setSavingAddress(true);
                     try {
@@ -1730,7 +1730,7 @@ export default function CustomerAccountPage() {
                             {!addr.isDefault && (
                               <button
                                 onClick={async () => {
-                                  const token = localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token") || localStorage.getItem("token");
+                                  const token = getCustomerToken();
                                   await fetch(`${API_BASE}/auth/addresses/${addr.id}/default`, { method: "PUT", headers: { Authorization: `Bearer ${token}` } });
                                   fetchStatsAndPoints();
                                 }}
@@ -1742,7 +1742,7 @@ export default function CustomerAccountPage() {
                             <button
                               onClick={async () => {
                                 if (!window.confirm("Delete this address?")) return;
-                                const token = localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token") || localStorage.getItem("token");
+                                const token = getCustomerToken();
                                 await fetch(`${API_BASE}/auth/addresses/${addr.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
                                 fetchStatsAndPoints();
                               }}

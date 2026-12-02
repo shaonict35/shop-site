@@ -341,10 +341,9 @@ export async function purgeLiteSpeedCache(
   let token = explicitToken || "";
   if (!token && typeof window !== "undefined") {
     token =
-      localStorage.getItem("gg_token") ||
+      localStorage.getItem("gg_admin_token") ||
       localStorage.getItem("glowgoodly_token") ||
       localStorage.getItem("glowgoodly_auth_token") ||
-      localStorage.getItem("token") ||
       "";
   }
   if (!token || token === "null" || token === "undefined") {
@@ -433,7 +432,7 @@ export function triggerGlobalDataSync() {
   // Auto Cache Clean: only send authenticated purge request when an admin session is active
   if (typeof window !== "undefined") {
     const isAdminSess = sessionStorage.getItem("glowgoodly_admin_session") === "active";
-    const hasTok = Boolean(localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token"));
+    const hasTok = Boolean(localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token"));
     if (isAdminSess && hasTok) {
       purgeLiteSpeedCache().catch(() => {});
     }

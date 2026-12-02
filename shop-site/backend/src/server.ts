@@ -1249,28 +1249,23 @@ app.get("/", (req, res) => {
 			width: 126px;
 			height: 126px;
 			border-radius: 50%;
-			background: radial-gradient(circle at 35% 35%, #ffffff 65%, #fff1f2 100%);
-			border: 2px solid rgba(255, 255, 255, 0.95);
+			background: radial-gradient(circle at 35% 35%, #ffffff 70%, #fff1f5 100%);
+			border: 2.5px solid rgba(255, 255, 255, 0.98);
 			display: flex;
-			flex-direction: column;
 			align-items: center;
 			justify-content: center;
-			box-shadow: 0 14px 38px rgba(226, 19, 110, 0.18), 0 0 0 6px rgba(255, 255, 255, 0.7);
+			overflow: hidden;
+			padding: 14px;
+			box-shadow: 0 14px 38px rgba(226, 19, 110, 0.18), 0 0 0 6px rgba(255, 255, 255, 0.72);
 			z-index: 5;
 			animation: floatPulse 3.5s ease-in-out infinite alternate;
 		}
 		.center-logo-disc img {
-			width: 72px;
-			height: 72px;
+			width: 92px;
+			height: 92px;
+			border-radius: 50%;
 			object-fit: contain;
-		}
-		.center-logo-text {
-			font-size: 10px;
-			font-weight: 900;
-			letter-spacing: 2px;
-			color: #0f172a;
-			text-transform: uppercase;
-			margin-top: 4px;
+			display: block;
 		}
 		@keyframes floatPulse {
 			0% {
@@ -1355,10 +1350,12 @@ app.get("/", (req, res) => {
 			.center-logo-disc {
 				width: 100px;
 				height: 100px;
+				padding: 11px;
 			}
 			.center-logo-disc img {
-				width: 55px;
-				height: 55px;
+				width: 74px;
+				height: 74px;
+				border-radius: 50%;
 			}
 			.orbit-ring {
 				width: 140px;
@@ -1386,7 +1383,7 @@ app.get("/", (req, res) => {
 				<p class="hero-desc">Buy Authentic Cosmetic and Beauty Products Online in Bangladesh.</p>
 				
 				<div class="card-btn-group">
-					<a href="http://localhost:3000" class="action-card" target="_blank">
+					<a href="https://shop.glowgoodly.com" class="action-card" target="_blank">
 						<div class="card-icon-box card-icon-ecommerce">
 							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="22" height="22">
 								<path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
@@ -1451,7 +1448,6 @@ app.get("/", (req, res) => {
 						<!-- Central round GlowGoodly logo circle with floating/breathing animation -->
 						<div class="center-logo-disc">
 							<img src="${logoSrc}" alt="GlowGoodly Logo" onerror="this.onerror=null;this.src='/logo.png';" />
-							<div class="center-logo-text">GLOWGOODLY</div>
 						</div>
 					</div>
 				</div>

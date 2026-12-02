@@ -75,7 +75,15 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
   const [loading, setLoading] = useState(!initialProduct);
   const relatedSliderRef = useRef<HTMLDivElement>(null);
   const offersSliderRef = useRef<HTMLDivElement>(null);
+  const thumbSliderRef = useRef<HTMLDivElement>(null);
   const [isOffersPaused, setIsOffersPaused] = useState(false);
+
+  const scrollThumbnails = (direction: "left" | "right") => {
+    if (thumbSliderRef.current) {
+      const step = Math.max(220, thumbSliderRef.current.clientWidth * 0.75);
+      thumbSliderRef.current.scrollBy({ left: direction === "left" ? -step : step, behavior: "smooth" });
+    }
+  };
 
   const scrollOffers = (direction: "left" | "right") => {
     if (offersSliderRef.current) {
@@ -106,6 +114,8 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
   const initialCoverImg = safeImageUrl(rawInitialCover, "/placeholder-product.svg");
 
   const [activeImage, setActiveImage] = useState(initialCoverImg);
+  const [activeGalleryId, setActiveGalleryId] = useState<string>("cover-img");
+  const [openShippingQaIdx, setOpenShippingQaIdx] = useState<number | null>(null);
   const initialActiveVariants = Array.isArray(initialProduct?.variants)
     ? initialProduct.variants.filter((v: any) => v.status !== "Disabled")
     : [];
@@ -406,35 +416,37 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
       }
     }
 
-    // 2. Include all images attached to each variant (single imageUrl + multi-image array)
-    (product.variants || []).forEach((v, vIdx) => {
-      const rawImgs: string[] = Array.from(
-        new Set(
-          [
-            ...(Array.isArray((v as any).images) ? (v as any).images : []),
-            ...((v as any).imageUrl ? [(v as any).imageUrl] : []),
-          ]
-            .map((u: any) => safeImageUrl(String(u || "").trim(), ""))
-            .filter(Boolean)
-        )
-      );
-      if (rawImgs.length === 0) {
-        const fallbackImg = product.images?.[vIdx + 1]?.url || coverUrl;
-        const safeFb = safeImageUrl(fallbackImg, "");
-        if (safeFb) rawImgs.push(safeFb);
-      }
-
-      rawImgs.forEach((vUrl, imgIdx) => {
-        if (!addedUrls.has(vUrl) || imgIdx === 0) {
-          addedUrls.add(vUrl);
-          items.push({
-            id: `var-thumb-${v.id || vIdx}-${imgIdx}`,
-            url: vUrl,
-            variant: v,
-          });
+    // 2. Include all images attached to each active variant (single imageUrl + multi-image array)
+    (product.variants || [])
+      .filter((v) => v.status !== "Disabled")
+      .forEach((v, vIdx) => {
+        const rawImgs: string[] = Array.from(
+          new Set(
+            [
+              ...(Array.isArray((v as any).images) ? (v as any).images : []),
+              ...((v as any).imageUrl ? [(v as any).imageUrl] : []),
+            ]
+              .map((u: any) => safeImageUrl(String(u || "").trim(), ""))
+              .filter(Boolean)
+          )
+        );
+        if (rawImgs.length === 0) {
+          const fallbackImg = product.images?.[vIdx + 1]?.url || coverUrl;
+          const safeFb = safeImageUrl(fallbackImg, "");
+          if (safeFb) rawImgs.push(safeFb);
         }
+
+        rawImgs.forEach((vUrl, imgIdx) => {
+          if (!addedUrls.has(vUrl) || imgIdx === 0) {
+            addedUrls.add(vUrl);
+            items.push({
+              id: `var-thumb-${v.id || vIdx}-${imgIdx}`,
+              url: vUrl,
+              variant: v,
+            });
+          }
+        });
       });
-    });
 
     // 3. Add any additional product gallery images not already added
     (product.images || []).forEach((img, idx) => {
@@ -488,18 +500,33 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
           <Link href="/shop" style={{ color: "#475569", textDecoration: "none" }}>Shop</Link>
           <span>›</span>
           <Link href={`/shop?category=${encodeURIComponent(product.category?.name || "makeup")}`} style={{ color: "#475569", textDecoration: "none" }}>{product.category?.name || "Makeup"}</Link>
-          {product.subcategory && (
-            <>
-              <span>›</span>
-              <Link href={`/shop?category=${encodeURIComponent(product.category?.name || "")}&sub=${encodeURIComponent(product.subcategory)}`} style={{ color: "#475569", textDecoration: "none" }}>{product.subcategory}</Link>
-            </>
-          )}
-          {product.childSubcategory && (
-            <>
-              <span>›</span>
-              <Link href={`/shop?category=${encodeURIComponent(product.category?.name || "")}&sub=${encodeURIComponent(product.childSubcategory)}`} style={{ color: "#475569", textDecoration: "none" }}>{product.childSubcategory}</Link>
-            </>
-          )}
+          {(() => {
+            const subLabel = typeof product.subcategory === "string"
+              ? product.subcategory
+              : (product.subcategory as any)?.name || "";
+            const childLabel = typeof product.childSubcategory === "string"
+              ? product.childSubcategory
+              : (product.childSubcategory as any)?.name || "";
+            const catLabel = typeof product.category === "string"
+              ? product.category
+              : product.category?.name || "";
+            return (
+              <>
+                {subLabel && (
+                  <>
+                    <span>›</span>
+                    <Link href={`/shop?category=${encodeURIComponent(catLabel)}&sub=${encodeURIComponent(subLabel)}`} style={{ color: "#475569", textDecoration: "none" }}>{subLabel}</Link>
+                  </>
+                )}
+                {childLabel && (
+                  <>
+                    <span>›</span>
+                    <Link href={`/shop?category=${encodeURIComponent(catLabel)}&sub=${encodeURIComponent(childLabel)}`} style={{ color: "#475569", textDecoration: "none" }}>{childLabel}</Link>
+                  </>
+                )}
+              </>
+            );
+          })()}
           <span>›</span>
           <span style={{ color: "#e2136e", fontWeight: "800" }}>{product.name}</span>
         </div>
@@ -508,89 +535,250 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
         <div style={{ display: "flex", gap: "40px", flexWrap: "wrap", marginBottom: "40px" }}>
 
           {/* Images Section */}
-          <div style={{ flex: "1.2", minWidth: "300px" }}>
-            <div
-              style={{
-                width: "100%",
-                height: "400px",
-                borderRadius: "var(--radius-lg)",
-                backgroundColor: "var(--white)",
-                border: "1px solid var(--gray-200)",
-                overflow: "hidden",
-                boxShadow: "var(--shadow-sm)",
-                marginBottom: "15px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <img
-                src={activeImage || "/placeholder-product.svg"}
-                alt={product.name}
-                onError={(e) => { e.currentTarget.src = "/placeholder-product.svg"; }}
-                style={{ width: "100%", height: "100%", objectFit: "contain", padding: "16px", backgroundColor: "#ffffff" }}
-              />
-            </div>
+          <div style={{ flex: "1.2", minWidth: "300px", maxWidth: "100%" }}>
+            {/* Main Active Large Product / Shade Photo */}
+            {(() => {
+              const activeCard =
+                allGalleryItems.find((item) => item.id === activeGalleryId) ||
+                allGalleryItems.find((item) => item.url === activeImage) ||
+                allGalleryItems[0];
+              const activeBadgeLabel = activeCard?.variant?.name
+                ? activeCard.variant.name
+                : activeCard?.isCover
+                ? "Main Photo"
+                : "";
+              return (
+                <div
+                  style={{
+                    position: "relative",
+                    width: "100%",
+                    height: "400px",
+                    borderRadius: "var(--radius-lg)",
+                    backgroundColor: "var(--white)",
+                    border: "1px solid var(--gray-200)",
+                    overflow: "hidden",
+                    boxShadow: "var(--shadow-sm)",
+                    marginBottom: "14px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <img
+                    src={activeImage || "/placeholder-product.svg"}
+                    alt={activeBadgeLabel ? `${product.name} - ${activeBadgeLabel}` : product.name}
+                    onError={(e) => { e.currentTarget.src = "/placeholder-product.svg"; }}
+                    style={{ width: "100%", height: "100%", objectFit: "contain", padding: "16px", backgroundColor: "#ffffff" }}
+                  />
+                  {activeBadgeLabel && (
+                    <div
+                      data-testid="active-gallery-shade-badge"
+                      style={{
+                        position: "absolute",
+                        bottom: "12px",
+                        left: "12px",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        backgroundColor: "rgba(15, 23, 42, 0.84)",
+                        color: "#ffffff",
+                        fontSize: "11.5px",
+                        fontWeight: "800",
+                        padding: "5px 11px",
+                        borderRadius: "999px",
+                        backdropFilter: "blur(6px)",
+                      }}
+                    >
+                      {activeCard?.variant?.shadeColor && (
+                        <span
+                          style={{
+                            width: "10px",
+                            height: "10px",
+                            borderRadius: "50%",
+                            backgroundColor: activeCard.variant.shadeColor,
+                            border: "1px solid rgba(255,255,255,0.8)",
+                            display: "inline-block",
+                          }}
+                        />
+                      )}
+                      <span>{activeBadgeLabel}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
-            {/* Gallery Thumbnails (All shade pictures side-by-side as highlighted in red boxes) */}
-            <div style={{ display: "flex", gap: "10px", overflowX: "auto", paddingBottom: "8px" }}>
-              {allGalleryItems.map((item) => {
-                const isActive = activeImage === item.url;
-                return (
-                  <div
-                    key={item.id}
-                    onClick={() => {
-                      setActiveImage(item.url);
-                      if (item.variant) {
-                        setSelectedVariant(item.variant);
-                      }
-                    }}
+            {/* 4-Up Slide View Gallery Thumbnails (4 visible side-by-side, horizontally scrollable when > 4, shade names below each photo) */}
+            <div style={{ position: "relative", width: "100%" }}>
+              {allGalleryItems.length > 4 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Slide shades left"
+                    onClick={() => scrollThumbnails("left")}
                     style={{
-                      width: "72px",
-                      height: "72px",
-                      borderRadius: "8px",
-                      border: isActive ? "2.5px solid #e63b7a" : "1.5px solid #cbd5e1",
-                      boxShadow: isActive ? "0 2px 8px rgba(230, 59, 122, 0.2)" : "none",
+                      position: "absolute",
+                      left: "-8px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      zIndex: 5,
+                      width: "28px",
+                      height: "28px",
+                      borderRadius: "50%",
+                      backgroundColor: "rgba(255, 255, 255, 0.96)",
+                      border: "1.5px solid #cbd5e1",
+                      color: "#0f172a",
+                      fontSize: "16px",
+                      fontWeight: "900",
+                      lineHeight: 1,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
                       cursor: "pointer",
-                      overflow: "hidden",
-                      flexShrink: 0,
-                      backgroundColor: "#ffffff",
-                      position: "relative",
-                      transition: "all 0.2s ease"
+                      boxShadow: "0 3px 10px rgba(15, 23, 42, 0.16)",
                     }}
                   >
-                    <img
-                      src={item.url || "/placeholder-product.svg"}
-                      alt="product thumbnail"
-                      loading="lazy"
-                      decoding="async"
-                      onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/placeholder-product.svg"; }}
-                      style={{ width: "100%", height: "100%", objectFit: "contain", padding: "4px", backgroundColor: "#ffffff" }}
-                    />
-                    {(item.isCover || item.variant) && (
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Slide shades right"
+                    onClick={() => scrollThumbnails("right")}
+                    style={{
+                      position: "absolute",
+                      right: "-8px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      zIndex: 5,
+                      width: "28px",
+                      height: "28px",
+                      borderRadius: "50%",
+                      backgroundColor: "rgba(255, 255, 255, 0.96)",
+                      border: "1.5px solid #cbd5e1",
+                      color: "#0f172a",
+                      fontSize: "16px",
+                      fontWeight: "900",
+                      lineHeight: 1,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "pointer",
+                      boxShadow: "0 3px 10px rgba(15, 23, 42, 0.16)",
+                    }}
+                  >
+                    ›
+                  </button>
+                </>
+              )}
+
+              <div
+                ref={thumbSliderRef}
+                className="product-shade-thumb-strip"
+                style={{
+                  display: "flex",
+                  gap: "10px",
+                  overflowX: "auto",
+                  scrollSnapType: "x mandatory",
+                  paddingBottom: "4px",
+                  scrollbarWidth: "none",
+                }}
+              >
+                {allGalleryItems.map((item) => {
+                  const isActive = activeGalleryId ? activeGalleryId === item.id : activeImage === item.url;
+                  const shadeTitle = item.isCover
+                    ? "Main Photo"
+                    : item.variant?.name || "Gallery";
+                  return (
+                    <button
+                      type="button"
+                      key={item.id}
+                      onClick={() => {
+                        setActiveImage(item.url);
+                        setActiveGalleryId(item.id);
+                        if (item.variant) {
+                          setSelectedVariant(item.variant);
+                        }
+                      }}
+                      title={shadeTitle}
+                      style={{
+                        flex: "0 0 calc((100% - 30px) / 4)",
+                        minWidth: "68px",
+                        scrollSnapAlign: "start",
+                        borderRadius: "10px",
+                        border: isActive ? "2px solid #e63b7a" : "1.5px solid #cbd5e1",
+                        boxShadow: isActive ? "0 3px 10px rgba(230, 59, 122, 0.22)" : "none",
+                        cursor: "pointer",
+                        overflow: "hidden",
+                        backgroundColor: "#ffffff",
+                        padding: 0,
+                        display: "flex",
+                        flexDirection: "column",
+                        transition: "all 0.2s ease",
+                      }}
+                    >
                       <div
                         style={{
-                          position: "absolute",
-                          bottom: "0",
-                          left: "0",
-                          right: "0",
-                          backgroundColor: isActive ? "#e63b7a" : "rgba(15, 23, 42, 0.75)",
-                          color: "#ffffff",
-                          fontSize: "9px",
-                          fontWeight: "800",
-                          textAlign: "center",
-                          padding: "2px 0",
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis"
+                          width: "100%",
+                          height: "74px",
+                          backgroundColor: "#ffffff",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          padding: "5px",
                         }}
                       >
-                        {item.isCover ? "Main Cover" : item.variant?.name}
+                        <img
+                          src={item.url || "/placeholder-product.svg"}
+                          alt={shadeTitle}
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/placeholder-product.svg"; }}
+                          style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                        />
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+                      <div
+                        style={{
+                          width: "100%",
+                          padding: "5px 4px",
+                          borderTop: "1px solid #e2e8f0",
+                          backgroundColor: isActive ? "#fdf2f8" : "#f8fafc",
+                          color: isActive ? "#be185d" : "#1e293b",
+                          fontSize: "10.5px",
+                          fontWeight: isActive ? "800" : "700",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "4px",
+                          minHeight: "26px",
+                        }}
+                      >
+                        {item.variant?.shadeColor && (
+                          <span
+                            style={{
+                              width: "8px",
+                              height: "8px",
+                              borderRadius: "50%",
+                              backgroundColor: item.variant.shadeColor,
+                              border: "1px solid #cbd5e1",
+                              flexShrink: 0,
+                            }}
+                          />
+                        )}
+                        <span
+                          style={{
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            maxWidth: "100%",
+                          }}
+                        >
+                          {shadeTitle}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -658,6 +846,12 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
                         key={v.id || vIdx}
                         onClick={() => {
                           setSelectedVariant(v);
+                          const matchedThumb = allGalleryItems.find(
+                            (it) => it.variant?.id === v.id || it.variant?.name === v.name
+                          );
+                          if (matchedThumb) {
+                            setActiveGalleryId(matchedThumb.id);
+                          }
                           if (variantImg) {
                             setActiveImage(variantImg);
                           }
@@ -806,11 +1000,13 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
                   <span style={{ fontWeight: "700", minWidth: "90px", color: "#334155" }}>Categories</span>
                   <span style={{ color: "#0f172a", fontWeight: "700" }}>
                     {(() => {
+                      const extractName = (val: any) =>
+                        typeof val === "string" ? val : (val && typeof val === "object" ? String(val.name || "") : "");
                       const list = [
-                        ...(Array.isArray(product.categories) ? product.categories.map((c: any) => c?.name || c) : []),
-                        product.category?.name,
-                        product.subcategory,
-                        product.childSubcategory,
+                        ...(Array.isArray(product.categories) ? product.categories.map((c: any) => extractName(c)) : []),
+                        extractName(product.category),
+                        extractName(product.subcategory),
+                        extractName(product.childSubcategory),
                       ].filter(Boolean);
                       return Array.from(new Set(list)).join(", ") || "Makeup";
                     })()}
@@ -1139,20 +1335,23 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
           </div>
         </section>
 
-        {/* Shipping & Delivery 5 Q&A Section (In Bengali across ALL products) */}
-        <section style={{ marginBottom: "40px", backgroundColor: "#ffffff", borderRadius: "14px", border: "1.5px solid #e2e8f0", padding: "24px", boxShadow: "0 4px 16px rgba(0,0,0,0.03)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "18px", borderBottom: "1.5px solid #f1f5f9", paddingBottom: "12px" }}>
-            <span style={{ fontSize: "22px" }}>🚚</span>
-            <div>
-              <h2 style={{ fontSize: "18px", fontWeight: "900", color: "#0f172a", margin: 0 }}>
-                ডেলিভারি ও শিপিং সংক্রান্ত সাধারণ প্রশ্নোত্তর (Shipping &amp; Delivery Q&amp;A)
-              </h2>
-              <p style={{ fontSize: "12.5px", color: "#64748b", margin: "3px 0 0 0", fontWeight: "600" }}>
-                সারা বাংলাদেশে দ্রুত, নিরাপদ ও নির্ভরযোগ্য হোম ডেলিভারি সেবা
-              </p>
+        {/* Shipping & Delivery 5 Q&A Animated Dropdown Accordion (In Bengali across ALL products) */}
+        <section style={{ marginBottom: "40px", backgroundColor: "#ffffff", borderRadius: "14px", border: "1.5px solid #e2e8f0", padding: "22px", boxShadow: "0 4px 16px rgba(0,0,0,0.03)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", marginBottom: "16px", borderBottom: "1.5px solid #f1f5f9", paddingBottom: "12px", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <span style={{ fontSize: "22px" }}>🚚</span>
+              <div>
+                <h2 style={{ fontSize: "17px", fontWeight: "900", color: "#0f172a", margin: 0 }}>
+                  ডেলিভারি ও শিপিং সংক্রান্ত সাধারণ প্রশ্নোত্তর (Shipping &amp; Delivery Q&amp;A)
+                </h2>
+                <p style={{ fontSize: "12.5px", color: "#64748b", margin: "3px 0 0 0", fontWeight: "600" }}>
+                  উত্তর দেখতে যেকোনো প্রশ্নে ক্লিক করুন — দ্রুত ও নিরাপদ হোম ডেলিভারি সেবা
+                </p>
+              </div>
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "14px" }}>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             {[
               {
                 q: "১. ঢাকা ও ঢাকার বাইরে ডেলিভারি হতে কত সময় লাগে এবং চার্জ কত?",
@@ -1174,16 +1373,88 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
                 q: "৫. প্রোডাক্ট কি ১০০% আসল এবং সিল্ড প্যাকেজিংয়ে পাঠানো হয়?",
                 a: "হ্যাঁ, GlowGoodly-র প্রতিটি প্রোডাক্ট ১০০% অরিজিনাল ও অফিশিয়াল সোর্স থেকে সংগৃহীত। প্রতিটি পার্সেল বাবল-র‍্যাপ ও সুরক্ষিত সিল্ড বক্সে প্যাক করে পাঠানো হয়।"
               }
-            ].map((item, idx) => (
-              <div key={idx} style={{ backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px", padding: "14px 16px" }}>
-                <div style={{ fontSize: "13.5px", fontWeight: "800", color: "#be185d", marginBottom: "6px", lineHeight: "1.45" }}>
-                  {item.q}
+            ].map((item, idx) => {
+              const isOpen = openShippingQaIdx === idx;
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    backgroundColor: isOpen ? "#fff5f8" : "#f8fafc",
+                    border: isOpen ? "1.5px solid #f472b6" : "1px solid #e2e8f0",
+                    borderRadius: "10px",
+                    overflow: "hidden",
+                    transition: "background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease",
+                    boxShadow: isOpen ? "0 4px 14px rgba(230, 59, 122, 0.08)" : "none",
+                  }}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenShippingQaIdx(isOpen ? null : idx)}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      padding: "13px 16px",
+                      background: "transparent",
+                      border: "none",
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    <span style={{ fontSize: "13.5px", fontWeight: "800", color: isOpen ? "#be185d" : "#0f172a", lineHeight: "1.45" }}>
+                      {item.q}
+                    </span>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: "26px",
+                        height: "26px",
+                        borderRadius: "50%",
+                        backgroundColor: isOpen ? "#e63b7a" : "#e2e8f0",
+                        color: isOpen ? "#ffffff" : "#475569",
+                        flexShrink: 0,
+                        transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
+                        transition: "transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.25s ease, color 0.25s ease",
+                        fontSize: "13px",
+                        fontWeight: "900",
+                      }}
+                    >
+                      ▾
+                    </span>
+                  </button>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateRows: isOpen ? "1fr" : "0fr",
+                      opacity: isOpen ? 1 : 0,
+                      transition: "grid-template-rows 0.32s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease",
+                    }}
+                  >
+                    <div style={{ overflow: "hidden" }}>
+                      <div
+                        style={{
+                          padding: "0 16px 14px 16px",
+                          fontSize: "13px",
+                          color: "#334155",
+                          lineHeight: "1.65",
+                          fontWeight: "500",
+                          borderTop: "1px dashed #fbcfe8",
+                          paddingTop: "10px",
+                          marginTop: "0",
+                        }}
+                      >
+                        {item.a}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div style={{ fontSize: "12.8px", color: "#334155", lineHeight: "1.6", fontWeight: "500" }}>
-                  {item.a}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 
