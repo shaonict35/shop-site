@@ -3,7 +3,8 @@ import { Router, Request, Response } from "express";
 import prisma from "../prisma";
 import { pool, isPlaceholderConfig } from "../config/db";
 import { clearProductsCache } from "./products";
-import { authenticateJWT, requireRole } from "../middleware/auth";
+import { authenticateJWT, requireRole, requirePermission } from "../middleware/auth";
+import { recordAuditLog } from "../utils/auditLogger";
 
 const router = Router();
 
@@ -262,7 +263,7 @@ router.get(["/logs", "/admin/logs"], async (req: Request, res: Response) => {
  * POST /api/inventory/restock
  * Admin: Manually restock product or adjust stock
  */
-router.post("/restock", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: Request, res: Response) => {
+router.post("/restock", authenticateJWT as any, requirePermission("inventory.manage") as any, async (req: Request, res: Response) => {
   try {
     const { productId, variantId, quantity, note, changeType = "restock" } = req.body;
 
@@ -352,7 +353,7 @@ router.post("/restock", authenticateJWT as any, requireRole(["SuperAdmin", "Admi
  * POST /api/inventory/adjust
  * Stock adjustment (+ or -) with mandatory/optional note
  */
-router.post("/adjust", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: Request, res: Response) => {
+router.post("/adjust", authenticateJWT as any, requirePermission("inventory.manage") as any, async (req: Request, res: Response) => {
   try {
     const { productId, variantId, quantity, note, reason = "Stock Adjustment" } = req.body;
     const qty = parseInt(quantity, 10);
@@ -412,7 +413,7 @@ router.post("/adjust", authenticateJWT as any, requireRole(["SuperAdmin", "Admin
  * PATCH /api/inventory/log/:id/note
  * Quick inline edit for log note
  */
-router.patch("/log/:id/note", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: Request, res: Response) => {
+router.patch("/log/:id/note", authenticateJWT as any, requirePermission("inventory.manage") as any, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { note } = req.body;
@@ -430,7 +431,7 @@ router.patch("/log/:id/note", authenticateJWT as any, requireRole(["SuperAdmin",
  * PATCH /api/inventory/product/:id/note
  * Quick inline edit for product internal note
  */
-router.patch("/product/:id/note", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: Request, res: Response) => {
+router.patch("/product/:id/note", authenticateJWT as any, requirePermission("inventory.manage") as any, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { note } = req.body;

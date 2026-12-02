@@ -45,8 +45,10 @@ export default function CourierJourneyWidget() {
 
   return (
     <div
+      className="courier-journey-widget"
       style={{
         width: "100%",
+        boxSizing: "border-box",
         marginBottom: "28px",
         borderRadius: "20px",
         background: "linear-gradient(135deg, #090e1a 0%, #171638 50%, #290d24 100%)",
@@ -119,20 +121,45 @@ export default function CourierJourneyWidget() {
           animation: wheelSpin 0.7s linear infinite;
         }
         @media (max-width: 768px) {
-          .milestone-grid {
-            grid-template-columns: repeat(3, 1fr) !important;
+          .courier-journey-widget {
+            padding: 16px 14px !important;
+            border-radius: 16px !important;
+            margin-bottom: 20px !important;
           }
-        }
-        @media (max-width: 520px) {
-          .milestone-grid {
-            grid-template-columns: repeat(2, 1fr) !important;
+          .courier-header-row {
+            flex-direction: column !important;
+            align-items: flex-start !important;
+            gap: 10px !important;
+          }
+          .courier-track-box {
+            height: 76px !important;
+            margin: 10px 0 14px 0 !important;
+          }
+          .courier-vehicle-wrap {
+            transform: translateX(-50%) scale(0.76) !important;
           }
           .handover-scene-wrapper {
-            transform: scale(0.84);
-            transform-origin: right center;
+            transform: scale(0.68) !important;
+            transform-origin: right center !important;
+            right: 4px !important;
+          }
+          .milestone-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 8px !important;
+          }
+          .milestone-card-last {
+            grid-column: 1 / -1 !important;
+          }
+        }
+        @media (max-width: 440px) {
+          .handover-scene-wrapper {
+            transform: scale(0.56) !important;
+          }
+          .courier-vehicle-wrap {
+            transform: translateX(-50%) scale(0.66) !important;
           }
           .car-on-step4 {
-            opacity: 0.25 !important;
+            opacity: 0.35 !important;
           }
         }
       `}</style>
@@ -164,7 +191,7 @@ export default function CourierJourneyWidget() {
       />
 
       {/* Top Header Row */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px", position: "relative", zIndex: 3 }}>
+      <div className="courier-header-row" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px", position: "relative", zIndex: 3 }}>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           <div
             style={{
@@ -224,17 +251,18 @@ export default function CourierJourneyWidget() {
 
       {/* 🛣️ THE HIGHWAY & DOORSTEP DELIVERY TRACK */}
       <div
+        className="courier-track-box"
         style={{
           position: "relative",
-          height: "94px",
+          height: "90px",
           backgroundColor: "#060911",
-          borderRadius: "16px",
-          border: "1px solid #1e293b",
+          borderRadius: "14px",
+          border: "1px solid rgba(148, 163, 184, 0.22)",
           display: "flex",
           alignItems: "center",
           overflow: "hidden",
-          margin: "12px 0 20px 0",
-          boxShadow: "inset 0 4px 16px rgba(0,0,0,0.8), 0 2px 8px rgba(0,0,0,0.2)"
+          margin: "12px 0 18px 0",
+          boxShadow: "inset 0 4px 16px rgba(0,0,0,0.85), 0 2px 10px rgba(0,0,0,0.25)"
         }}
       >
         {/* Top & Bottom Neon Curbs */}
@@ -328,7 +356,7 @@ export default function CourierJourneyWidget() {
 
         {/* 🚗 MODERN SLEEK DELIVERY CAR WITH 'GlowGoodly' ON THE VEHICLE */}
         <div
-          className={currentStep >= 3 ? "car-on-step4" : ""}
+          className={`courier-vehicle-wrap ${currentStep >= 3 ? "car-on-step4" : ""}`}
           style={{
             position: "absolute",
             left: getCarPosition(currentStep),
@@ -669,49 +697,51 @@ export default function CourierJourneyWidget() {
         </div>
       </div>
 
-      {/* 5 Premium Milestone Cards in Strict 5-Column Grid */}
-      <div className="milestone-grid" style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: "8px" }}>
-        {steps.map((s) => {
+      {/* 5 Premium Milestone Cards in Strict 5-Column Grid (Desktop) & Clean Responsive Grid (Mobile) */}
+      <div className="milestone-grid" style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: "10px" }}>
+        {steps.map((s, idx) => {
           const isCurrent = currentStep === s.id;
           const isCompleted = currentStep > s.id;
+          const isLast = idx === steps.length - 1;
           return (
             <div
               key={s.id}
               onClick={() => setCurrentStep(s.id)}
+              className={isLast ? "milestone-card-last" : undefined}
               style={{
                 backgroundColor: isCurrent
-                  ? "rgba(229, 40, 96, 0.25)"
+                  ? "rgba(229, 40, 96, 0.22)"
                   : isCompleted
-                  ? "rgba(16, 185, 129, 0.1)"
-                  : "rgba(255, 255, 255, 0.03)",
+                  ? "rgba(16, 185, 129, 0.12)"
+                  : "rgba(255, 255, 255, 0.04)",
                 border: isCurrent
                   ? "1.5px solid #f472b6"
                   : isCompleted
-                  ? "1px solid rgba(52, 211, 153, 0.45)"
-                  : "1px solid rgba(255, 255, 255, 0.08)",
+                  ? "1px solid rgba(52, 211, 153, 0.48)"
+                  : "1px solid rgba(255, 255, 255, 0.1)",
                 borderRadius: "12px",
-                padding: "10px 10px",
+                padding: "11px 12px",
                 cursor: "pointer",
                 transition: "all 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
                 textAlign: "left",
                 position: "relative",
-                backdropFilter: "blur(6px)",
-                boxShadow: isCurrent ? "0 4px 16px rgba(229, 40, 96, 0.25)" : "none",
+                backdropFilter: "blur(8px)",
+                boxShadow: isCurrent ? "0 6px 18px rgba(229, 40, 96, 0.28)" : "none",
               }}
             >
               {/* Top indicator row */}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                 <span style={{ fontSize: "17px" }}>{s.icon}</span>
                 <span
                   style={{
                     fontSize: "9px",
                     fontWeight: "800",
-                    color: isCurrent ? "#f472b6" : isCompleted ? "#34d399" : "#64748b",
-                    backgroundColor: isCurrent ? "rgba(244, 114, 182, 0.2)" : isCompleted ? "rgba(52, 211, 153, 0.15)" : "transparent",
-                    padding: "2px 5px",
-                    borderRadius: "4px",
+                    color: isCurrent ? "#fbcfe8" : isCompleted ? "#6ee7b7" : "#94a3b8",
+                    backgroundColor: isCurrent ? "rgba(229, 40, 96, 0.35)" : isCompleted ? "rgba(16, 185, 129, 0.2)" : "rgba(255, 255, 255, 0.06)",
+                    padding: "2px 6px",
+                    borderRadius: "5px",
                     textTransform: "uppercase",
-                    letterSpacing: "0.3px",
+                    letterSpacing: "0.4px",
                   }}
                 >
                   {isCurrent ? "Active" : isCompleted ? "Done" : s.tag}
@@ -719,12 +749,12 @@ export default function CourierJourneyWidget() {
               </div>
 
               {/* Title */}
-              <div style={{ fontSize: "11.5px", fontWeight: "800", color: isCurrent ? "#ffffff" : isCompleted ? "#f1f5f9" : "#94a3b8", lineHeight: 1.25 }}>
+              <div style={{ fontSize: "12px", fontWeight: "800", color: isCurrent ? "#ffffff" : isCompleted ? "#f8fafc" : "#cbd5e1", lineHeight: 1.25 }}>
                 {s.label}
               </div>
 
               {/* Subtext */}
-              <div style={{ fontSize: "9.5px", color: isCurrent ? "#fbcfe8" : "#64748b", marginTop: "2px", lineHeight: 1.25 }}>
+              <div style={{ fontSize: "10px", color: isCurrent ? "#fbcfe8" : isCompleted ? "#a7f3d0" : "#94a3b8", marginTop: "3px", lineHeight: 1.3 }}>
                 {s.sub}
               </div>
             </div>

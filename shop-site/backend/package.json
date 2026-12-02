@@ -9,7 +9,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "postinstall": "prisma generate && prisma db push",
+    "postinstall": "prisma generate",
     "db:push": "prisma db push --schema=./prisma/schema.prisma",
     "db:test-mysql": "tsx src/scripts/test-mysql-connection.ts",
     "db:prepare-clean-mysql": "tsx src/scripts/prepare-clean-mysql.ts",

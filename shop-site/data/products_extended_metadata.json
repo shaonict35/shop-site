@@ -1,9 +1,9 @@
 {
-  "1867f33c-322c-4fc1-ba97-4f9f474eb55e": {
-    "slug": "keya-prickly-heat-powder",
+  "mock-id-1796052797708-ka4nup3ws": {
+    "slug": "beauty-glazed-lip-oil",
     "shortDescription": null,
-    "ingredients": "Dermatologically tested ingredients suited for Asian skin tones and weather.",
-    "howToUse": "Apply Keya Prickly Heat Powder gently as per recommended quantity. Discontinue if irritation occurs.",
+    "ingredients": null,
+    "howToUse": null,
     "skinType": null,
     "countryOfOrigin": null,
     "volume": null,
@@ -12,10 +12,10 @@
     "isFeatured": false,
     "isNewArrival": false,
     "isBestSeller": false,
-    "subcategoryId": null,
+    "subcategoryId": "2e18f76a-78e7-44c1-a438-0bcfa9bb8bad",
     "metaTitle": null,
     "metaDescription": null,
     "metaKeywords": null,
-    "updatedAt": "2026-11-30T06:45:30.156Z"
+    "updatedAt": "2026-11-30T16:32:39.948Z"
   }
 }

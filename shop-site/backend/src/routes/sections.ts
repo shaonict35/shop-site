@@ -9,7 +9,7 @@ import {
   reorderSectionItems,
 } from "../controllers/sectionController";
 import { uploadSectionImage } from "../config/multer";
-import { authenticateJWT, requireRole } from "../middleware/auth";
+import { authenticateJWT, requirePermission } from "../middleware/auth";
 
 const router = Router();
 
@@ -18,20 +18,20 @@ router.get("/sections", getAllSections);
 router.get("/sections/:sectionKey", getSectionByKey);
 
 // Admin routes (supports /api/admin/sections and /api/sections)
-const adminRoles = ["SuperAdmin", "Admin", "Manager", "SUPER_ADMIN", "ADMIN", "STAFF"];
+const requireBannerPerm = requirePermission("banners.manage");
 
 // Create
 router.post(
   "/admin/sections",
   authenticateJWT,
-  requireRole(adminRoles),
+  requireBannerPerm,
   uploadSectionImage.single("image"),
   createSectionItem
 );
 router.post(
   "/sections",
   authenticateJWT,
-  requireRole(adminRoles),
+  requireBannerPerm,
   uploadSectionImage.single("image"),
   createSectionItem
 );
@@ -40,14 +40,14 @@ router.post(
 router.put(
   "/admin/sections/:id",
   authenticateJWT,
-  requireRole(adminRoles),
+  requireBannerPerm,
   uploadSectionImage.single("image"),
   updateSectionItem
 );
 router.put(
   "/sections/:id",
   authenticateJWT,
-  requireRole(adminRoles),
+  requireBannerPerm,
   uploadSectionImage.single("image"),
   updateSectionItem
 );
@@ -56,13 +56,13 @@ router.put(
 router.delete(
   "/admin/sections/:id",
   authenticateJWT,
-  requireRole(adminRoles),
+  requireBannerPerm,
   deleteSectionItem
 );
 router.delete(
   "/sections/:id",
   authenticateJWT,
-  requireRole(adminRoles),
+  requireBannerPerm,
   deleteSectionItem
 );
 
@@ -70,13 +70,13 @@ router.delete(
 router.post(
   "/admin/sections/bulk-delete",
   authenticateJWT,
-  requireRole(adminRoles),
+  requireBannerPerm,
   bulkDeleteSectionItems
 );
 router.post(
   "/sections/bulk-delete",
   authenticateJWT,
-  requireRole(adminRoles),
+  requireBannerPerm,
   bulkDeleteSectionItems
 );
 
@@ -84,13 +84,13 @@ router.post(
 router.post(
   "/admin/sections/reorder",
   authenticateJWT,
-  requireRole(adminRoles),
+  requireBannerPerm,
   reorderSectionItems
 );
 router.post(
   "/sections/reorder",
   authenticateJWT,
-  requireRole(adminRoles),
+  requireBannerPerm,
   reorderSectionItems
 );
 

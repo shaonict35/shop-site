@@ -5,14 +5,59 @@ import path from "path";
 import jwt from "jsonwebtoken";
 import db, { invalidatePrismaCache } from "../firebase";
 import prisma from "../prisma";
-import { authenticateJWT, requireRole, isTokenRevoked } from "../middleware/auth";
+import { authenticateJWT, requireRole, requirePermission, isTokenRevoked } from "../middleware/auth";
 import { deleteUploadedFile } from "../utils/file-cleanup";
 import { uploadCategoryImage, uploadBrandingImage, uploadProductImage } from "../config/multer";
+import { getJwtSecret } from "../config/jwt";
+import { isStaffRole } from "../config/rbac";
+import {
+  enrichProductVariantsWithMeta,
+  loadVariantMetaRegistry,
+  saveProductVariantsMetadata,
+} from "../config/variantMeta";
+import {
+  deleteProductExtraMeta,
+  enrichProductWithExtraMeta,
+  loadProductMetaRegistry,
+  saveProductExtraMeta,
+} from "../config/productMeta";
+import { recordAuditLog } from "../utils/auditLogger";
+
+export async function resolveMultipleCategories(
+  rawIds: any,
+  primaryCatId?: string,
+  primarySubId?: string
+): Promise<{ categoryIds: string[]; categories: Array<{ id: string; name: string; slug: string }> }> {
+  const inputList: string[] = Array.isArray(rawIds)
+    ? rawIds.map((x) => String(x || "").trim()).filter(Boolean)
+    : typeof rawIds === "string" && rawIds.trim()
+    ? rawIds.split(",").map((x) => x.trim()).filter(Boolean)
+    : [];
+  if (primaryCatId && !inputList.includes(String(primaryCatId))) {
+    inputList.unshift(String(primaryCatId));
+  }
+  const uniqueInputs = Array.from(new Set(inputList));
+  const resolvedList: Array<{ id: string; name: string; slug: string }> = [];
+  const resolvedIds: string[] = [];
+
+  for (const cid of uniqueInputs) {
+    const r = await resolveCategory(cid, cid === primaryCatId ? primarySubId : undefined);
+    const idFinal = String(r.categoryId || cid);
+    if (!resolvedIds.includes(idFinal)) {
+      resolvedIds.push(idFinal);
+      resolvedList.push({
+        id: idFinal,
+        name: String(r.category?.name || cid),
+        slug: String(r.category?.slug || generateSlug(r.category?.name || cid)),
+      });
+    }
+  }
+  return { categoryIds: resolvedIds, categories: resolvedList };
+}
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
 
-// Security Helper: Check if requesting client is an authenticated staff member (SuperAdmin, Manager, Admin)
+// Security Helper: Check if requesting client is an authenticated staff member
 export function isStaffUser(req: Request): boolean {
   try {
     let authHeader = req.headers.authorization;
@@ -26,10 +71,9 @@ export function isStaffUser(req: Request): boolean {
     const token = authHeader.split(" ")[1];
     if (!token || token === "null" || token === "undefined") return false;
     if (typeof isTokenRevoked === "function" && isTokenRevoked(token)) return false;
-    const decoded: any = jwt.verify(token, JWT_SECRET);
+    const decoded: any = jwt.verify(token, getJwtSecret());
     if (!decoded || !decoded.role) return false;
-    const staffRoles = ["SuperAdmin", "Manager", "Admin"];
-    return staffRoles.includes(decoded.role);
+    return isStaffRole(decoded.role);
   } catch (_) {
     return false;
   }
@@ -534,11 +578,11 @@ const handleCategoryUpload = (req: any, res: any) => {
   const url = `/uploads/categories/${req.file.filename}`;
   res.json({ success: true, url, filename: req.file.filename });
 };
-router.post("/categories/upload-image", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, uploadCategoryImage.single("image"), handleCategoryUpload);
-router.post("/admin/categories/upload-image", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, uploadCategoryImage.single("image"), handleCategoryUpload);
+router.post("/categories/upload-image", authenticateJWT as any, requirePermission("categories.manage") as any, uploadCategoryImage.single("image"), handleCategoryUpload);
+router.post("/admin/categories/upload-image", authenticateJWT as any, requirePermission("categories.manage") as any, uploadCategoryImage.single("image"), handleCategoryUpload);
 
 // POST /api/categories (Admin only - Create/Update category or subcategory)
-router.post("/categories", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
+router.post("/categories", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: any, res: any) => {
   try {
     const { id, name, parentId, imageUrl } = req.body || {};
     if (!name) {
@@ -593,7 +637,7 @@ router.post("/categories", authenticateJWT as any, requireRole(["SuperAdmin", "M
 });
 
 // PUT /api/categories/:id (Admin only - Update category)
-router.put("/categories/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
+router.put("/categories/:id", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: any, res: any) => {
   try {
     const { name, parentId, imageUrl } = req.body || {};
     const docId = req.params.id;
@@ -645,7 +689,7 @@ router.put("/categories/:id", authenticateJWT as any, requireRole(["SuperAdmin",
 });
 
 // DELETE /api/categories/:id (Admin only)
-router.delete("/categories/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
+router.delete("/categories/:id", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: any, res: any) => {
   try {
     const { id } = req.params;
     const snap = await db.collection("categories").doc(id).get().catch(() => null);
@@ -711,8 +755,8 @@ const bulkDeleteCategoriesHandler = async (req: any, res: any) => {
   }
 };
 
-router.post("/categories/bulk-delete", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, bulkDeleteCategoriesHandler);
-router.post("/admin/categories/bulk-delete", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, bulkDeleteCategoriesHandler);
+router.post("/categories/bulk-delete", authenticateJWT as any, requirePermission("categories.manage") as any, bulkDeleteCategoriesHandler);
+router.post("/admin/categories/bulk-delete", authenticateJWT as any, requirePermission("categories.manage") as any, bulkDeleteCategoriesHandler);
 
 // GET /api/brands
 router.get("/brands", async (req: Request, res: Response) => {
@@ -727,6 +771,17 @@ router.get("/brands", async (req: Request, res: Response) => {
     }
 
     const snapshot = await db.collection("brands").get();
+    let productCountMap: Record<string, number> = {};
+    try {
+      const activeProds = await prisma.product.findMany({
+        where: { status: "Active" },
+        select: { brandId: true }
+      });
+      for (const row of activeProds) {
+        if (row.brandId) productCountMap[row.brandId] = (productCountMap[row.brandId] || 0) + 1;
+      }
+    } catch (_) {}
+
     let brandsList: any[] = [];
     snapshot.forEach(doc => {
       const bData = doc.data() as any;
@@ -736,7 +791,8 @@ router.get("/brands", async (req: Request, res: Response) => {
         id: doc.id, 
         ...bData,
         logoUrl: cleanLogo,
-        slug: bData?.slug || generateSlug(bData?.name || doc.id)
+        slug: bData?.slug || generateSlug(bData?.name || doc.id),
+        productCount: productCountMap[doc.id] ?? 0
       });
     });
 
@@ -750,17 +806,18 @@ router.get("/brands", async (req: Request, res: Response) => {
           slug: generateSlug(b.name),
           logoUrl: b.logoUrl || "/placeholder-product.svg",
           originCountry: "International",
-          isTopBrand: b.isTopBrand
+          isTopBrand: b.isTopBrand,
+          productCount: productCountMap[b.id] ?? 0
         }));
       } catch (_) {}
     }
 
     if (brandsList.length === 0) {
-      brandsList = MASTER_BRANDS_DATA;
+      brandsList = MASTER_BRANDS_DATA.map((mb: any) => ({ ...mb, productCount: productCountMap[mb.id] ?? 0 }));
     } else {
-      MASTER_BRANDS_DATA.forEach(mb => {
+      MASTER_BRANDS_DATA.forEach((mb: any) => {
         if (!brandsList.some(b => b.id === mb.id || b.slug === mb.slug || b.name.toLowerCase() === mb.name.toLowerCase())) {
-          brandsList.push(mb);
+          brandsList.push({ ...mb, productCount: productCountMap[mb.id] ?? 0 });
         }
       });
     }
@@ -781,11 +838,11 @@ const handleBrandUpload = (req: any, res: any) => {
   const url = `/uploads/branding/${req.file.filename}`;
   res.json({ success: true, url, filename: req.file.filename });
 };
-router.post("/brands/upload-image", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, uploadBrandingImage.single("image"), handleBrandUpload);
-router.post("/admin/brands/upload-image", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, uploadBrandingImage.single("image"), handleBrandUpload);
+router.post("/brands/upload-image", authenticateJWT as any, requirePermission("categories.manage") as any, uploadBrandingImage.single("image"), handleBrandUpload);
+router.post("/admin/brands/upload-image", authenticateJWT as any, requirePermission("categories.manage") as any, uploadBrandingImage.single("image"), handleBrandUpload);
 
 // POST /api/brands (Admin only - Add/Update Brand)
-router.post("/brands", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
+router.post("/brands", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: any, res: any) => {
   try {
     const { id, name, logoUrl, originCountry } = req.body || {};
     if (!name) return res.status(400).json({ error: "Brand name is required" });
@@ -832,7 +889,7 @@ router.post("/brands", authenticateJWT as any, requireRole(["SuperAdmin", "Manag
 });
 
 // DELETE /api/brands/:id (Admin only)
-router.delete("/brands/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
+router.delete("/brands/:id", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: any, res: any) => {
   try {
     const { id } = req.params;
     const snap = await db.collection("brands").doc(id).get().catch(() => null);
@@ -894,8 +951,8 @@ const bulkDeleteBrandsHandler = async (req: any, res: any) => {
   }
 };
 
-router.post("/brands/bulk-delete", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, bulkDeleteBrandsHandler);
-router.post("/admin/brands/bulk-delete", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, bulkDeleteBrandsHandler);
+router.post("/brands/bulk-delete", authenticateJWT as any, requirePermission("categories.manage") as any, bulkDeleteBrandsHandler);
+router.post("/admin/brands/bulk-delete", authenticateJWT as any, requirePermission("categories.manage") as any, bulkDeleteBrandsHandler);
 
 function resolveFullUrl(req: Request, url?: string | null): string {
   if (!url || typeof url !== "string") return "/placeholder-product.svg";
@@ -921,17 +978,24 @@ const getProductsHandler = async (req: Request, res: Response) => {
       }
     }
 
-    const { category, categoryName, brand, campaign, search, minPrice, maxPrice, sort, ids, all, includeAll, limit, page } = req.query;
+    const { category, categoryName, brand, campaign, search, minPrice, maxPrice, sort, ids, all, includeAll, showAll: showAllParam, limit, page } = req.query;
 
     const snapshot = await db.collection("products").get();
     let productsList: any[] = [];
-    const showAll = all === "true" || includeAll === "true";
+    const showAll = all === "true" || includeAll === "true" || (showAllParam === "true" && isStaff);
 
     snapshot.forEach((doc: any) => {
       const data = doc.data();
       const statusLower = (data.status || "").toLowerCase();
-      // If showAll is true, include everything. Otherwise include all products except explicitly deleted/archived
-      if (showAll || !data.status || (statusLower !== "deleted" && statusLower !== "archived")) {
+      // If showAll is true, include everything. Otherwise exclude deleted/archived/draft/inactive
+      if (
+        showAll ||
+        !data.status ||
+        (statusLower !== "deleted" &&
+          statusLower !== "archived" &&
+          statusLower !== "draft" &&
+          statusLower !== "inactive")
+      ) {
         const primaryVar = data.variants?.[0];
         const primaryImg = data.imageUrl || data.images?.find((i: any) => i.isPrimary)?.url || data.images?.[0]?.url || "/placeholder-product.svg";
         const resolvedMainImg = resolveFullUrl(req, primaryImg);
@@ -1037,6 +1101,9 @@ const getProductsHandler = async (req: Request, res: Response) => {
     }
 
     // Support fast query by ID list (e.g. for Wishlist)
+    const productMetaRegEarly = await loadProductMetaRegistry().catch(() => ({}));
+    productsList = productsList.map((p) => enrichProductWithExtraMeta(p, productMetaRegEarly));
+
     if (ids) {
       const idList = (ids as string).split(",").map(i => i.trim());
       const filteredByIds = productsList.filter(p => idList.includes(p.id));
@@ -1044,20 +1111,57 @@ const getProductsHandler = async (req: Request, res: Response) => {
       return res.json(filteredByIds);
     }
 
-    // 1. Filter by category (direct or parent)
+    // 1. Filter by category (supports primary AND multiple assigned categoryIds/categories)
     if (category) {
-      const catId = category as string;
-      productsList = productsList.filter(p => p.categoryId === catId || p.category?.parentId === catId);
+      const catId = String(category).trim().toLowerCase();
+      const normalized = catId.replace(/[-_]+/g, " ").trim();
+      const aliasTerms = new Set([catId, normalized]);
+      if (normalized === "skin" || normalized === "skincare" || normalized === "skin care") {
+        ["skin", "skincare", "skin care", "cat-skin"].forEach((x) => aliasTerms.add(x));
+      } else if (normalized.includes("clearance")) {
+        ["clearance", "clearance sale", "clearance-sale", "cat-clearance"].forEach((x) => aliasTerms.add(x));
+      } else if (normalized.includes("exclusive")) {
+        ["exclusive", "exclusive offer", "exclusive offers", "exclusive-offer", "cat-exclusive"].forEach((x) => aliasTerms.add(x));
+      } else if (normalized.includes("combo")) {
+        ["combo", "combo deals", "perfect match combo", "perfect match with combo", "cat-combo"].forEach((x) => aliasTerms.add(x));
+      }
+      const matchesCatVal = (val: any) => {
+        const s = String(val || "").trim().toLowerCase();
+        if (!s) return false;
+        if (aliasTerms.has(s) || aliasTerms.has(s.replace(/[-_]+/g, " "))) return true;
+        if ((normalized === "clearance" || normalized === "exclusive" || normalized === "combo") && s.includes(normalized)) return true;
+        return false;
+      };
+      productsList = productsList.filter((p) => {
+        if (matchesCatVal(p.categoryId)) return true;
+        if (matchesCatVal(p.category?.parentId)) return true;
+        if (matchesCatVal(p.category?.slug)) return true;
+        if (matchesCatVal(p.category?.name)) return true;
+        if (Array.isArray(p.categoryIds) && p.categoryIds.some((cid: any) => matchesCatVal(cid))) return true;
+        if (
+          Array.isArray(p.categories) &&
+          p.categories.some((c: any) => matchesCatVal(c?.id) || matchesCatVal(c?.slug) || matchesCatVal(c?.name))
+        ) {
+          return true;
+        }
+        return false;
+      });
     } else if (categoryName) {
       const catStr = (categoryName as string).toLowerCase();
       const searchTerms = [catStr];
       if (catStr === "skincare" || catStr === "skin") searchTerms.push("skincare", "skin");
       if (catStr === "haircare" || catStr === "hair") searchTerms.push("haircare", "hair");
 
-      productsList = productsList.filter(p => {
+      productsList = productsList.filter((p) => {
         const cName = p.category?.name?.toLowerCase() || "";
         const pName = p.category?.parent?.name?.toLowerCase() || "";
-        return searchTerms.some(term => cName.includes(term) || pName.includes(term));
+        const extraCatNames = Array.isArray(p.categories) ? p.categories.map((c: any) => String(c?.name || "").toLowerCase()) : [];
+        return searchTerms.some(
+          (term) =>
+            cName.includes(term) ||
+            pName.includes(term) ||
+            extraCatNames.some((n: string) => n.includes(term))
+        );
       });
     }
 
@@ -1116,9 +1220,32 @@ const getProductsHandler = async (req: Request, res: Response) => {
       productsList.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     }
 
+    // Enrich variants with optionType & multi-image arrays from persistent registry
+    const variantMetaReg = await loadVariantMetaRegistry().catch(() => ({}));
+    const enrichedProductsList = productsList.map((p) => {
+      const enriched = enrichProductVariantsWithMeta(p, variantMetaReg);
+      if (Array.isArray(enriched.images)) {
+        enriched.images = enriched.images.map((im: any) => ({ ...im, url: resolveFullUrl(req, im.url) }));
+        const prim = enriched.images.find((im: any) => im.isPrimary) || enriched.images[0];
+        if (prim?.url) enriched.imageUrl = prim.url;
+      }
+      if (Array.isArray(enriched.variants)) {
+        enriched.variants = enriched.variants.map((v: any) => ({
+          ...v,
+          images: Array.isArray(v.images)
+            ? v.images.map((u: string) => resolveFullUrl(req, u))
+            : v.imageUrl
+            ? [resolveFullUrl(req, v.imageUrl)]
+            : [],
+          imageUrl: v.imageUrl ? resolveFullUrl(req, v.imageUrl) : p.imageUrl,
+        }));
+      }
+      return enriched;
+    });
+
     // Strip heavy description/ingredients/howToUse fields for super lightweight list response (35x smaller payload)
     // and sanitize costPrice for public consumers
-    const optimizedList = productsList.map(p => {
+    const optimizedList = enrichedProductsList.map(p => {
       const slug = p.slug || generateSlug(p.name || p.id);
       const { description, ingredients, howToUse, metaDescription, metaKeywords, ...rest } = p;
       return sanitizeProductForPublic({ ...rest, slug }, isStaff);
@@ -1279,6 +1406,27 @@ router.get("/products/:id", async (req: Request, res: Response) => {
       }
     }
 
+    const variantMetaReg = await loadVariantMetaRegistry().catch(() => ({}));
+    const productMetaRegSingle = await loadProductMetaRegistry().catch(() => ({}));
+    productData = enrichProductWithExtraMeta(productData, productMetaRegSingle);
+    productData = enrichProductVariantsWithMeta(productData, variantMetaReg);
+    if (Array.isArray(productData.images)) {
+      productData.images = productData.images.map((im: any) => ({ ...im, url: resolveFullUrl(req, im.url) }));
+      const prim = productData.images.find((im: any) => im.isPrimary) || productData.images[0];
+      if (prim?.url) productData.imageUrl = prim.url;
+    }
+    if (Array.isArray(productData.variants)) {
+      productData.variants = productData.variants.map((v: any) => ({
+        ...v,
+        images: Array.isArray(v.images)
+          ? v.images.map((u: string) => resolveFullUrl(req, u))
+          : v.imageUrl
+          ? [resolveFullUrl(req, v.imageUrl)]
+          : [],
+        imageUrl: v.imageUrl ? resolveFullUrl(req, v.imageUrl) : undefined,
+      }));
+    }
+
     const cleanProductData = sanitizeProductForPublic(productData, isStaff);
     const cleanRelated = Array.isArray(relatedProducts)
       ? relatedProducts.map((p: any) => sanitizeProductForPublic(p, isStaff))
@@ -1355,8 +1503,86 @@ router.post("/products/:id/reviews", async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/products (Admin only - Create product)
-router.post("/products", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: Request, res: Response) => {
+// POST /api/products/upload-image & /api/admin/products/upload-image (Single/Multi-image disk upload)
+const handleProductImageUpload = async (req: any, res: Response) => {
+  try {
+    const uploadedUrls: string[] = [];
+    const filesObj = (req.files && !Array.isArray(req.files) ? req.files : {}) as Record<string, Express.Multer.File[]>;
+    const singleFiles = Array.isArray(filesObj.image) ? filesObj.image : [];
+    const multiFiles = Array.isArray(filesObj.images) ? filesObj.images : [];
+    const directFile = req.file ? [req.file as Express.Multer.File] : [];
+    const allFiles = [...directFile, ...singleFiles, ...multiFiles];
+
+    for (const file of allFiles) {
+      if (file?.filename) {
+        uploadedUrls.push(`/uploads/products/${file.filename}`);
+      }
+    }
+
+    // Also support JSON base64 fallback ({ image: "data:image/...", images: [...] })
+    if (uploadedUrls.length === 0) {
+      const b = req.body || {};
+      const baseList: string[] = [];
+      if (typeof b.image === "string") baseList.push(b.image);
+      if (typeof b.imageData === "string") baseList.push(b.imageData);
+      if (Array.isArray(b.images)) {
+        for (const item of b.images) {
+          if (typeof item === "string") baseList.push(item);
+        }
+      }
+      for (const rawData of baseList) {
+        if (!rawData.startsWith("data:image/")) continue;
+        if (rawData.startsWith("data:image/svg")) {
+          return res.status(400).json({ error: "SVG uploads are blocked for security." });
+        }
+        const saved = saveBase64Image(rawData, "products", "prod");
+        if (saved && saved.startsWith("/uploads/products/")) {
+          uploadedUrls.push(saved);
+        }
+      }
+    }
+
+    if (uploadedUrls.length === 0) {
+      return res.status(400).json({ error: "No valid image file provided (accepts jpg, jpeg, png, webp, gif)" });
+    }
+
+    await recordAuditLog({
+      req,
+      action: "PRODUCT_IMAGE_UPLOAD",
+      resourceType: "ProductImage",
+      resourceId: req.body?.productId || req.body?.variantId || "upload",
+      summary: `Uploaded ${uploadedUrls.length} product/variant image(s)`,
+      details: { urls: uploadedUrls },
+    });
+
+    return res.status(201).json({
+      success: true,
+      url: uploadedUrls[0],
+      urls: uploadedUrls,
+      filename: path.basename(uploadedUrls[0]),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || "Failed uploading product image" });
+  }
+};
+
+router.post(
+  "/products/upload-image",
+  authenticateJWT as any,
+  requirePermission("products.images.upload") as any,
+  uploadProductImage.fields([{ name: "image", maxCount: 1 }, { name: "images", maxCount: 15 }]),
+  handleProductImageUpload
+);
+router.post(
+  "/admin/products/upload-image",
+  authenticateJWT as any,
+  requirePermission("products.images.upload") as any,
+  uploadProductImage.fields([{ name: "image", maxCount: 1 }, { name: "images", maxCount: 15 }]),
+  handleProductImageUpload
+);
+
+// POST /api/products (Create product)
+router.post("/products", authenticateJWT as any, requirePermission("products.create") as any, async (req: Request, res: Response) => {
   try {
     const {
       name,
@@ -1436,7 +1662,7 @@ router.post("/products", authenticateJWT as any, requireRole(["SuperAdmin", "Man
       }
     }
 
-    // Resolve Category & Subcategory robustly
+    // Resolve Category, Subcategory & Multiple Assigned Categories
     const resolvedCat = await resolveCategory(categoryId, subcategoryId);
     const resolvedBrand = await resolveBrand(brandId);
 
@@ -1444,6 +1670,7 @@ router.post("/products", authenticateJWT as any, requireRole(["SuperAdmin", "Man
     const finalSubcategoryId = resolvedCat.subcategoryId || subcategoryId || null;
     const categoryJson = resolvedCat.category;
     const subcategoryJson = resolvedCat.subcategory;
+    const multiCats = await resolveMultipleCategories(req.body.categoryIds, finalCategoryId, finalSubcategoryId || undefined);
 
     const finalBrandId = resolvedBrand.brandId || brandId || "brand-cerave";
     const brandJson = resolvedBrand.brand;
@@ -1457,18 +1684,33 @@ router.post("/products", authenticateJWT as any, requireRole(["SuperAdmin", "Man
 
     let variantCreateList = [];
     if (variants && Array.isArray(variants) && variants.length > 0) {
-      variantCreateList = variants.map((v: any, idx: number) => ({
-        id: v.id || `var-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 5)}`,
-        name: v.name || "Default",
-        price: v.price !== undefined && v.price !== null && !isNaN(Number(v.price)) ? parseFloat(v.price) : numPrice,
-        discountPrice: v.discountPrice ? parseFloat(v.discountPrice) : numDiscountPrice,
-        costPrice: v.costPrice ? parseFloat(v.costPrice) : numCostPrice,
-        stock: v.stock !== undefined && v.stock !== null && !isNaN(Number(v.stock)) ? Math.max(0, parseInt(v.stock)) : numStock,
-        shadeColor: v.shadeColor || null,
-        sizeValue: v.sizeValue || null,
-        imageUrl: v.imageUrl || null,
-        sku: v.sku || `${finalSku}-${idx + 1}`
-      }));
+      variantCreateList = variants.map((v: any, idx: number) => {
+        const vImages: string[] = Array.from(
+          new Set(
+            [
+              ...(Array.isArray(v.images) ? v.images : []),
+              ...(v.imageUrl ? [v.imageUrl] : []),
+            ]
+              .map((u: any) => String(u || "").trim())
+              .filter(Boolean)
+          )
+        );
+        return {
+          id: v.id || `var-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 5)}`,
+          name: v.name || v.sizeValue || v.shadeColor || "Default",
+          optionType: v.optionType || (v.sizeValue ? "Size" : "Shade"),
+          colorHex: v.colorHex || null,
+          price: v.price !== undefined && v.price !== null && !isNaN(Number(v.price)) ? parseFloat(v.price) : numPrice,
+          discountPrice: v.discountPrice ? parseFloat(v.discountPrice) : numDiscountPrice,
+          costPrice: v.costPrice ? parseFloat(v.costPrice) : numCostPrice,
+          stock: v.stock !== undefined && v.stock !== null && !isNaN(Number(v.stock)) ? Math.max(0, parseInt(v.stock)) : numStock,
+          shadeColor: v.shadeColor || null,
+          sizeValue: v.sizeValue || null,
+          images: vImages,
+          imageUrl: vImages[0] || v.imageUrl || null,
+          sku: v.sku || `${finalSku}-${idx + 1}`,
+        };
+      });
     } else {
       if (numPrice <= 0 && (!variants || variants.length === 0)) {
         return res.status(400).json({ error: "Price is required when variants are not specified" });
@@ -1476,10 +1718,13 @@ router.post("/products", authenticateJWT as any, requireRole(["SuperAdmin", "Man
       variantCreateList = [{
         id: `var-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
         name: "Default",
+        optionType: "Default",
         price: numPrice,
         discountPrice: numDiscountPrice,
         costPrice: numCostPrice,
         stock: numStock,
+        images: imageUrl ? [imageUrl] : [],
+        imageUrl: imageUrl || null,
         sku: finalSku
       }];
     }
@@ -1507,6 +1752,8 @@ router.post("/products", authenticateJWT as any, requireRole(["SuperAdmin", "Man
       brandId: finalBrandId,
       brand: brandJson,
       categoryId: finalCategoryId,
+      categoryIds: multiCats.categoryIds,
+      categories: multiCats.categories,
       subcategoryId: finalSubcategoryId,
       category: categoryJson,
       subcategory: subcategoryJson,
@@ -1530,25 +1777,40 @@ router.post("/products", authenticateJWT as any, requireRole(["SuperAdmin", "Man
       metaTitle: metaTitle || null,
       metaDescription: metaDescription || null,
       metaKeywords: metaKeywords || null,
+      canonicalUrl: req.body.canonicalUrl || null,
+      ogTitle: req.body.ogTitle || null,
+      ogDescription: req.body.ogDescription || null,
+      ogImage: req.body.ogImage || null,
+      imageAltText: req.body.imageAltText || null,
+      robotsIndex: req.body.robotsIndex === "noindex" ? "noindex" : "index",
+      robotsFollow: req.body.robotsFollow === "nofollow" ? "nofollow" : "follow",
       campaignName: campaignName || null,
       images: (() => {
         const list: any[] = [];
-        if (imageUrl) list.push({ id: `img-${Date.now()}-1`, url: imageUrl, isPrimary: true });
-        if (imageUrl2) list.push({ id: `img-${Date.now()}-2`, url: imageUrl2, isPrimary: false });
-        if (imageUrl3) list.push({ id: `img-${Date.now()}-3`, url: imageUrl3, isPrimary: false });
-        if (imageUrl4) list.push({ id: `img-${Date.now()}-4`, url: imageUrl4, isPrimary: false });
-        if (Array.isArray(req.body.images)) {
+        if (Array.isArray(req.body.images) && req.body.images.length > 0) {
           req.body.images.forEach((img: any, idx: number) => {
             const url = typeof img === "string" ? img : img?.url;
             if (url && !list.some(item => item.url === url)) {
-              list.push({ id: `img-extra-${Date.now()}-${idx}`, url, isPrimary: list.length === 0 });
+              list.push({ id: img?.id || `img-${Date.now()}-${idx}`, url, isPrimary: Boolean(img?.isPrimary) });
             }
           });
-        }
-        variantCreateList.forEach((v: any) => {
-          if (v.imageUrl && !list.some(img => img.url === v.imageUrl)) {
-            list.push({ id: `img-var-${v.id}`, url: v.imageUrl, isPrimary: list.length === 0 });
+          if (list.length > 0 && !list.some((x) => x.isPrimary)) {
+            list[0].isPrimary = true;
           }
+        }
+        if (imageUrl && !list.some(item => item.url === imageUrl)) {
+          list.unshift({ id: `img-${Date.now()}-1`, url: imageUrl, isPrimary: !list.some((x) => x.isPrimary) });
+        }
+        if (imageUrl2 && !list.some(item => item.url === imageUrl2)) list.push({ id: `img-${Date.now()}-2`, url: imageUrl2, isPrimary: false });
+        if (imageUrl3 && !list.some(item => item.url === imageUrl3)) list.push({ id: `img-${Date.now()}-3`, url: imageUrl3, isPrimary: false });
+        if (imageUrl4 && !list.some(item => item.url === imageUrl4)) list.push({ id: `img-${Date.now()}-4`, url: imageUrl4, isPrimary: false });
+        variantCreateList.forEach((v: any) => {
+          const allVImgs = Array.isArray(v.images) && v.images.length > 0 ? v.images : (v.imageUrl ? [v.imageUrl] : []);
+          allVImgs.forEach((vImgUrl: string, iIdx: number) => {
+            if (vImgUrl && !list.some(img => img.url === vImgUrl)) {
+              list.push({ id: `img-var-${v.id}-${iIdx}`, url: vImgUrl, isPrimary: list.length === 0 });
+            }
+          });
         });
         if (list.length === 0) {
           list.push({ id: `img-${Date.now()}`, url: "/placeholder-product.svg", isPrimary: true });
@@ -1581,7 +1843,7 @@ router.post("/products", authenticateJWT as any, requireRole(["SuperAdmin", "Man
 
       if (variantCreateList.length > 0) {
         await (prisma.variant.createMany as any)({
-          data: variantCreateList.map(v => ({
+          data: variantCreateList.map((v: any) => ({
             id: v.id,
             productId: docRef.id,
             name: v.name,
@@ -1597,7 +1859,41 @@ router.post("/products", authenticateJWT as any, requireRole(["SuperAdmin", "Man
           skipDuplicates: true
         }).catch(() => null);
       }
+      await saveProductVariantsMetadata(docRef.id, variantCreateList).catch(() => null);
+      const varStatuses: Record<string, string> = {};
+      variantCreateList.forEach((v: any) => {
+        if (v.id && v.status) varStatuses[v.id] = v.status;
+      });
+      await saveProductExtraMeta(docRef.id, {
+        categoryIds: product.categoryIds,
+        categories: product.categories,
+        shortDescription: product.shortDescription || undefined,
+        tags: product.tags || undefined,
+        isFeatured: product.isFeatured,
+        canonicalUrl: product.canonicalUrl || undefined,
+        ogTitle: product.ogTitle || undefined,
+        ogDescription: product.ogDescription || undefined,
+        ogImage: product.ogImage || undefined,
+        imageAltText: product.imageAltText || undefined,
+        robotsIndex: product.robotsIndex as any,
+        robotsFollow: product.robotsFollow as any,
+        images: product.images,
+        variantStatuses: varStatuses,
+      }).catch(() => null);
     } catch (_) {}
+
+    await recordAuditLog({
+      req,
+      action: "PRODUCT_CREATE",
+      resourceType: "Product",
+      resourceId: docRef.id,
+      summary: `Created product "${product.name}" with ${variantCreateList.length} variant(s)`,
+      details: {
+        name: product.name,
+        variantCount: variantCreateList.length,
+        variantImagesCount: variantCreateList.reduce((acc: number, v: any) => acc + (v.images?.length || 0), 0),
+      },
+    });
 
     clearProductsCache();
     invalidatePrismaCache("products");
@@ -1709,8 +2005,8 @@ const updateProductHandler = async (req: Request, res: Response) => {
     let subcategoryJson = currentProduct.subcategory;
     let finalCategoryId = currentProduct.categoryId;
     let finalSubcategoryId = currentProduct.subcategoryId;
-    if (categoryId !== undefined || subcategoryId !== undefined) {
-      const targetCatId = categoryId !== undefined ? categoryId : currentProduct.categoryId;
+    if (categoryId !== undefined || subcategoryId !== undefined || Array.isArray(req.body.categoryIds)) {
+      const targetCatId = categoryId !== undefined ? categoryId : (Array.isArray(req.body.categoryIds) && req.body.categoryIds[0]) || currentProduct.categoryId;
       const targetSubId = subcategoryId !== undefined ? subcategoryId : currentProduct.subcategoryId;
       const resolvedCat = await resolveCategory(targetCatId, targetSubId);
       categoryJson = resolvedCat.category;
@@ -1718,6 +2014,11 @@ const updateProductHandler = async (req: Request, res: Response) => {
       finalCategoryId = resolvedCat.categoryId || targetCatId;
       finalSubcategoryId = resolvedCat.subcategoryId || targetSubId || null;
     }
+    const multiCats = await resolveMultipleCategories(
+      req.body.categoryIds !== undefined ? req.body.categoryIds : currentProduct.categoryIds,
+      finalCategoryId,
+      finalSubcategoryId || undefined
+    );
 
     const numPrice = price !== undefined && price !== null && !isNaN(Number(price)) ? Number(price) : (currentProduct.price || 0);
     const numCostPrice = costPrice !== undefined && costPrice !== null && !isNaN(Number(costPrice)) ? Number(costPrice) : (currentProduct.costPrice || null);
@@ -1730,28 +2031,45 @@ const updateProductHandler = async (req: Request, res: Response) => {
         updatedVariants = [{
           id: currentProduct.variants?.[0]?.id || `var-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
           name: "Default",
+          optionType: "Default",
           price: numPrice,
           discountPrice: numDiscountPrice,
           costPrice: numCostPrice,
           stock: numStock,
           shadeColor: null,
           sizeValue: null,
+          images: imageUrl ? [imageUrl] : (currentProduct.imageUrl ? [currentProduct.imageUrl] : []),
           imageUrl: imageUrl || currentProduct.imageUrl || null,
           sku: currentProduct.variants?.[0]?.sku || `SKU-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`
         }];
       } else {
-        updatedVariants = variants.map((v: any, idx: number) => ({
-          id: v.id || `var-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 5)}`,
-          name: v.name || "Default",
-          price: (idx === 0 && price !== undefined) ? numPrice : (v.price !== undefined && v.price !== null && !isNaN(Number(v.price)) ? parseFloat(v.price) : numPrice),
-          discountPrice: (idx === 0 && discountPrice !== undefined) ? numDiscountPrice : (v.discountPrice ? parseFloat(v.discountPrice) : null),
-          costPrice: (idx === 0 && costPrice !== undefined) ? numCostPrice : (v.costPrice ? parseFloat(v.costPrice) : null),
-          stock: (idx === 0 && stock !== undefined) ? numStock : (v.stock !== undefined && v.stock !== null && !isNaN(Number(v.stock)) ? parseInt(v.stock) : numStock),
-          shadeColor: v.shadeColor || null,
-          sizeValue: v.sizeValue || null,
-          imageUrl: v.imageUrl || null,
-          sku: v.sku || `SKU-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`
-        }));
+        updatedVariants = variants.map((v: any, idx: number) => {
+          const vImages: string[] = Array.from(
+            new Set(
+              [
+                ...(Array.isArray(v.images) ? v.images : []),
+                ...(v.imageUrl ? [v.imageUrl] : []),
+              ]
+                .map((u: any) => String(u || "").trim())
+                .filter(Boolean)
+            )
+          );
+          return {
+            id: v.id || `var-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 5)}`,
+            name: v.name || v.sizeValue || v.shadeColor || "Default",
+            optionType: v.optionType || (v.sizeValue ? "Size" : "Shade"),
+            colorHex: v.colorHex || null,
+            price: (idx === 0 && price !== undefined) ? numPrice : (v.price !== undefined && v.price !== null && !isNaN(Number(v.price)) ? parseFloat(v.price) : numPrice),
+            discountPrice: (idx === 0 && discountPrice !== undefined) ? numDiscountPrice : (v.discountPrice ? parseFloat(v.discountPrice) : null),
+            costPrice: (idx === 0 && costPrice !== undefined) ? numCostPrice : (v.costPrice ? parseFloat(v.costPrice) : null),
+            stock: (idx === 0 && stock !== undefined) ? numStock : (v.stock !== undefined && v.stock !== null && !isNaN(Number(v.stock)) ? parseInt(v.stock) : numStock),
+            shadeColor: v.shadeColor || null,
+            sizeValue: v.sizeValue || null,
+            images: vImages,
+            imageUrl: vImages[0] || v.imageUrl || null,
+            sku: v.sku || `SKU-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`
+          };
+        });
       }
     } else if (price !== undefined || stock !== undefined || costPrice !== undefined || discountPrice !== undefined) {
       if (updatedVariants.length > 0) {
@@ -1772,23 +2090,45 @@ const updateProductHandler = async (req: Request, res: Response) => {
       }
     }
 
-    // Rebuild images
+    // Rebuild images (preserving explicit gallery order & primary selection when passed)
     let updatedImages: any[] = [];
-    const primaryUrl = imageUrl !== undefined ? imageUrl : (currentProduct.imageUrl || currentProduct.images?.[0]?.url);
-    if (primaryUrl) {
-      updatedImages.push({ id: `img-primary-${id}`, url: primaryUrl, isPrimary: true });
+    const primaryUrlFromGallery = Array.isArray(req.body.images)
+      ? (req.body.images.find((im: any) => im?.isPrimary)?.url || (typeof req.body.images[0] === "string" ? req.body.images[0] : req.body.images[0]?.url))
+      : undefined;
+    const primaryUrl = imageUrl !== undefined ? imageUrl : (primaryUrlFromGallery || currentProduct.imageUrl || currentProduct.images?.[0]?.url);
+
+    if (Array.isArray(req.body.images) && req.body.images.length > 0) {
+      req.body.images.forEach((im: any, idx: number) => {
+        const u = typeof im === "string" ? im : im?.url;
+        if (u && !updatedImages.some((x) => x.url === u)) {
+          updatedImages.push({ id: im?.id || `img-${id}-${idx}`, url: u, isPrimary: Boolean(im?.isPrimary) });
+        }
+      });
+      if (updatedImages.length > 0 && !updatedImages.some((x) => x.isPrimary)) {
+        updatedImages[0].isPrimary = true;
+      }
+    } else {
+      if (primaryUrl) {
+        updatedImages.push({ id: `img-primary-${id}`, url: primaryUrl, isPrimary: true });
+      }
+      const finalImg2 = imageUrl2 !== undefined ? imageUrl2 : currentProduct.imageUrl2;
+      if (finalImg2) updatedImages.push({ id: `img-2-${id}`, url: finalImg2, isPrimary: false });
+      const finalImg3 = imageUrl3 !== undefined ? imageUrl3 : currentProduct.imageUrl3;
+      if (finalImg3) updatedImages.push({ id: `img-3-${id}`, url: finalImg3, isPrimary: false });
+      const finalImg4 = imageUrl4 !== undefined ? imageUrl4 : currentProduct.imageUrl4;
+      if (finalImg4) updatedImages.push({ id: `img-4-${id}`, url: finalImg4, isPrimary: false });
     }
-    const finalImg2 = imageUrl2 !== undefined ? imageUrl2 : currentProduct.imageUrl2;
-    if (finalImg2) updatedImages.push({ id: `img-2-${id}`, url: finalImg2, isPrimary: false });
-    const finalImg3 = imageUrl3 !== undefined ? imageUrl3 : currentProduct.imageUrl3;
-    if (finalImg3) updatedImages.push({ id: `img-3-${id}`, url: finalImg3, isPrimary: false });
-    const finalImg4 = imageUrl4 !== undefined ? imageUrl4 : currentProduct.imageUrl4;
-    if (finalImg4) updatedImages.push({ id: `img-4-${id}`, url: finalImg4, isPrimary: false });
+    const finalImg2 = updatedImages[1]?.url || (imageUrl2 !== undefined ? imageUrl2 : currentProduct.imageUrl2);
+    const finalImg3 = updatedImages[2]?.url || (imageUrl3 !== undefined ? imageUrl3 : currentProduct.imageUrl3);
+    const finalImg4 = updatedImages[3]?.url || (imageUrl4 !== undefined ? imageUrl4 : currentProduct.imageUrl4);
 
     updatedVariants.forEach((v: any, idx: number) => {
-      if (v.imageUrl && v.imageUrl.trim() !== "" && !updatedImages.some(img => img.url === v.imageUrl)) {
-        updatedImages.push({ id: `img-var-${v.id || idx}`, url: v.imageUrl, isPrimary: false });
-      }
+      const allVImgs = Array.isArray(v.images) && v.images.length > 0 ? v.images : (v.imageUrl ? [v.imageUrl] : []);
+      allVImgs.forEach((vImgUrl: string, iIdx: number) => {
+        if (vImgUrl && vImgUrl.trim() !== "" && !updatedImages.some(img => img.url === vImgUrl)) {
+          updatedImages.push({ id: `img-var-${v.id || idx}-${iIdx}`, url: vImgUrl, isPrimary: false });
+        }
+      });
     });
     if (updatedImages.length === 0 && currentProduct.images?.length > 0) {
       updatedImages = currentProduct.images;
@@ -1818,12 +2158,21 @@ const updateProductHandler = async (req: Request, res: Response) => {
       brandId: finalBrandId,
       brand: brandJson,
       categoryId: finalCategoryId,
+      categoryIds: multiCats.categoryIds,
+      categories: multiCats.categories,
       subcategoryId: finalSubcategoryId,
       category: categoryJson,
       subcategory: subcategoryJson,
       metaTitle: metaTitle !== undefined ? metaTitle : currentProduct.metaTitle,
       metaDescription: metaDescription !== undefined ? metaDescription : currentProduct.metaDescription,
       metaKeywords: metaKeywords !== undefined ? metaKeywords : currentProduct.metaKeywords,
+      canonicalUrl: req.body.canonicalUrl !== undefined ? req.body.canonicalUrl : currentProduct.canonicalUrl,
+      ogTitle: req.body.ogTitle !== undefined ? req.body.ogTitle : currentProduct.ogTitle,
+      ogDescription: req.body.ogDescription !== undefined ? req.body.ogDescription : currentProduct.ogDescription,
+      ogImage: req.body.ogImage !== undefined ? req.body.ogImage : currentProduct.ogImage,
+      imageAltText: req.body.imageAltText !== undefined ? req.body.imageAltText : currentProduct.imageAltText,
+      robotsIndex: req.body.robotsIndex !== undefined ? req.body.robotsIndex : (currentProduct.robotsIndex || "index"),
+      robotsFollow: req.body.robotsFollow !== undefined ? req.body.robotsFollow : (currentProduct.robotsFollow || "follow"),
       campaignName: campaignName !== undefined ? campaignName : currentProduct.campaignName,
       status: req.body.status || currentProduct.status || "Active",
       isActive: req.body.isActive !== undefined ? Boolean(req.body.isActive) : (currentProduct.isActive !== undefined ? currentProduct.isActive : true),
@@ -1891,7 +2240,63 @@ const updateProductHandler = async (req: Request, res: Response) => {
           campaignName: updatedProduct.campaignName,
         }
       }).catch(() => null);
+
+      // Sync variants to Prisma table (so restarts & MySQL reads reflect variant edits & images)
+      if (Array.isArray(updatedVariants) && updatedVariants.length > 0) {
+        await prisma.variant.deleteMany({ where: { productId: String(id) } }).catch(() => null);
+        await (prisma.variant.createMany as any)({
+          data: updatedVariants.map((v: any, idx: number) => ({
+            id: v.id || `var-${id}-${idx}`,
+            productId: String(id),
+            name: v.name || "Default",
+            shadeColor: v.shadeColor || null,
+            sizeValue: v.sizeValue || null,
+            price: Number(v.price) || updatedProduct.price,
+            discountPrice: v.discountPrice !== null && v.discountPrice !== undefined ? Number(v.discountPrice) : null,
+            costPrice: v.costPrice !== null && v.costPrice !== undefined ? Number(v.costPrice) : null,
+            stock: v.stock !== undefined ? Number(v.stock) : updatedProduct.stock,
+            sku: v.sku || `${updatedProduct.sku || id}-${idx + 1}`,
+            imageUrl: v.imageUrl || (Array.isArray(v.images) ? v.images[0] : null) || null,
+          })),
+          skipDuplicates: true,
+        }).catch(() => null);
+        await saveProductVariantsMetadata(String(id), updatedVariants).catch(() => null);
+      }
+      const varStatuses: Record<string, string> = {};
+      updatedVariants.forEach((v: any) => {
+        if (v.id && v.status) varStatuses[v.id] = v.status;
+      });
+      await saveProductExtraMeta(String(id), {
+        categoryIds: updatedProduct.categoryIds,
+        categories: updatedProduct.categories,
+        shortDescription: updatedProduct.shortDescription,
+        tags: updatedProduct.tags,
+        isFeatured: updatedProduct.isFeatured,
+        canonicalUrl: updatedProduct.canonicalUrl,
+        ogTitle: updatedProduct.ogTitle,
+        ogDescription: updatedProduct.ogDescription,
+        ogImage: updatedProduct.ogImage,
+        imageAltText: updatedProduct.imageAltText,
+        robotsIndex: updatedProduct.robotsIndex as any,
+        robotsFollow: updatedProduct.robotsFollow as any,
+        images: updatedProduct.images,
+        variantStatuses: varStatuses,
+      }).catch(() => null);
     } catch (_) {}
+
+    await recordAuditLog({
+      req,
+      action: Array.isArray(variants) ? "PRODUCT_AND_VARIANT_UPDATE" : "PRODUCT_UPDATE",
+      resourceType: "Product",
+      resourceId: String(id),
+      summary: `Updated product "${updatedProduct.name}"${Array.isArray(variants) ? ` (${updatedVariants.length} variants)` : ""}`,
+      details: {
+        name: updatedProduct.name,
+        variantCount: updatedVariants.length,
+        variantImagesCount: updatedVariants.reduce((acc: number, v: any) => acc + (v.images?.length || (v.imageUrl ? 1 : 0)), 0),
+        status: updatedProduct.status,
+      },
+    });
 
     clearProductsCache();
     invalidatePrismaCache("products");
@@ -1903,10 +2308,10 @@ const updateProductHandler = async (req: Request, res: Response) => {
   }
 };
 
-router.put("/products/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, updateProductHandler);
-router.patch("/products/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, updateProductHandler);
-router.put("/admin/products/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, updateProductHandler);
-router.patch("/admin/products/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, updateProductHandler);
+router.put("/products/:id", authenticateJWT as any, requirePermission(["products.edit", "products.variants.manage", "products.publish"]) as any, updateProductHandler);
+router.patch("/products/:id", authenticateJWT as any, requirePermission(["products.edit", "products.variants.manage", "products.publish"]) as any, updateProductHandler);
+router.put("/admin/products/:id", authenticateJWT as any, requirePermission(["products.edit", "products.variants.manage", "products.publish"]) as any, updateProductHandler);
+router.patch("/admin/products/:id", authenticateJWT as any, requirePermission(["products.edit", "products.variants.manage", "products.publish"]) as any, updateProductHandler);
 
 // DELETE /api/products/:id & /api/admin/products/:id (Admin only - Delete product & clean uploaded images)
 const deleteProductHandler = async (req: Request, res: Response) => {
@@ -1933,27 +2338,16 @@ const deleteProductHandler = async (req: Request, res: Response) => {
     if (Array.isArray(prodData.variants)) {
       prodData.variants.forEach((v: any) => {
         if (v.imageUrl) imagesToClean.push(v.imageUrl);
+        if (Array.isArray(v.images)) {
+          v.images.forEach((u: any) => typeof u === "string" && imagesToClean.push(u));
+        }
       });
     }
 
-    // 2. Safely delete image files from backend/uploads
+    // 2. Safely delete image files from backend/uploads (including /uploads/products/...)
     imagesToClean.forEach((imgUrl) => {
       try {
-        if (typeof imgUrl === "string" && imgUrl.includes("/uploads/")) {
-          const filename = path.basename(imgUrl.split("?")[0]);
-          const possibleUploadPaths = [
-            path.join(__dirname, "..", "..", "uploads", filename),
-            path.join(process.cwd(), "uploads", filename),
-            path.join(process.cwd(), "backend", "uploads", filename),
-            path.join(process.cwd(), "frontend", "public", "uploads", filename)
-          ];
-          for (const uploadPath of possibleUploadPaths) {
-            if (fs.existsSync(uploadPath)) {
-              fs.unlinkSync(uploadPath);
-              break;
-            }
-          }
-        }
+        deleteUploadedFile(imgUrl);
       } catch (cleanErr) {
         console.warn(`[Product Image Cleanup] Could not delete file: ${imgUrl}`, cleanErr);
       }
@@ -1974,6 +2368,16 @@ const deleteProductHandler = async (req: Request, res: Response) => {
     } catch (e) {}
 
     await docRef.delete();
+    await deleteProductExtraMeta(String(id)).catch(() => null);
+    await recordAuditLog({
+      req,
+      action: "PRODUCT_DELETE",
+      resourceType: "Product",
+      resourceId: String(id),
+      summary: `Deleted product "${prodData.name || id}"`,
+      details: { name: prodData.name || id },
+    });
+
     clearProductsCache();
     invalidatePrismaCache("products");
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
@@ -1984,8 +2388,8 @@ const deleteProductHandler = async (req: Request, res: Response) => {
   }
 };
 
-router.delete("/products/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, deleteProductHandler);
-router.delete("/admin/products/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, deleteProductHandler);
+router.delete("/products/:id", authenticateJWT as any, requirePermission("products.delete") as any, deleteProductHandler);
+router.delete("/admin/products/:id", authenticateJWT as any, requirePermission("products.delete") as any, deleteProductHandler);
 
 // POST /api/products/bulk-delete (Admin only)
 const bulkDeleteProductsHandler = async (req: Request, res: Response) => {
@@ -2048,6 +2452,15 @@ const bulkDeleteProductsHandler = async (req: Request, res: Response) => {
     clearProductsCache();
     invalidatePrismaCache("products");
 
+    await recordAuditLog({
+      req,
+      action: "PRODUCT_BULK_DELETE",
+      resourceType: "Product",
+      resourceId: ids.slice(0, 10).join(","),
+      summary: `Bulk deleted ${count} product(s)`,
+      details: { deletedCount: count, ids },
+    });
+
     try {
       const io = (req.app as any)?.get("io");
       if (io) {
@@ -2063,7 +2476,7 @@ const bulkDeleteProductsHandler = async (req: Request, res: Response) => {
   }
 };
 
-router.post("/products/bulk-delete", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, bulkDeleteProductsHandler);
-router.post("/admin/products/bulk-delete", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, bulkDeleteProductsHandler);
+router.post("/products/bulk-delete", authenticateJWT as any, requirePermission("products.delete") as any, bulkDeleteProductsHandler);
+router.post("/admin/products/bulk-delete", authenticateJWT as any, requirePermission("products.delete") as any, bulkDeleteProductsHandler);
 
 export default router;

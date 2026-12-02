@@ -3,31 +3,47 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useApp } from "../context/AppContext";
-import { fetchWithCache, API_BASE, getProductUrl, subscribeToDataSync } from "../utils/api";
+import { fetchWithCache, API_BASE, getProductUrl, subscribeToDataSync, safeImageUrl } from "../utils/api";
 
 function BrandLogo({ src, alt, fallbackText }: { src: string; alt: string; fallbackText: string }) {
   const [error, setError] = useState(false);
-  return error ? (
-    <span style={{ fontSize: "11px", fontWeight: "800", color: "#4a5568", textTransform: "uppercase", letterSpacing: "0.2px" }}>
+  const resolvedSrc = React.useMemo(() => {
+    const clean = String(src || "").trim();
+    if (!clean || clean.includes("placeholder-product")) return "";
+    // Normalize small SVG brand wordmarks saved with .png extension to their crisp .svg sibling
+    if (clean.startsWith("/images/brands/") && clean.endsWith(".png") && !/\/images\/brands\/brand-\d+\.png$/i.test(clean)) {
+      return clean.replace(/\.png$/i, ".svg");
+    }
+    return clean;
+  }, [src]);
+
+  return (error || !resolvedSrc) ? (
+    <span style={{ fontSize: "15px", fontWeight: "900", color: "#111827", textTransform: "uppercase", letterSpacing: "1px", textAlign: "center", lineHeight: 1.15 }}>
       {fallbackText}
     </span>
   ) : (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
-      loading="lazy"
       fetchPriority="low"
       onError={() => setError(true)}
-      style={{ maxHeight: "35px", maxWidth: "90%", objectFit: "contain" }}
+      style={{ maxHeight: "48px", maxWidth: "140px", objectFit: "contain", display: "block" }}
     />
   );
+}
+
+interface CategoryColumn {
+  title: string;
+  items: string[];
+  isBrandList?: boolean;
+  highlightLink?: { label: string; href: string };
 }
 
 interface CategoryMenuProps {
   title: string;
   href: string;
   className?: string;
-  columns: { title: string; items: string[] }[];
+  columns: CategoryColumn[];
   arches: string[];
 }
 
@@ -46,18 +62,25 @@ function CategoryMenuItem({ title, href, className, columns, arches }: CategoryM
                 <ul className="megamenu-column-list">
                   {col.items.map((item, i) => (
                     <li key={i}>
-                      <Link 
-                        href={href.includes("?") 
-                          ? `${href}&sub=${encodeURIComponent(item)}` 
-                          : `${href}?sub=${encodeURIComponent(item)}`
-                        } 
-                        style={{ color: "inherit", textDecoration: "none", display: "block", width: "100%" }}
+                      <Link
+                        href={
+                          col.isBrandList
+                            ? `/shop?brand=${encodeURIComponent(item)}`
+                            : href.includes("?")
+                              ? `${href}&sub=${encodeURIComponent(item)}`
+                              : `${href}?sub=${encodeURIComponent(item)}`
+                        }
                       >
                         {item}
                       </Link>
                     </li>
                   ))}
                 </ul>
+                {col.highlightLink && (
+                  <Link href={col.highlightLink.href} className="megamenu-footer-link">
+                    {col.highlightLink.label}
+                  </Link>
+                )}
               </div>
             ))}
           </div>
@@ -459,12 +482,10 @@ export default function Header() {
 
   const [searchSuggestions, setSearchSuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [trendingCache, setTrendingCache] = useState<any[]>([]);
   const searchRef = React.useRef<HTMLDivElement>(null);
+  const brandListScrollRef = React.useRef<HTMLDivElement>(null);
   const [dynamicHeaderMenus, setDynamicHeaderMenus] = useState<any[]>([]);
-
-  // Purely static header navigation menus
-
-
 
   // Close suggestions on outside click
   useEffect(() => {
@@ -477,23 +498,49 @@ export default function Header() {
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  // Debounced live search
+  const loadTrendingSuggestions = async () => {
+    if (trendingCache.length > 0) {
+      setSearchSuggestions(trendingCache.slice(0, 4));
+      setShowSuggestions(true);
+      return;
+    }
+    try {
+      const list = await fetchWithCache(`${API_BASE}/products`);
+      const active = (Array.isArray(list) ? list : [])
+        .filter((p: any) => p && p.status !== "Draft" && p.status !== "Inactive")
+        .slice(0, 4);
+      setTrendingCache(active);
+      setSearchSuggestions(active);
+      if (active.length > 0) setShowSuggestions(true);
+    } catch {}
+  };
+
+  // Debounced live search showing top 4 product suggestions
   useEffect(() => {
-    if (!searchQuery.trim() || searchQuery.trim().length < 2) {
-      setSearchSuggestions([]);
-      setShowSuggestions(false);
+    const qRaw = searchQuery.trim();
+    if (!qRaw) {
+      if (trendingCache.length > 0 && showSuggestions) {
+        setSearchSuggestions(trendingCache.slice(0, 4));
+      }
       return;
     }
     const timer = setTimeout(async () => {
       try {
-        const q = searchQuery.toLowerCase().trim();
+        const q = qRaw.toLowerCase();
         const res = await fetch(`${API_BASE}/products?search=${encodeURIComponent(q)}`);
         const data = await res.json();
-        const matched = (data || []).slice(0, 8);
+        let matched = (Array.isArray(data) ? data : [])
+          .filter((p: any) => p && p.status !== "Draft" && p.status !== "Inactive")
+          .slice(0, 4);
+        if (matched.length === 0 && trendingCache.length > 0) {
+          matched = trendingCache
+            .filter((p: any) => String(p.name || "").toLowerCase().includes(q) || String(p.brand?.name || "").toLowerCase().includes(q))
+            .slice(0, 4);
+        }
         setSearchSuggestions(matched);
         setShowSuggestions(matched.length > 0);
       } catch {}
-    }, 300);
+    }, 220);
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
@@ -601,9 +648,9 @@ export default function Header() {
                   );
                 }
 
-                return filtered.map((cat: any) => {
+                return filtered.map((cat: any, catIdx: number) => {
                   const catSlug = cat.slug || cat.name.toLowerCase().replace(/\s+/g, '-');
-                  const catKey = cat.id || catSlug || cat.name;
+                  const catKey = `${cat.id || catSlug || cat.name}-${catIdx}`;
                   const subs = (Array.isArray(cat.subCategories) && cat.subCategories.length > 0)
                     ? cat.subCategories
                     : (Array.isArray(cat.subs) ? cat.subs : []);
@@ -647,14 +694,14 @@ export default function Header() {
                         {isExp && (
                           <div className="mobile-sub-menu" style={{ backgroundColor: "#fdf8fb", borderLeft: "3px solid #e63b7a" }}>
                             <Link 
-                              href={catSlug === "combo" ? "/combos" : catSlug === "bogo" ? "/shop?deal=bogo" : `/shop?category=${encodeURIComponent(catSlug)}`} 
+                              href={catSlug === "combo" ? "/shop?category=combo" : catSlug === "bogo" ? "/shop?category=bogo" : `/shop?category=${encodeURIComponent(catSlug)}`} 
                               onClick={() => setMobileMenuOpen(false)}
                               style={{ fontWeight: "800", color: "#e63b7a", display: "flex", alignItems: "center", gap: "4px" }}
                             >
                               <span>All {cat.name}</span>
                               <span>➔</span>
                             </Link>
-                            {subs.map((sub: any) => {
+                            {subs.map((sub: any, subIdx: number) => {
                               const subName = typeof sub === "string" ? sub : (sub.name || "");
                               const subId = typeof sub === "string" ? sub : (sub.id || sub.name);
                               const subLink = catSlug === "concern"
@@ -662,7 +709,7 @@ export default function Header() {
                                 : `/shop?category=${encodeURIComponent(catSlug)}&sub=${encodeURIComponent(subName)}`;
                               return (
                                 <Link 
-                                  key={subId} 
+                                  key={`${subId}-${subIdx}`} 
                                   href={subLink} 
                                   onClick={() => setMobileMenuOpen(false)}
                                 >
@@ -723,9 +770,9 @@ export default function Header() {
                     </div>
 
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px" }}>
-                      {dbBrands.map((b: any) => (
+                      {dbBrands.map((b: any, bIdx: number) => (
                         <Link
-                          key={b.id || b.name}
+                          key={`${b.id || b.name}-${bIdx}`}
                           href={`/shop?brand=${encodeURIComponent(b.name)}`}
                           onClick={() => setMobileMenuOpen(false)}
                           style={{
@@ -793,7 +840,7 @@ export default function Header() {
       >
 
 
-        <div className="container">
+        <div className="container" style={{ position: "relative" }}>
           <div className="header-main-shajgoj">
             {/* Logo Section */}
             <div className="logo-section">
@@ -805,147 +852,220 @@ export default function Header() {
               }}>
                 GLOWGOODLY
               </Link>
-              <div className="nav-item-with-menu" style={{ position: "relative", paddingBottom: "25px", marginBottom: "-25px" }}>
-                <Link href="/brands" className="brands-link">
+              <div className="nav-item-with-menu" style={{ position: "static", paddingBottom: "25px", marginBottom: "-25px" }}>
+                <Link href="/brands" className="brands-link" style={{ letterSpacing: "0.3px", whiteSpace: "nowrap" }}>
                   BRANDS
                 </Link>
 
-                {/* Mega Menu Dropdown */}
-                <div className="category-megamenu-panel" style={{ backgroundColor: "#ffffff", color: "#000000", width: "1000px", left: "-250px", marginTop: "2px", top: "100%" }}>
-                  <div className="megamenu-content-container" style={{ alignItems: "stretch", padding: "0 20px", paddingTop: "15px" }}>
-                    
-                    {/* Left Column: Top Brands List & Alphabet Index */}
-                    <div 
-                      style={{ 
-                        flex: "0.8", 
-                        borderRight: "1px solid #edf2f7", 
-                        paddingRight: "24px", 
-                        display: "flex", 
-                        gap: "20px" 
+                {/* Mega Menu Dropdown — Shajgoj-style Split Panel */}
+                {(() => {
+                  const sortedByTop = [...dbBrands].sort((a, b) => {
+                    const aTop = a?.isTopBrand ? 1 : 0;
+                    const bTop = b?.isTopBrand ? 1 : 0;
+                    if (aTop !== bTop) return bTop - aTop;
+                    const aCnt = Number(a?.productCount ?? 0);
+                    const bCnt = Number(b?.productCount ?? 0);
+                    if (aCnt !== bCnt) return bCnt - aCnt;
+                    return String(a?.name || "").localeCompare(String(b?.name || ""));
+                  });
+                  const topBrandsList = sortedByTop.slice(0, 10);
+                  const topBrandsGrid = [...dbBrands]
+                    .sort((a, b) => {
+                      const aHasLogo = a?.logoUrl && !String(a.logoUrl).includes("placeholder-product") ? 1 : 0;
+                      const bHasLogo = b?.logoUrl && !String(b.logoUrl).includes("placeholder-product") ? 1 : 0;
+                      const aScore = (a?.isTopBrand ? 2 : 0) + aHasLogo;
+                      const bScore = (b?.isTopBrand ? 2 : 0) + bHasLogo;
+                      if (aScore !== bScore) return bScore - aScore;
+                      return Number(b?.productCount ?? 0) - Number(a?.productCount ?? 0);
+                    })
+                    .slice(0, 12);
+
+                  const groupedBrands: Record<string, any[]> = {};
+                  [...dbBrands]
+                    .sort((a, b) => String(a?.name || "").localeCompare(String(b?.name || "")))
+                    .forEach((b) => {
+                      const firstChar = String(b?.name || "").trim().charAt(0).toUpperCase();
+                      const bucket = /^[A-Z]$/.test(firstChar) ? firstChar : "#";
+                      if (!groupedBrands[bucket]) groupedBrands[bucket] = [];
+                      groupedBrands[bucket].push(b);
+                    });
+                  const alphabetKeys = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")];
+
+                  const scrollToBrandLetter = (letter: string) => {
+                    const container = brandListScrollRef.current;
+                    if (!container) return;
+                    const target = container.querySelector(`[data-brand-letter="${letter}"]`) as HTMLElement | null;
+                    if (target) {
+                      const topOffset = target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+                      container.scrollTo({ top: Math.max(0, topOffset), behavior: "smooth" });
+                    }
+                  };
+
+                  return (
+                    <div
+                      className="category-megamenu-panel brands-megamenu-panel"
+                      style={{
+                        backgroundColor: "#ffffff",
+                        color: "#1e293b",
+                        width: "min(1080px, calc(100vw - 40px))",
+                        marginTop: "0px",
+                        top: "100%",
+                        padding: "22px 28px",
+                        borderRadius: "0 0 10px 10px",
+                        boxShadow: "0 16px 40px rgba(15, 23, 42, 0.14)",
+                        border: "1px solid #f1f5f9",
                       }}
                     >
-                      {/* Sub-column 1: TOP BRANDS list */}
-                      <div style={{ flex: 1, maxHeight: "420px", overflowY: "auto", paddingRight: "8px" }}>
-                        <h4 style={{ fontSize: "11px", fontWeight: "900", color: "#e52860", textTransform: "uppercase", letterSpacing: "1px", borderBottom: "1.5px solid #f5f5f5", paddingBottom: "6px", marginBottom: "12px" }}>
-                          AUTHENTIC BRANDS
-                        </h4>
-                        <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "8px", fontSize: "12px", fontWeight: "600", color: "#4a5568" }}>
-                          {dbBrands.map((b) => (
-                            <li key={b.id || b.name} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                              <Link href={`/shop?brand=${encodeURIComponent(b.name)}`} style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '2px 0' }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                  {b.logoUrl && (
-                                    <img src={b.logoUrl} alt={b.name} style={{ width: "22px", height: "22px", objectFit: "contain", backgroundColor: "#ffffff", border: "1px solid #edf2f7", borderRadius: "4px", padding: "1px" }} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
-                                  )}
-                                  <span>{b.name}</span>
-                                </div>
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
+                      <div style={{ display: "flex", alignItems: "stretch", width: "100%" }}>
+                        {/* Left Column: TOP BRANDS + ALL BRANDS (A-Z grouped) + Vertical Alphabet Index */}
+                        <div style={{ flex: "0 0 330px", borderRight: "1px solid #e2e8f0", paddingRight: "10px", display: "flex", alignItems: "stretch" }}>
+                          {/* Scrollable Brands Directory */}
+                          <div
+                            ref={brandListScrollRef}
+                            className="brands-mega-scroll"
+                            style={{ position: "relative", flex: 1, maxHeight: "430px", overflowY: "auto", paddingRight: "14px" }}
+                          >
+                            <div style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: "10px" }}>
+                              TOP BRANDS
+                            </div>
+                            <ul style={{ listStyle: "none", padding: 0, margin: "0 0 18px 0", display: "flex", flexDirection: "column", gap: "7px" }}>
+                              {topBrandsList.map((b, bIdx) => (
+                                <li key={`top-${b.id || b.name}-${bIdx}`}>
+                                  <Link
+                                    href={`/shop?brand=${encodeURIComponent(b.name)}`}
+                                    className="brand-mega-item-link"
+                                  >
+                                    <span>{b.name}</span>
+                                    <span className="brand-mega-count-pill">{Number(b?.productCount ?? 0)}</span>
+                                  </Link>
+                                </li>
+                              ))}
+                            </ul>
 
-                        <div style={{ marginTop: "16px", paddingTop: "10px", borderTop: "1.5px solid #edf2f7" }}>
-                          <Link href="/brands" style={{ fontSize: "11px", fontWeight: "800", color: "#e52860", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                            ALL BRANDS DIRECTORY →
-                          </Link>
-                        </div>
-                      </div>
- 
-                      {/* Sub-column 2: Alphabetical Index */}
-                      <div 
-                        style={{ 
-                          display: "flex", 
-                          flexDirection: "column", 
-                          alignItems: "center", 
-                          justifyContent: "flex-start", 
-                          gap: "3px", 
-                          fontSize: "10px", 
-                          fontWeight: "800", 
-                          color: "#718096",
-                          borderLeft: "1px solid #edf2f7",
-                          paddingLeft: "15px",
-                          lineHeight: "1.1"
-                        }}
-                      >
-                        <Link href="/brands" style={{ textDecoration: 'none', color: 'inherit' }}>
-                          <span>#</span>
-                        </Link>
-                        {"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((letter) => (
-                          <Link key={letter} href={`/brands#brand-group-${letter}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                            <span style={{ cursor: "pointer" }} onMouseEnter={(e) => e.currentTarget.style.color = "#e52860"} onMouseLeave={(e) => e.currentTarget.style.color = "#718096"}>
-                              {letter}
-                            </span>
-                          </Link>
-                        ))}
-                      </div>
- 
-                    </div>
- 
-                    {/* Right Column: TOP BRANDS logo grid */}
-                    <div style={{ flex: "2", paddingLeft: "24px", display: "flex", flexDirection: "column", alignItems: "center" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", maxWidth: "800px", marginBottom: "20px" }}>
-                        <h4 style={{ fontSize: "14px", fontWeight: "800", color: "#4a5568", textTransform: "uppercase", letterSpacing: "1px", margin: 0 }}>
-                          TOP BRANDS
-                        </h4>
-                        <Link href="/brands" style={{ fontSize: "12px", fontWeight: "700", color: "#e52860", textDecoration: "none" }}>
-                          View All ({dbBrands.length}) →
-                        </Link>
-                      </div>
-                      <div 
-                        style={{ 
-                          display: "grid", 
-                          gridTemplateColumns: "repeat(4, 1fr)", 
-                          gap: "20px", 
-                          width: "100%",
-                          maxWidth: "800px"
-                        }}
-                      >
-                        {dbBrands.slice(0, 12).map((b) => (
-                          <Link 
-                            key={b.id || b.name}
-                            href={`/shop?brand=${encodeURIComponent(b.name)}`} 
-                            style={{ 
-                              display: "flex", 
+                            <div style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a", textTransform: "uppercase", letterSpacing: "0.4px", marginBottom: "6px" }}>
+                              ALL BRANDS
+                            </div>
+                            {alphabetKeys.map((letter) => {
+                              const items = groupedBrands[letter];
+                              if (!items || items.length === 0) return null;
+                              return (
+                                <div key={`grp-${letter}`} data-brand-letter={letter} style={{ marginBottom: "10px" }}>
+                                  <div style={{ color: "#e52860", fontSize: "12.5px", fontWeight: "800", padding: "6px 0 4px 0", borderBottom: "1px solid #f1f5f9", marginBottom: "6px" }}>
+                                    {letter}
+                                  </div>
+                                  <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "6px" }}>
+                                    {items.map((b, bIdx) => (
+                                      <li key={`all-${letter}-${b.id || b.name}-${bIdx}`}>
+                                        <Link
+                                          href={`/shop?brand=${encodeURIComponent(b.name)}`}
+                                          className="brand-mega-item-link"
+                                        >
+                                          <span>{b.name}</span>
+                                          <span className="brand-mega-count-pill">{Number(b?.productCount ?? 0)}</span>
+                                        </Link>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              );
+                            })}
+
+                            <div style={{ marginTop: "12px", paddingTop: "10px", borderTop: "1px solid #f1f5f9" }}>
+                              <Link href="/brands" style={{ fontSize: "11.5px", fontWeight: "800", color: "#e52860", textDecoration: "none" }}>
+                                VIEW FULL BRANDS DIRECTORY →
+                              </Link>
+                            </div>
+                          </div>
+
+                          {/* Slim Vertical A-Z Index Strip */}
+                          <div
+                            style={{
+                              display: "flex",
                               flexDirection: "column",
-                              alignItems: "center", 
-                              justifyContent: "center", 
-                              height: "76px", 
-                              border: "1px solid #edf2f7", 
-                              borderRadius: "8px", 
-                              backgroundColor: "#ffffff",
-                              padding: "8px 12px",
-                              textDecoration: "none",
-                              transition: "all 0.2s ease"
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.borderColor = "#e52860";
-                              e.currentTarget.style.boxShadow = "0 4px 12px rgba(229,40,96,0.08)";
-                              e.currentTarget.style.transform = "translateY(-2px)";
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.borderColor = "#edf2f7";
-                              e.currentTarget.style.boxShadow = "none";
-                              e.currentTarget.style.transform = "translateY(0)";
+                              alignItems: "center",
+                              justifyContent: "flex-start",
+                              gap: "1px",
+                              fontSize: "10.5px",
+                              fontWeight: "700",
+                              color: "#64748b",
+                              padding: "2px 6px 2px 10px",
+                              lineHeight: "1.32",
+                              userSelect: "none",
                             }}
                           >
-                            {b.logoUrl ? (
-                              <img 
-                                src={b.logoUrl} 
-                                alt={b.name} 
-                                style={{ maxHeight: "38px", maxWidth: "88%", objectFit: "contain" }} 
-                                onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                              />
-                            ) : null}
-                            <span style={{ fontSize: "11px", fontWeight: "700", color: "#4a5568", textAlign: "center", marginTop: "4px" }}>
-                              {b.name}
-                            </span>
-                          </Link>
-                        ))}
+                            {alphabetKeys.map((letter) => {
+                              const hasBrands = Boolean(groupedBrands[letter]?.length);
+                              return (
+                                <button
+                                  key={`idx-${letter}`}
+                                  type="button"
+                                  onClick={() => scrollToBrandLetter(letter)}
+                                  style={{
+                                    background: "none",
+                                    border: "none",
+                                    padding: "0 2px",
+                                    fontSize: "10.5px",
+                                    fontWeight: hasBrands ? "700" : "500",
+                                    color: hasBrands ? "#475569" : "#cbd5e1",
+                                    cursor: hasBrands ? "pointer" : "default",
+                                    lineHeight: "1.32",
+                                  }}
+                                  onMouseEnter={(e) => { if (hasBrands) e.currentTarget.style.color = "#e52860"; }}
+                                  onMouseLeave={(e) => { if (hasBrands) e.currentTarget.style.color = "#475569"; }}
+                                >
+                                  {letter}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Right Column: Clean 4x3 TOP BRANDS Logos Grid */}
+                        <div style={{ flex: 1, paddingLeft: "34px", display: "flex", flexDirection: "column", alignItems: "center" }}>
+                          <h4 style={{ fontSize: "16px", fontWeight: "600", color: "#4a5568", textTransform: "uppercase", letterSpacing: "1px", margin: "0 0 24px 0", textAlign: "center" }}>
+                            TOP BRANDS
+                          </h4>
+                          <div
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                              gap: "28px 24px",
+                              width: "100%",
+                              alignItems: "center",
+                            }}
+                          >
+                            {topBrandsGrid.map((b, bIdx) => (
+                              <Link
+                                key={`grid-${b.id || b.name}-${bIdx}`}
+                                href={`/shop?brand=${encodeURIComponent(b.name)}`}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  height: "68px",
+                                  padding: "6px 10px",
+                                  textDecoration: "none",
+                                  borderRadius: "8px",
+                                  transition: "transform 0.18s ease, background-color 0.18s ease",
+                                }}
+                                onMouseEnter={(e) => {
+                                  e.currentTarget.style.transform = "translateY(-2px)";
+                                  e.currentTarget.style.backgroundColor = "#f8fafc";
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.currentTarget.style.transform = "translateY(0)";
+                                  e.currentTarget.style.backgroundColor = "transparent";
+                                }}
+                              >
+                                <BrandLogo src={b.logoUrl || ""} alt={b.name} fallbackText={b.name} />
+                              </Link>
+                            ))}
+                          </div>
+                        </div>
                       </div>
                     </div>
-
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -977,13 +1097,19 @@ export default function Header() {
                   placeholder={currentPlaceholder}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  onFocus={() => { if (searchSuggestions.length > 0) setShowSuggestions(true); }}
+                  onFocus={() => {
+                    if (searchQuery.trim().length > 0 && searchSuggestions.length > 0) {
+                      setShowSuggestions(true);
+                    } else {
+                      loadTrendingSuggestions();
+                    }
+                  }}
                   autoComplete="off"
                   style={{ height: "38px" }}
                 />
               </form>
 
-              {/* Live Search Suggestions Dropdown */}
+              {/* Live Search Suggestions Dropdown (4 Products) */}
               {showSuggestions && searchSuggestions.length > 0 && (
                 <div style={{
                   position: "absolute",
@@ -1000,11 +1126,11 @@ export default function Header() {
                   overflowY: "auto"
                 }}>
                   <div style={{ padding: "8px 12px", backgroundColor: "#fdf2f6", borderBottom: "1px solid #fce4ef", fontSize: "10px", fontWeight: "800", color: "#e52860", letterSpacing: "0.5px" }}>
-                    SEARCH RESULTS FOR "{searchQuery}"
+                    {searchQuery.trim() ? `SUGGESTED PRODUCTS FOR "${searchQuery.trim()}"` : "POPULAR PRODUCT SUGGESTIONS"}
                   </div>
-                  {searchSuggestions.map((p: any) => {
-                    const price = p.variants?.[0]?.discountPrice || p.variants?.[0]?.price;
-                    const img = p.images?.[0]?.url;
+                  {searchSuggestions.slice(0, 4).map((p: any) => {
+                    const price = p.variants?.[0]?.discountPrice || p.variants?.[0]?.price || p.price;
+                    const img = p.images?.[0]?.url || p.imageUrl;
                     return (
                       <div
                         key={p.id}
@@ -1013,20 +1139,20 @@ export default function Header() {
                         onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#fdf2f6")}
                         onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
                       >
-                        <img src={img || "/placeholder-product.svg"} alt={p.name} style={{ width: "38px", height: "38px", objectFit: "cover", borderRadius: "6px", border: "1px solid #f1f5f9", flexShrink: 0 }} onError={(e) => { e.currentTarget.src = "/placeholder-product.svg"; }} />
+                        <img src={safeImageUrl(img)} alt={p.name} style={{ width: "40px", height: "40px", objectFit: "cover", borderRadius: "6px", border: "1px solid #f1f5f9", flexShrink: 0 }} onError={(e) => { e.currentTarget.src = "/placeholder-product.svg"; }} />
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: "12.5px", fontWeight: "700", color: "#1e293b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</div>
-                          <div style={{ fontSize: "11px", color: "#64748b", fontWeight: "600" }}>{p.brand?.name} · {p.category?.name}</div>
+                          <div style={{ fontSize: "11px", color: "#64748b", fontWeight: "600" }}>{p.brand?.name || "GlowGoodly"} · {p.category?.name || "Beauty"}</div>
                         </div>
                         {price && <div style={{ fontSize: "13px", fontWeight: "800", color: "#e52860", flexShrink: 0 }}>৳{price}</div>}
                       </div>
                     );
                   })}
                   <div
-                    onClick={() => { setShowSuggestions(false); window.location.href = `/shop?search=${encodeURIComponent(searchQuery)}`; }}
+                    onClick={() => { setShowSuggestions(false); window.location.href = searchQuery.trim() ? `/shop?search=${encodeURIComponent(searchQuery.trim())}` : "/shop"; }}
                     style={{ padding: "10px 14px", textAlign: "center", fontSize: "12px", fontWeight: "800", color: "#e52860", cursor: "pointer", backgroundColor: "#fff8fb" }}
                   >
-                    View all results for "{searchQuery}" →
+                    {searchQuery.trim() ? `View all results for "${searchQuery.trim()}" →` : "Browse All Products →"}
                   </div>
                 </div>
               )}
@@ -1055,7 +1181,7 @@ export default function Header() {
         </div>
 
         {/* Shajgoj Sub-header Navigation (Category navbar row) */}
-        <div className="category-navbar-shajgoj" style={{ overflowX: "auto", overflowY: "visible" }}>
+        <div className="category-navbar-shajgoj">
           <div className="container" style={{ display: "flex", justifyContent: "center" }}>
             <nav className="category-links-shajgoj" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", flexWrap: "nowrap", whiteSpace: "nowrap", minWidth: "max-content", padding: "2px 0" }}>
               {/* 1. Makeup */}
@@ -1063,11 +1189,12 @@ export default function Header() {
                 title="Makeup" 
                 href="/shop?category=makeup" 
                 columns={[
-                  { title: "FACE", items: ["Face Primer", "Concealer", "Foundation", "Compact Powder", "Contour", "Loose Powder", "Blush", "BB & CC Cream", "Highlighter", "Makeup Remover"] },
-                  { title: "EYES", items: ["Kajal", "Eyeliner", "Mascara", "Eye Shadow", "Eyebrow Gel", "Eye Primer", "False Eyelashes"] },
-                  { title: "LIPS", items: ["Lipstick", "Liquid Lipstick", "Lip Crayon", "Lip Gloss", "Lip Liner", "Lip Plumper", "Lip Balm", "Lip Stain"] },
-                  { title: "NAILS", items: ["Nail Polish", "Nail Art", "Nail Polish Sets", "Nail Care", "Nail Polish Remover"] },
-                  { title: "TOOLS", items: ["Face Brush", "Blush Brush", "Brush Sets", "Eye Brush", "Eyelash Curler", "Makeup Pouch"] }
+                  { title: "FACE", items: ["Face Primer", "Concealer", "Foundation", "Compact & Pressed Powder", "Contour", "Loose Powder", "Blush", "Bronzer", "Tinted Moisturizer", "BB & CC Cream", "Highlighters", "Makeup Remover", "Setting Spray", "Face Palette"] },
+                  { title: "EYES", items: ["Kajal", "Eyeliner", "Mascara", "Eye Shadow", "Eye Brow Enhancers", "Eye Primer", "False Eyelashes", "Eye Makeup Remover", "Under Eye Concealer"] },
+                  { title: "LIPS", items: ["Lipstick", "Liquid Lipsticks", "Lip Crayon", "Lip Gloss", "Lip Liner", "Lip Plumper", "Lip Stain", "Lip Balm", "Lip Exfoliator"] },
+                  { title: "NAILS", items: ["Nail Polish", "Nail Art Kits", "Nail Polish Sets", "Nail Care", "Nail Polish Remover", "Manicure & Pedicure Kits"] },
+                  { title: "TOOLS & BRUSHES", items: ["Face Brush", "Blush Brush", "Eye Brush", "Lip Brush", "Brush Sets", "Eyelash Curlers", "Sponges & Applicators", "Tweezers", "Sharpeners", "Mirrors", "Makeup Pouches"] },
+                  { title: "TOP BRANDS", items: ["L'Oreal", "MAC", "The Body Shop"], isBrandList: true, highlightLink: { label: "MAKEUP KITS", href: "/shop?category=combo&sub=Makeup%20Combos" } }
                 ]} 
                 arches={[]}
               />

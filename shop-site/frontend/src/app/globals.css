@@ -846,7 +846,45 @@ textarea {
 .logo-section {
   display: flex;
   align-items: center;
-  gap: 35px;
+  gap: 26px;
+}
+
+.brands-mega-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.brands-mega-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 6px;
+}
+
+.brand-mega-item-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #334155;
+  text-decoration: none;
+  padding: 2px 0;
+  transition: color 0.15s ease;
+}
+
+.brand-mega-item-link:hover {
+  color: #e52860;
+}
+
+.brand-mega-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #e2e8f0;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 10px;
+  line-height: 1.35;
 }
 
 .logo-text {
@@ -984,14 +1022,9 @@ textarea {
   border-top: 1px solid #f1f3f5;
   border-bottom: 1px solid #e9ecef;
   padding: 4px 0;
-  overflow-x: auto;
-  overflow-y: visible;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-.category-navbar-shajgoj::-webkit-scrollbar {
-  display: none;
+  overflow: visible;
+  position: relative;
+  z-index: 90;
 }
 
 .category-links-shajgoj {
@@ -1001,22 +1034,22 @@ textarea {
   flex-wrap: nowrap;
   white-space: nowrap;
   min-width: max-content;
-  gap: 10px;
+  gap: 8px;
   font-size: 13.5px;
   font-weight: 700;
   color: #495057;
 }
 
-.category-links-shajgoj a {
+.category-links-shajgoj > .nav-item-with-menu > a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 8px 12px;
+  padding: 8px 11px;
   transition: var(--transition-fast);
   color: #333333;
 }
 
-.category-links-shajgoj a:hover {
+.category-links-shajgoj > .nav-item-with-menu:hover > a:not(.pill-tab) {
   color: #e52860;
 }
 
@@ -1270,68 +1303,95 @@ textarea {
 /* Category Megamenu Panel Layout */
 .nav-item-with-menu {
   position: static;
-  /* Allows absolute panel to align relative to the sticky header container */
 }
 
 .category-megamenu-panel {
   position: absolute;
   top: 100%;
-  left: 0;
-  width: 100vw;
-  background-color: #1a1a2e;
-  color: #ffffff;
+  left: 50%;
+  width: min(1040px, calc(100vw - 40px));
+  background: rgba(245, 246, 248, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #374151;
   z-index: 100000;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
-  padding: 30px 0;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-top: 1px solid #e5e7eb;
+  border-radius: 0 0 6px 6px;
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.14);
+  padding: 20px 28px 24px 28px;
   display: flex;
   justify-content: center;
   opacity: 0;
   visibility: hidden;
-  transform: translateY(15px);
-  transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s ease;
   text-align: left;
 }
 
 .nav-item-with-menu:hover .category-megamenu-panel {
   opacity: 1;
   visibility: visible;
-  transform: translateY(0);
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+.brands-megamenu-panel {
+  left: 50% !important;
+  transform: translate(-50%, 8px) !important;
+}
+
+.nav-item-with-menu:hover .brands-megamenu-panel {
+  transform: translate(-50%, 0) !important;
 }
 
 .megamenu-content-container {
   display: flex;
-  gap: 40px;
+  gap: 24px;
   width: 100%;
-  max-width: 1200px;
   margin: 0 auto;
-  padding: 0 20px;
+  padding: 0;
   text-align: left;
   align-items: flex-start;
 }
 
 .megamenu-columns-row {
-  display: flex;
-  flex: 1.2;
-  gap: 40px;
-  justify-content: flex-start;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 0;
+  width: 100%;
+  align-items: stretch;
 }
 
 .megamenu-column {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  min-width: 120px;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 16px;
+  border-radius: 0;
+  border: none;
+  border-right: 1px solid rgba(15, 23, 42, 0.07);
+  background-color: transparent;
+}
+
+.megamenu-column:first-child {
+  padding-left: 6px;
+}
+
+.megamenu-column:last-child {
+  border-right: none;
 }
 
 .megamenu-column-title {
-  font-size: 11px;
-  font-weight: 850;
-  color: #e52860;
-  letter-spacing: 0.8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #111827;
+  letter-spacing: 0.35px;
   text-transform: uppercase;
-  border-bottom: 1.5px solid rgba(229, 40, 96, 0.25);
-  padding-bottom: 5px;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
+  white-space: nowrap;
 }
 
 .megamenu-column-list {
@@ -1340,21 +1400,51 @@ textarea {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .megamenu-column-list li {
   font-size: 12px;
-  font-weight: 600;
-  color: #e2e8f0;
+  font-weight: 500;
+  color: #4b5563;
   cursor: pointer;
-  transition: var(--transition-fast);
-  line-height: 1.4;
+  transition: color 0.15s ease;
+  line-height: 1.45;
+  white-space: normal;
 }
 
-.megamenu-column-list li:hover {
+.megamenu-column-list li a {
+  color: inherit;
+  text-decoration: none;
+  display: block;
+  width: 100%;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: 4px;
+  font-weight: inherit;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.megamenu-column-list li:hover,
+.megamenu-column-list li a:hover {
   color: #e52860;
-  transform: translateX(2px);
+  background-color: rgba(255, 255, 255, 0.72);
+}
+
+.megamenu-footer-link {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #111827;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.megamenu-footer-link:hover {
+  color: #e52860;
 }
 
 /* Arches Cards in Megamenu */
@@ -2115,9 +2205,42 @@ textarea {
   flex-wrap: wrap;
 }
 
-/* Footer Payments Accepted - title stays in original place, icons slightly shifted left */
+/* Footer Share Your Love - centered directly over social icons */
+.footer-social-container {
+  margin-top: 15px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 100%;
+}
+
+.footer-social-container h4 {
+  text-align: center;
+  width: 100%;
+}
+
+.footer-social-icons-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+/* Footer Payments Accepted - centered directly under PAYMENTS ACCEPTED title */
 .footer-payments-container {
   margin-top: 20px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.footer-payments-container h4 {
+  text-align: center;
   width: 100%;
 }
 
@@ -2126,19 +2249,23 @@ textarea {
   gap: 4px;
   flex-wrap: nowrap;
   align-items: center;
+  justify-content: center;
   width: 100%;
+  margin: 0 auto;
 }
 
 @media (min-width: 992px) {
   .footer-payments-container {
     margin-left: 0;
     width: 100%;
+    align-items: center;
   }
 
   .footer-payments-cards-row {
-    margin-left: -40px;
-    width: calc(100% + 40px);
-    max-width: 250px;
+    margin: 0 auto;
+    width: 100%;
+    max-width: 260px;
+    justify-content: center;
   }
 }
 
@@ -2146,12 +2273,14 @@ textarea {
   .footer-payments-container {
     margin-left: 0;
     width: 100%;
+    align-items: center;
   }
 
   .footer-payments-cards-row {
-    margin-left: -30px;
-    width: calc(100% + 30px);
-    max-width: 235px;
+    margin: 0 auto;
+    width: 100%;
+    max-width: 320px;
+    justify-content: center;
   }
 }
 
@@ -3099,12 +3228,13 @@ textarea {
     margin-top: 4px !important;
   }
 
-  /* Shop by Concern 2x2 Grid & Tight Margins for Mobile (Image 1) */
+  /* Shop by Concern 2x2 Full-Width Grid for Mobile */
   .concerns-grid {
     grid-template-columns: repeat(2, 1fr) !important;
-    gap: 12px !important;
-    max-width: 340px !important;
-    margin: 0 auto !important;
+    gap: 10px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
     align-items: start !important;
   }
 
@@ -3859,6 +3989,12 @@ select {
 }
 
 @media (max-width: 768px) {
+  .courier-journey-widget {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
   .policy-sidebar {
     position: static !important;
     flex: 1 1 100% !important;

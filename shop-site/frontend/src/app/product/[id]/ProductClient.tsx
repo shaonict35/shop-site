@@ -13,24 +13,33 @@ import GlowLoader from "../../../components/GlowLoader";
 interface Variant {
   id: string;
   name: string;
+  optionType?: string;
   price: number;
   discountPrice: number | null;
   stock: number;
+  status?: "Active" | "OutOfStock" | "Disabled";
   sku: string;
   shadeColor: string | null;
   sizeValue: string | null;
+  images?: string[];
+  imageUrl?: string | null;
 }
 
 interface ProductDetail {
   id: string;
   name: string;
+  shortDescription?: string | null;
   description: string;
   ingredients: string;
   howToUse: string;
   brand: { name: string };
   category: { name: string };
+  categories?: { id?: string; name: string; slug?: string }[];
   subcategory?: string | null;
   childSubcategory?: string | null;
+  imageAltText?: string | null;
+  metaTitle?: string | null;
+  metaDescription?: string | null;
   images: { id: string; url: string; isPrimary: boolean }[];
   variants: Variant[];
   reviews: { id: string; customerName: string; rating: number; comment: string; createdAt: string }[];
@@ -97,7 +106,12 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
   const initialCoverImg = safeImageUrl(rawInitialCover, "/placeholder-product.svg");
 
   const [activeImage, setActiveImage] = useState(initialCoverImg);
-  const [selectedVariant, setSelectedVariant] = useState<Variant | null>(initialProduct?.variants?.[0] || null);
+  const initialActiveVariants = Array.isArray(initialProduct?.variants)
+    ? initialProduct.variants.filter((v: any) => v.status !== "Disabled")
+    : [];
+  const [selectedVariant, setSelectedVariant] = useState<Variant | null>(
+    initialActiveVariants[0] || initialProduct?.variants?.[0] || null
+  );
   const [activeTab, setActiveTab] = useState<"desc" | "ingredients" | "howToUse" | "specs">("desc");
 
   // Review Form States
@@ -230,7 +244,8 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
 
           setActiveImage((prev: string) => (!prev || prev.includes("shop.glowgoodly.com")) ? mainCoverImg : prev);
           if (data.product.variants && data.product.variants.length > 0) {
-            setSelectedVariant((prev: Variant | null) => prev || data.product.variants[0]);
+            const firstActive = data.product.variants.find((v: any) => v.status !== "Disabled") || data.product.variants[0];
+            setSelectedVariant((prev: Variant | null) => prev || firstActive);
           }
 
           // Meta Pixel ViewContent event
@@ -326,7 +341,7 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
   }, [product, selectedVariant]);
 
   const handleAddToCart = () => {
-    if (!product || !selectedVariant) return;
+    if (!product || !selectedVariant || !isSelectedVariantAvailable) return;
     setIsAddingToCart(true);
 
     addToCart({
@@ -375,7 +390,7 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
     }
   };
 
-  // Build complete list of images: 1st is Main Cover, followed by Shade 1, Shade 2, Shade 3 in exact order
+  // Build complete list of images: 1st is Main Cover, followed by every variant's image(s)
   const allGalleryItems = useMemo(() => {
     if (!product) return [];
     const items: { id: string; url: string; variant?: Variant; isCover?: boolean }[] = [];
@@ -384,30 +399,49 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
     // 1. First thumbnail is ALWAYS Main Cover Product Image
     const coverUrl = product.images?.find(i => i.isPrimary)?.url || product.images?.[0]?.url;
     if (coverUrl) {
-      addedUrls.add(coverUrl);
-      items.push({ id: "cover-img", url: coverUrl, isCover: true });
+      const safeCover = safeImageUrl(coverUrl, "");
+      if (safeCover) {
+        addedUrls.add(safeCover);
+        items.push({ id: "cover-img", url: safeCover, isCover: true });
+      }
     }
 
-    // 2. Next thumbnails match each variant in exact index order (Shade 1, Shade 2, Shade 3...)
+    // 2. Include all images attached to each variant (single imageUrl + multi-image array)
     (product.variants || []).forEach((v, vIdx) => {
-      const vImg = ((v as any).imageUrl && (v as any).imageUrl.trim() !== "")
-        ? (v as any).imageUrl
-        : product.images?.[vIdx + 1]?.url || coverUrl;
-
-      if (vImg) {
-        items.push({
-          id: `var-thumb-${v.id || vIdx}`,
-          url: vImg,
-          variant: v
-        });
+      const rawImgs: string[] = Array.from(
+        new Set(
+          [
+            ...(Array.isArray((v as any).images) ? (v as any).images : []),
+            ...((v as any).imageUrl ? [(v as any).imageUrl] : []),
+          ]
+            .map((u: any) => safeImageUrl(String(u || "").trim(), ""))
+            .filter(Boolean)
+        )
+      );
+      if (rawImgs.length === 0) {
+        const fallbackImg = product.images?.[vIdx + 1]?.url || coverUrl;
+        const safeFb = safeImageUrl(fallbackImg, "");
+        if (safeFb) rawImgs.push(safeFb);
       }
+
+      rawImgs.forEach((vUrl, imgIdx) => {
+        if (!addedUrls.has(vUrl) || imgIdx === 0) {
+          addedUrls.add(vUrl);
+          items.push({
+            id: `var-thumb-${v.id || vIdx}-${imgIdx}`,
+            url: vUrl,
+            variant: v,
+          });
+        }
+      });
     });
 
     // 3. Add any additional product gallery images not already added
     (product.images || []).forEach((img, idx) => {
-      if (img.url && !addedUrls.has(img.url) && !items.some(i => i.url === img.url)) {
-        addedUrls.add(img.url);
-        items.push({ id: img.id || `img-extra-${idx}`, url: img.url });
+      const safeUrl = safeImageUrl(img.url, "");
+      if (safeUrl && !addedUrls.has(safeUrl) && !items.some(i => i.url === safeUrl)) {
+        addedUrls.add(safeUrl);
+        items.push({ id: img.id || `img-extra-${idx}`, url: safeUrl });
       }
     });
 
@@ -426,7 +460,19 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
     );
   }
 
-  const isDiscounted = selectedVariant?.discountPrice !== null;
+  const visibleVariants = useMemo(
+    () => (product?.variants || []).filter((v) => v.status !== "Disabled"),
+    [product?.variants]
+  );
+  const isSelectedVariantAvailable = Boolean(
+    selectedVariant && selectedVariant.status !== "OutOfStock" && selectedVariant.status !== "Disabled" && (selectedVariant.stock ?? 0) > 0
+  );
+  const isDiscounted = Boolean(
+    selectedVariant?.discountPrice !== null &&
+    selectedVariant?.discountPrice !== undefined &&
+    selectedVariant.discountPrice > 0 &&
+    selectedVariant.discountPrice < selectedVariant.price
+  );
   const currentPrice = selectedVariant ? (isDiscounted ? selectedVariant.discountPrice : selectedVariant.price) : 0;
 
   return (
@@ -557,6 +603,11 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
               <h1 style={{ fontSize: "28px", fontWeight: "800", color: "var(--dark)", marginTop: "4px" }}>
                 {product.name}
               </h1>
+              {product.shortDescription && (
+                <p style={{ fontSize: "14px", color: "#475569", marginTop: "6px", lineHeight: "1.5" }}>
+                  {product.shortDescription}
+                </p>
+              )}
               <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "10px" }}>
                 <span style={{ color: "var(--secondary)", fontWeight: "700" }}>
                   ★ {product.reviews && product.reviews.length > 0 ? (product.reviews.reduce((acc: number, r: any) => acc + r.rating, 0) / product.reviews.length).toFixed(1) : "5.0"}
@@ -583,21 +634,24 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
             </div>
 
             {/* Variant Selectors (Shades & Size Variants Side-by-Side) */}
-            {product.variants && product.variants.length > 0 && (
+            {visibleVariants.length > 0 && (
               <div>
                 <h3 style={{ fontSize: "14px", fontWeight: "800", color: "var(--dark)", marginBottom: "10px", display: "flex", alignItems: "center", gap: "6px" }}>
                   <span>🎨 Available Shades & Variants:</span>
-                  <span style={{ fontSize: "12px", color: "var(--primary)", fontWeight: "700" }}>({product.variants.length} available)</span>
+                  <span style={{ fontSize: "12px", color: "var(--primary)", fontWeight: "700" }}>({visibleVariants.length} available)</span>
                 </h3>
 
                 {/* Side-by-side flex wrap container */}
                 <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
-                  {product.variants.map((v, vIdx) => {
+                  {visibleVariants.map((v, vIdx) => {
                     const isSelected = selectedVariant?.id === v.id;
-                    const vImg = (v as any).imageUrl && (v as any).imageUrl.trim() !== "" ? (v as any).imageUrl : null;
+                    const isVarOut = v.status === "OutOfStock" || (v.stock ?? 0) <= 0;
+                    const vFirstMulti = Array.isArray((v as any).images) && (v as any).images.length > 0 ? safeImageUrl((v as any).images[0], "") : "";
+                    const vImg = vFirstMulti || ((v as any).imageUrl && (v as any).imageUrl.trim() !== "" ? safeImageUrl((v as any).imageUrl, "") : "");
                     const galleryMatch = allGalleryItems.find(item => item.variant?.id === v.id || item.variant?.name === v.name)?.url;
-                    const variantImg = vImg || galleryMatch || product.images?.[vIdx + 1]?.url || product.images?.[0]?.url;
+                    const variantImg = vImg || galleryMatch || safeImageUrl(product.images?.[vIdx + 1]?.url || product.images?.[0]?.url, "");
                     const hasSwatch = Boolean(v.shadeColor);
+                    const optType = (v as any).optionType;
 
                     return (
                       <div
@@ -609,15 +663,16 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
                           }
                         }}
                         style={{
-                          padding: "8px 16px",
+                          padding: "8px 14px",
                           border: isSelected ? "2px solid #e63b7a" : "1.5px solid #cbd5e1",
                           borderRadius: "8px",
                           cursor: "pointer",
                           display: "flex",
                           alignItems: "center",
                           gap: "8px",
-                          backgroundColor: isSelected ? "#fff0f5" : "#ffffff",
-                          color: isSelected ? "#e63b7a" : "#1e293b",
+                          backgroundColor: isSelected ? "#fff0f5" : isVarOut ? "#f8fafc" : "#ffffff",
+                          color: isSelected ? "#e63b7a" : isVarOut ? "#94a3b8" : "#1e293b",
+                          opacity: isVarOut ? 0.75 : 1,
                           boxShadow: isSelected ? "0 2px 8px rgba(230, 59, 122, 0.15)" : "none",
                           transition: "all 0.2s ease",
                           userSelect: "none"
@@ -639,11 +694,11 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
                           />
                         )}
                         {/* Image preview thumbnail */}
-                        {!hasSwatch && variantImg && (
+                        {variantImg && (
                           <img
                             src={variantImg}
                             alt={v.name}
-                            onError={(e) => { e.currentTarget.src = "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=500&auto=format&fit=crop&q=60"; }}
+                            onError={(e) => { e.currentTarget.src = "/placeholder-product.svg"; }}
                             style={{
                               width: "22px",
                               height: "22px",
@@ -654,7 +709,10 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
                           />
                         )}
 
-                        <span style={{ fontSize: "13px", fontWeight: "700" }}>{v.name || `Shade ${vIdx + 1}`}</span>
+                        <span style={{ fontSize: "13px", fontWeight: "700" }}>
+                          {optType && optType !== "Default" && optType !== "Shade" ? `${optType}: ` : ""}
+                          {v.name || `Option ${vIdx + 1}`}
+                        </span>
 
                         {isSelected && (
                           <span style={{ fontSize: "11px", color: "#e63b7a", fontWeight: "900" }}>✓</span>
@@ -674,12 +732,12 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
                     width: "8px",
                     height: "8px",
                     borderRadius: "var(--radius-full)",
-                    backgroundColor: selectedVariant && selectedVariant.stock > 0 ? "var(--success)" : "var(--danger)",
+                    backgroundColor: isSelectedVariantAvailable ? "var(--success)" : "var(--danger)",
                   }}
                 />
                 <span style={{ fontSize: "13px", fontWeight: "700" }}>
-                  {selectedVariant && selectedVariant.stock > 0
-                    ? `In Stock (${selectedVariant.stock} items left)`
+                  {isSelectedVariantAvailable
+                    ? `In Stock (${selectedVariant?.stock ?? 0} items left)`
                     : "Out of Stock"}
                 </span>
               </div>
@@ -687,7 +745,7 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
               <div style={{ display: "flex", gap: "15px", marginTop: "10px" }}>
                 <button
                   onClick={handleAddToCart}
-                  disabled={!selectedVariant || selectedVariant.stock === 0 || isAddingToCart}
+                  disabled={!isSelectedVariantAvailable || isAddingToCart}
                   style={{
                     flex: 1,
                     background: isAddingToCart
@@ -697,16 +755,16 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
                     padding: "14px 0",
                     fontWeight: "800",
                     borderRadius: "var(--radius-md)",
-                    cursor: selectedVariant && selectedVariant.stock > 0 ? "pointer" : "not-allowed",
+                    cursor: isSelectedVariantAvailable ? "pointer" : "not-allowed",
                     boxShadow: "var(--shadow-premium)",
-                    opacity: selectedVariant && selectedVariant.stock > 0 ? 1 : 0.6,
+                    opacity: isSelectedVariantAvailable ? 1 : 0.55,
                     textAlign: "center",
                     border: "none",
                     fontSize: "15px",
                     transition: "all 0.2s ease"
                   }}
                 >
-                  {isAddingToCart ? "✓ ADDED TO BASKET!" : "🛒 ADD TO BASKET"}
+                  {!isSelectedVariantAvailable ? "OUT OF STOCK" : isAddingToCart ? "✓ ADDED TO BASKET!" : "🛒 ADD TO BASKET"}
                 </button>
 
                 <button
@@ -747,7 +805,15 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
                 <div style={{ display: "flex", gap: "24px" }}>
                   <span style={{ fontWeight: "700", minWidth: "90px", color: "#334155" }}>Categories</span>
                   <span style={{ color: "#0f172a", fontWeight: "700" }}>
-                    {[product.category?.name, product.subcategory, product.childSubcategory].filter(Boolean).join(", ") || "Makeup, Face, Face Primer"}
+                    {(() => {
+                      const list = [
+                        ...(Array.isArray(product.categories) ? product.categories.map((c: any) => c?.name || c) : []),
+                        product.category?.name,
+                        product.subcategory,
+                        product.childSubcategory,
+                      ].filter(Boolean);
+                      return Array.from(new Set(list)).join(", ") || "Makeup";
+                    })()}
                   </span>
                 </div>
                 <div style={{ display: "flex", gap: "24px" }}>
@@ -1070,6 +1136,54 @@ export default function ProductPage({ initialProduct }: { initialProduct?: any }
             )}
             {activeTab === "ingredients" && <p style={{ whiteSpace: "pre-line" }}>{product.ingredients}</p>}
             {activeTab === "howToUse" && <p style={{ whiteSpace: "pre-line" }}>{product.howToUse}</p>}
+          </div>
+        </section>
+
+        {/* Shipping & Delivery 5 Q&A Section (In Bengali across ALL products) */}
+        <section style={{ marginBottom: "40px", backgroundColor: "#ffffff", borderRadius: "14px", border: "1.5px solid #e2e8f0", padding: "24px", boxShadow: "0 4px 16px rgba(0,0,0,0.03)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "18px", borderBottom: "1.5px solid #f1f5f9", paddingBottom: "12px" }}>
+            <span style={{ fontSize: "22px" }}>🚚</span>
+            <div>
+              <h2 style={{ fontSize: "18px", fontWeight: "900", color: "#0f172a", margin: 0 }}>
+                ডেলিভারি ও শিপিং সংক্রান্ত সাধারণ প্রশ্নোত্তর (Shipping &amp; Delivery Q&amp;A)
+              </h2>
+              <p style={{ fontSize: "12.5px", color: "#64748b", margin: "3px 0 0 0", fontWeight: "600" }}>
+                সারা বাংলাদেশে দ্রুত, নিরাপদ ও নির্ভরযোগ্য হোম ডেলিভারি সেবা
+              </p>
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "14px" }}>
+            {[
+              {
+                q: "১. ঢাকা ও ঢাকার বাইরে ডেলিভারি হতে কত সময় লাগে এবং চার্জ কত?",
+                a: "ঢাকার ভেতরে সাধারণত ১–২ কার্যদিবসের মধ্যে (চার্জ ৳৬০) এবং ঢাকার বাইরে সারাদেশে ২–৪ কার্যদিবসের মধ্যে (চার্জ ৳১১০–৳১২০) হোম ডেলিভারি সম্পন্ন হয়।"
+              },
+              {
+                q: "২. অর্ডার কনফার্ম করার পর কীভাবে পার্সেল ট্র্যাক করতে পারব?",
+                a: "অর্ডার ডিসপ্যাচ হওয়ার সাথে সাথেই আপনার My Account ড্যাশবোর্ড ও Track Order পেজে লাইভ কুরিয়ার ট্র্যাকিং আইডি এবং রাইডারের আপডেট দেখতে পারবেন।"
+              },
+              {
+                q: "৩. ক্যাশ অন ডেলিভারি (COD) নাকি অগ্রিম পেমেন্টে অর্ডার করা যাবে?",
+                a: "দুই সুবিধাই রয়েছে! পণ্য হাতে পেয়ে রাইডারকে ক্যাশ অন ডেলিভারি (COD) করতে পারবেন, অথবা সরাসরি নিরাপদ বাংলা QR (bKash/Nagad/ব্যাংক) স্ক্যান করে পেমেন্ট করতে পারবেন।"
+              },
+              {
+                q: "৪. পার্সেল ক্ষতিগ্রস্ত বা ভুল প্রোডাক্ট আসলে রিটার্ন করা যাবে কি?",
+                a: "অবশ্যই। ডেলিভারির সময় পণ্যে কোনো সমস্যা, ভাঙা বা ভুল আইটেম থাকলে আনবক্সিং ভিডিও/ছবিসহ আমাদের সাপোর্টে জানালে কোনো বাড়তি খরচ ছাড়াই দ্রুত রিপ্লেসমেন্ট বা রিটার্ন পাবেন।"
+              },
+              {
+                q: "৫. প্রোডাক্ট কি ১০০% আসল এবং সিল্ড প্যাকেজিংয়ে পাঠানো হয়?",
+                a: "হ্যাঁ, GlowGoodly-র প্রতিটি প্রোডাক্ট ১০০% অরিজিনাল ও অফিশিয়াল সোর্স থেকে সংগৃহীত। প্রতিটি পার্সেল বাবল-র‍্যাপ ও সুরক্ষিত সিল্ড বক্সে প্যাক করে পাঠানো হয়।"
+              }
+            ].map((item, idx) => (
+              <div key={idx} style={{ backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px", padding: "14px 16px" }}>
+                <div style={{ fontSize: "13.5px", fontWeight: "800", color: "#be185d", marginBottom: "6px", lineHeight: "1.45" }}>
+                  {item.q}
+                </div>
+                <div style={{ fontSize: "12.8px", color: "#334155", lineHeight: "1.6", fontWeight: "500" }}>
+                  {item.a}
+                </div>
+              </div>
+            ))}
           </div>
         </section>
 

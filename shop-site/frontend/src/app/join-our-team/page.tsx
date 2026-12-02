@@ -5,7 +5,7 @@ import Header from "../../components/Header";
 import PageBanner from "../../components/PageBanner";
 import Footer from "../../components/Footer";
 import MobileNavbar from "../../components/MobileNavbar";
-import { API_BASE } from "../../utils/api";
+import { API_BASE, subscribeToDataSync } from "../../utils/api";
 
 const DEFAULT_PERKS = [
   { icon: "💰", title: "Competitive Salary", desc: "Above industry-standard pay, festive bonuses & performance incentives." },
@@ -70,22 +70,22 @@ export default function JoinTeamPage() {
   const [applicant, setApplicant] = useState({ name: "", email: "", phone: "", cvLink: "", note: "" });
 
   const [perks, setPerks] = useState<any[]>(DEFAULT_PERKS);
-  const [jobs, setJobs] = useState<any[]>(DEFAULT_JOBS);
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [loadingJobs, setLoadingJobs] = useState(true);
   const [heroTitle, setHeroTitle] = useState("Build the Future of Clean Beauty eCommerce 💄");
   const [heroSubtitle, setHeroSubtitle] = useState("Join a team of passionate beauty enthusiasts, engineers, and creators. We are redefining how millions in Bangladesh discover and purchase 100% authentic international skincare.");
 
-  // Fetch live career postings and perks from backend
+  // Fetch live career postings and perks from backend (never show hardcoded jobs if admin deleted them)
   useEffect(() => {
     let isMounted = true;
     const fetchCareers = async () => {
       try {
-        const res = await fetch(`${API_BASE}/careers`);
+        const res = await fetch(`${API_BASE}/careers?t=${Date.now()}`, { cache: "no-store" });
         if (res.ok) {
           const data = await res.json();
           if (isMounted) {
-            if (data.jobs && Array.isArray(data.jobs) && data.jobs.length > 0) {
-              setJobs(data.jobs.filter((j: any) => j.isActive !== false));
-            }
+            const serverJobs = Array.isArray(data.jobs) ? data.jobs.filter((j: any) => j.isActive !== false) : [];
+            setJobs(serverJobs);
             if (data.perks && Array.isArray(data.perks) && data.perks.length > 0) {
               setPerks(data.perks);
             }
@@ -94,11 +94,19 @@ export default function JoinTeamPage() {
           }
         }
       } catch (err) {
-        console.warn("Using default career openings", err);
+        if (isMounted) setJobs([]);
+      } finally {
+        if (isMounted) setLoadingJobs(false);
       }
     };
     fetchCareers();
-    return () => { isMounted = false; };
+    const unsub = subscribeToDataSync(() => {
+      fetchCareers();
+    });
+    return () => {
+      isMounted = false;
+      unsub();
+    };
   }, []);
 
   const departments = useMemo(() => {
@@ -317,7 +325,21 @@ export default function JoinTeamPage() {
 
             {/* Job Listings Cards */}
             <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-              {filteredJobs.map((job) => (
+              {loadingJobs ? (
+                <div style={{ padding: "36px", textAlign: "center", backgroundColor: "#ffffff", borderRadius: "16px", border: "1px solid #e2e8f0", color: "#64748b", fontWeight: "700" }}>
+                  Loading open career opportunities...
+                </div>
+              ) : filteredJobs.length === 0 ? (
+                <div style={{ padding: "44px 24px", textAlign: "center", backgroundColor: "#ffffff", borderRadius: "16px", border: "1.5px dashed #cbd5e1", color: "#475569" }}>
+                  <div style={{ fontSize: "34px", marginBottom: "10px" }}>💼</div>
+                  <h3 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: "0 0 6px 0" }}>
+                    No Open Hiring Positions Right Now
+                  </h3>
+                  <p style={{ fontSize: "13.5px", color: "#64748b", maxWidth: "460px", margin: "0 auto" }}>
+                    All current positions have been filled or closed by HR. Please check back later or send your portfolio via our Contact page.
+                  </p>
+                </div>
+              ) : filteredJobs.map((job) => (
                 <div 
                   key={job.id} 
                   className="glow-card-interactive"

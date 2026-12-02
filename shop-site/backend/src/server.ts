@@ -11,9 +11,15 @@ import path from "path";
 import fs from "fs";
 import { createServer } from "http";
 import { Server as SocketIOServer } from "socket.io";
+import { getJwtSecret, validateJwtConfig } from "./config/jwt";
+import { authenticateJWT, requireRole, requirePermission, isTokenRevoked } from "./middleware/auth";
+import { isStaffRole } from "./config/rbac";
+
+// Fail fast in production if JWT_SECRET is missing or insecure
+validateJwtConfig();
 
 import authRouter from "./routes/auth";
-import productsRouter from "./routes/products";
+import productsRouter, { clearProductsCache } from "./routes/products";
 import ordersRouter from "./routes/orders";
 import settingsRouter from "./routes/settings";
 import adminRouter from "./routes/admin";
@@ -36,7 +42,7 @@ import sectionsRouter from "./routes/sections";
 import combosRouter from "./routes/combos";
 import aiSupportRouter from "./routes/aiSupport";
 import { ensureDefaultSectionsSeeded } from "./controllers/sectionController";
-import db from "./firebase";
+import db, { invalidatePrismaCache } from "./firebase";
 import prisma from "./prisma";
 import { autoSeedDatabase } from "./auto-seed";
 import { initMySQLTables } from "./config/db";
@@ -143,13 +149,16 @@ app.set("io", io);
 io.on("connection", (socket) => {
   // 1. Authenticate staff socket if Bearer token is provided in handshake
   const rawAuthToken = socket.handshake.auth?.token || socket.handshake.headers?.authorization?.replace("Bearer ", "");
-  if (rawAuthToken) {
+  if (rawAuthToken && !isTokenRevoked(rawAuthToken)) {
     try {
-      const decoded: any = jwt.verify(rawAuthToken, process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456");
+      const decoded: any = jwt.verify(rawAuthToken, getJwtSecret());
       const role = (decoded.role || "").toLowerCase();
       if (["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
         socket.data.user = decoded;
         socket.join("admin_staff");
+      } else if (decoded?.id) {
+        socket.data.user = decoded;
+        socket.join("customer_" + decoded.id);
       }
     } catch (_) { }
   }
@@ -163,23 +172,19 @@ io.on("connection", (socket) => {
 
     let isAuthorized = false;
     // Check if socket user is authorized staff
-    if (socket.data?.user?.role) {
-      const role = (socket.data.user.role || "").toLowerCase();
-      if (["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
-        isAuthorized = true;
-      }
+    if (socket.data?.user?.role && isStaffRole(socket.data.user.role)) {
+      isAuthorized = true;
     }
 
     // Verify token ownership against targetChatId
-    if (!isAuthorized && token) {
+    if (!isAuthorized && token && !isTokenRevoked(token)) {
       try {
-        const decoded: any = jwt.verify(token, process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456");
-        const role = (decoded.role || "").toLowerCase();
+        const decoded: any = jwt.verify(token, getJwtSecret());
         const cleanDecoded = (decoded.chatId || "").replace(/^chat_/, "");
         const cleanTarget = targetChatId.replace(/^chat_/, "");
-        if (["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
+        if (isStaffRole(decoded.role)) {
           isAuthorized = true;
-        } else if (cleanDecoded.length >= 6 && cleanTarget.length >= 6 && cleanDecoded === cleanTarget) {
+        } else if (decoded.chatId === targetChatId || (cleanDecoded.length >= 6 && cleanTarget.length >= 6 && cleanDecoded === cleanTarget)) {
           isAuthorized = true;
         } else if (decoded.id === targetChatId || decoded.userId === targetChatId) {
           isAuthorized = true;
@@ -201,14 +206,26 @@ io.on("connection", (socket) => {
 
   // 3. Post-connection staff authentication event
   socket.on("auth_staff", (authToken) => {
-    if (!authToken || typeof authToken !== "string") return;
+    if (!authToken || typeof authToken !== "string" || isTokenRevoked(authToken)) return;
     try {
-      const decoded: any = jwt.verify(authToken, process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456");
-      const role = (decoded.role || "").toLowerCase();
-      if (["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
+      const decoded: any = jwt.verify(authToken, getJwtSecret());
+      if (isStaffRole(decoded.role)) {
         socket.data.user = decoded;
         socket.join("admin_staff");
         socket.emit("auth_staff_success", { role: decoded.role });
+      }
+    } catch (_) { }
+  });
+
+  // 4. Post-connection customer authentication event for live order tracking
+  socket.on("auth_customer", (authToken) => {
+    if (!authToken || typeof authToken !== "string" || isTokenRevoked(authToken)) return;
+    try {
+      const decoded: any = jwt.verify(authToken, getJwtSecret());
+      if (decoded?.id) {
+        socket.data.user = decoded;
+        socket.join("customer_" + decoded.id);
+        socket.emit("auth_customer_success", { customerId: decoded.id });
       }
     } catch (_) { }
   });
@@ -344,28 +361,102 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-// Dedicated LiteSpeed Cache Clean / Purge Endpoint
-app.all(["/api/admin/litespeed-purge", "/api/litespeed/purge", "/api/litespeed-purge"], (req, res) => {
-  res.setHeader("X-LiteSpeed-Purge", "*");
-  res.setHeader("X-LiteSpeed-Cache-Control", "no-cache");
-  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+// Dedicated LiteSpeed Cache Clean / Purge Endpoint (Authenticated Admin/Staff ONLY)
+app.all(
+  ["/api/admin/litespeed-purge", "/api/litespeed/purge", "/api/litespeed-purge"],
+  authenticateJWT as any,
+  requirePermission("settings.manage") as any,
+  async (req: express.Request, res: express.Response) => {
+    try {
+      res.setHeader("X-LiteSpeed-Purge", "*");
+      res.setHeader("X-LiteSpeed-Cache-Control", "no-cache");
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
 
-  try {
-    // Also send PURGE request locally if web server reverse-proxies through LiteSpeed
-    fetch("http://127.0.0.1/", {
-      method: "PURGE",
-      headers: { "X-LiteSpeed-Purge": "*" }
-    }).catch(() => { });
-  } catch (e) { }
+      const body = (req.body && typeof req.body === "object") ? req.body : {};
+      const scope = typeof body.scope === "string" ? body.scope : (typeof req.query.scope === "string" ? req.query.scope : "all");
+      const targetPaths = Array.isArray(body.paths) ? body.paths : ["/"];
+      const purgeHeaderValue = scope === "homepage" ? "/" : scope === "paths" ? targetPaths.join(",") : "*";
+      res.setHeader("X-LiteSpeed-Purge", purgeHeaderValue || "*");
 
-  console.log(`[LiteSpeed] ⚡ Purge signal triggered at ${new Date().toISOString()}`);
+      // 1. Flush backend in-memory caches immediately
+      try {
+        invalidatePrismaCache();
+      } catch (_) {}
+      try {
+        clearProductsCache();
+      } catch (_) {}
 
-  return res.json({
-    success: true,
-    message: "LiteSpeed Cache successfully purged (*). All updated products and banners will appear immediately.",
-    timestamp: new Date().toISOString()
-  });
-});
+      // 2. Broadcast live storefront cache invalidation over Socket.IO
+      try {
+        io.emit("content_updated", { type: "all", action: "cache-purge", scope, timestamp: Date.now() });
+        io.emit("data:sync", { type: "all", action: "cache-purge", scope, timestamp: Date.now() });
+        io.emit("storefront:updated", { type: "all", action: "cache-purge", scope, timestamp: Date.now() });
+      } catch (_) {}
+
+      // 3. Probe LiteSpeed Web Server reverse proxy ONLY in production or when LITESPEED_PURGE_URL is explicitly configured
+      const isProd = process.env.NODE_ENV === "production";
+      const explicitLsUrl = (process.env.LITESPEED_PURGE_URL || "").trim().replace(/\/+$/, "");
+      const prodStoreUrl = (process.env.STOREFRONT_URL || process.env.FRONTEND_URL || "").trim().replace(/\/+$/, "");
+      const probeUrl = explicitLsUrl || (isProd ? (prodStoreUrl || "http://127.0.0.1/") : "");
+
+      let litespeedServerDetected = false;
+      let litespeedStatus: "purged" | "not_present_local_node" | "unreachable" = "not_present_local_node";
+      let litespeedHttpStatus: number | null = null;
+
+      if (probeUrl) {
+        try {
+          const lsRes = await fetch(probeUrl, {
+            method: "PURGE",
+            headers: {
+              "X-LiteSpeed-Purge": purgeHeaderValue || "*",
+              ...(probeUrl.includes("127.0.0.1") ? { Host: "shop.glowgoodly.com" } : {}),
+            },
+            signal: AbortSignal.timeout(3500),
+          });
+          litespeedHttpStatus = lsRes.status;
+          const serverHdr = String(lsRes.headers.get("server") || "").toLowerCase();
+          const hasLsHeader =
+            serverHdr.includes("litespeed") ||
+            Boolean(lsRes.headers.get("x-litespeed-cache")) ||
+            Boolean(lsRes.headers.get("x-litespeed-purge"));
+          if (hasLsHeader || lsRes.status === 200 || lsRes.status === 204) {
+            litespeedServerDetected = true;
+            litespeedStatus = "purged";
+          } else {
+            litespeedStatus = "unreachable";
+          }
+        } catch {
+          litespeedStatus = "unreachable";
+        }
+      }
+
+      console.log(`[LiteSpeed] Cache flush executed (scope=${scope}, lsStatus=${litespeedStatus}, http=${litespeedHttpStatus ?? "none"})`);
+
+      const message =
+        litespeedStatus === "purged"
+          ? `LiteSpeed Edge Cache (${purgeHeaderValue}) & Backend App Caches purged successfully.`
+          : litespeedStatus === "not_present_local_node"
+          ? "Backend & Next.js application caches cleared cleanly. (Note: LiteSpeed Web Server edge proxy is only active on cPanel hosting, not standalone localhost Node.)"
+          : `Backend & Next.js application caches cleared, but upstream LiteSpeed HTTP PURGE returned ${litespeedHttpStatus ?? "unreachable"}.`;
+
+      return res.json({
+        success: true,
+        backendCacheFlushed: true,
+        litespeedServerDetected,
+        litespeedStatus,
+        litespeedHttpStatus,
+        scope,
+        message,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Cache purge execution failed",
+      });
+    }
+  }
+);
 
 // Request logger
 app.use((req, res, next) => {
@@ -383,7 +474,8 @@ app.use("/api/admin/pathao", pathaoRouter);
 app.use("/api/admin", pathaoRouter);
 app.use("/api/bkash", bkashRouter);
 app.use("/api/payments", bkashRouter);
-app.use("/api", marketingRouter); // Meta CAPI, Facebook Conversions API events
+app.use("/api/marketing", marketingRouter); // Email marketing campaigns, unsubscribe, Meta CAPI
+app.use("/api", marketingRouter); // Meta CAPI, Facebook Conversions API events & backward aliases
 app.use("/api", bannersRouter);
 app.use("/api", notificationsRouter);
 app.use("/api", chatRouter);
@@ -442,6 +534,11 @@ io.on("connection", (socket) => {
   }
 
   socket.on("admin:send-promo", async (promoData) => {
+    const role = (socket.data?.user?.role || "").toLowerCase();
+    if (!["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
+      socket.emit("promo_error", { error: "Unauthorized: Staff authentication required." });
+      return;
+    }
     const promoPayload = {
       ...promoData,
       id: promoData.id || ("promo_" + Date.now()),
@@ -461,6 +558,10 @@ io.on("connection", (socket) => {
   });
 
   socket.on("admin:clear-promo", () => {
+    const role = (socket.data?.user?.role || "").toLowerCase();
+    if (!["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
+      return;
+    }
     lastPromoBroadcast = null;
     io.emit("promo:clear", {});
   });
@@ -473,7 +574,7 @@ io.on("connection", (socket) => {
 });
 
 // Admin REST Endpoint to broadcast Socket.io promo message
-app.post("/api/admin/broadcast-promo", async (req: express.Request, res: express.Response) => {
+app.post("/api/admin/broadcast-promo", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     const { id, title, message, code, discount, link, image } = req.body;
     if (!message && !title) {
@@ -516,7 +617,7 @@ app.post("/api/admin/broadcast-promo", async (req: express.Request, res: express
 });
 
 // GET /api/admin/broadcast-promo — Get history of promos
-app.get("/api/admin/broadcast-promo", async (req: express.Request, res: express.Response) => {
+app.get("/api/admin/broadcast-promo", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager", "Staff", "Salesman"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     const listMap = new Map<string, any>();
 
@@ -552,7 +653,7 @@ app.get("/api/admin/broadcast-promo", async (req: express.Request, res: express.
 });
 
 // DELETE /api/admin/broadcast-promo/:id — Delete a specific promo
-app.delete("/api/admin/broadcast-promo/:id", async (req: express.Request, res: express.Response) => {
+app.delete("/api/admin/broadcast-promo/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     const { id } = req.params;
 
@@ -590,7 +691,7 @@ app.delete("/api/admin/broadcast-promo/:id", async (req: express.Request, res: e
 });
 
 // POST /api/admin/broadcast-promo/clear — Stop/clear live broadcast from visitor screens
-app.post("/api/admin/broadcast-promo/clear", async (req: express.Request, res: express.Response) => {
+app.post("/api/admin/broadcast-promo/clear", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     lastPromoBroadcast = null;
     io.emit("promo:clear", {});
@@ -601,7 +702,7 @@ app.post("/api/admin/broadcast-promo/clear", async (req: express.Request, res: e
 });
 
 // DELETE /api/admin/broadcast-promo — Delete all promos
-app.delete("/api/admin/broadcast-promo", async (req: express.Request, res: express.Response) => {
+app.delete("/api/admin/broadcast-promo", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     lastPromoBroadcast = null;
     inMemoryPromos = [];
@@ -652,7 +753,7 @@ app.post("/api/contact", async (req: express.Request, res: express.Response) => 
   }
 });
 
-app.get("/api/admin/contact-messages", async (req: express.Request, res: express.Response) => {
+app.get("/api/admin/contact-messages", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager", "Staff", "Salesman"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     const snapshot = await db.collection("contact_messages").get();
     const messages: any[] = [];
@@ -666,7 +767,7 @@ app.get("/api/admin/contact-messages", async (req: express.Request, res: express
   }
 });
 
-app.post("/api/admin/contact-messages/:id/reply", async (req: express.Request, res: express.Response) => {
+app.post("/api/admin/contact-messages/:id/reply", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager", "Staff", "Salesman"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     const { id } = req.params;
     const { replyText, senderName } = req.body;

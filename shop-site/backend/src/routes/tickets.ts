@@ -1,11 +1,11 @@
 import { Router, Request, Response } from "express";
 import db from "../firebase";
-import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middleware/auth";
+import { authenticateJWT, requirePermission, AuthenticatedRequest } from "../middleware/auth";
 
 const router = Router();
 
 // Get support tickets
-router.get("/admin/tickets", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.get("/admin/tickets", authenticateJWT as any, requirePermission(["customers.view", "orders.update"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const snapshot = await db.collection("support_tickets").get();
     const tickets: any[] = [];
@@ -21,7 +21,7 @@ router.get("/admin/tickets", authenticateJWT as any, requireRole(["SuperAdmin", 
 });
 
 // Update ticket status
-router.patch("/admin/tickets/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.patch("/admin/tickets/:id", authenticateJWT as any, requirePermission(["customers.view", "orders.update"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { status, adminNotes } = req.body;
     const docRef = db.collection("support_tickets").doc(req.params.id);

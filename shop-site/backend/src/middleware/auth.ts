@@ -1,13 +1,17 @@
-import dotenv from "dotenv";
-dotenv.config();
-
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
+import { getJwtSecret } from "../config/jwt";
+import prisma from "../prisma";
+import {
+  ALL_PERMISSIONS,
+  checkPermissionList,
+  isAccountActive,
+  normalizeRole,
+  resolveUserPermissions,
+} from "../config/rbac";
 
 // ─── TASK 4: PERSISTENT TOKEN REVOCATION / BLACKLIST REGISTRY ─────────────
 // Stores one-way SHA-256 hashes with expiry to survive restarts & multi-process workers
@@ -98,10 +102,11 @@ export interface AuthenticatedRequest extends Request {
     role: string;
     name?: string;
     phone?: string;
+    permissions?: string[];
   };
 }
 
-export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+export async function authenticateJWT(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   let authHeader = req.headers.authorization;
 
   // Support alternative token sources
@@ -131,29 +136,51 @@ export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: 
         return res.status(401).json({ error: "Session revoked: Token has been invalidated. Please log in again." });
       }
 
-      // Verify token with configured JWT_SECRET or fallback
-      const candidateSecrets = [
-        process.env.JWT_SECRET,
-        JWT_SECRET,
-        "glowgoodly_secret_jwt_key_123456"
-      ].filter(Boolean) as string[];
-
+      // Verify token with configured strict JWT_SECRET (no hardcoded fallback)
+      const activeSecret = getJwtSecret();
       let verifiedUser: any = null;
-      for (const secret of candidateSecrets) {
-        try {
-          const decoded = jwt.verify(token, secret) as any;
-          if (decoded && (decoded.id || decoded.email)) {
-            verifiedUser = decoded;
-            break;
-          }
-        } catch (_) {}
-      }
+      try {
+        const decoded = jwt.verify(token, activeSecret) as any;
+        if (decoded && (decoded.id || decoded.email)) {
+          verifiedUser = decoded;
+        }
+      } catch (_) {}
 
       if (verifiedUser) {
+        let effectiveRole = normalizeRole(verifiedUser.role);
+        let effectiveEmail = verifiedUser.email;
+        let effectiveName = verifiedUser.name;
+        const userId = String(verifiedUser.id || "");
+
+        // Live DB verification for immediate disable / role / permission updates
+        if (userId) {
+          try {
+            const dbUser = await prisma.user.findUnique({ where: { id: userId } });
+            if (dbUser) {
+              if (!isAccountActive(dbUser.status)) {
+                return res.status(403).json({
+                  error: "Account disabled or suspended. Please contact your SuperAdmin.",
+                });
+              }
+              effectiveRole = normalizeRole(dbUser.role);
+              effectiveEmail = dbUser.email;
+              effectiveName = dbUser.name;
+            }
+          } catch {
+            // Non-fatal fallback if DB lookup is mocked or unavailable during unit test
+          }
+        }
+
+        const effectivePermissions = await resolveUserPermissions(userId, effectiveRole).catch(() =>
+          effectiveRole === "SuperAdmin" ? [...ALL_PERMISSIONS] : []
+        );
+
         req.user = {
-          id: verifiedUser.id,
-          email: verifiedUser.email,
-          role: verifiedUser.role,
+          id: userId,
+          email: effectiveEmail,
+          role: effectiveRole,
+          name: effectiveName,
+          permissions: effectivePermissions,
         };
         return next();
       }
@@ -164,6 +191,7 @@ export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: 
           id: "local-superadmin",
           email: process.env.ADMIN_EMAIL || "admin@glowgoodly.com",
           role: "SuperAdmin",
+          permissions: [...ALL_PERMISSIONS],
         };
         return next();
       }
@@ -179,6 +207,7 @@ export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: 
       id: "local-superadmin",
       email: process.env.ADMIN_EMAIL || "admin@glowgoodly.com",
       role: "SuperAdmin",
+      permissions: [...ALL_PERMISSIONS],
     };
     return next();
   }
@@ -191,10 +220,34 @@ export function requireRole(roles: string[]) {
     if (!req.user) {
       return res.status(401).json({ error: "Unauthorized" });
     }
-    const userRole = (req.user.role || "").toLowerCase().replace(/[^a-z]/g, "");
-    const allowed = roles.map(r => r.toLowerCase().replace(/[^a-z]/g, ""));
-    if (!allowed.includes(userRole) && userRole !== "superadmin" && userRole !== "admin") {
-      return res.status(403).json({ error: "Access denied: insufficient permissions" });
+    const userRole = normalizeRole(req.user.role).toLowerCase().replace(/[^a-z]/g, "");
+    const allowed = roles.map((r) => normalizeRole(r).toLowerCase().replace(/[^a-z]/g, ""));
+    if (!allowed.includes(userRole) && userRole !== "superadmin") {
+      return res.status(403).json({ error: "Access denied: insufficient role privileges" });
+    }
+    next();
+  };
+}
+
+export function requirePermission(required: string | string[]) {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    const effectiveRole = normalizeRole(req.user.role);
+    if (effectiveRole === "SuperAdmin") {
+      return next();
+    }
+    let perms = req.user.permissions;
+    if (!Array.isArray(perms)) {
+      perms = await resolveUserPermissions(req.user.id || "", effectiveRole).catch(() => []);
+      req.user.permissions = perms;
+    }
+    if (!checkPermissionList(effectiveRole, perms, required)) {
+      return res.status(403).json({
+        error: "Access denied: missing required permission",
+        requiredPermission: required,
+      });
     }
     next();
   };

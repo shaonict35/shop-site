@@ -297,9 +297,13 @@ function ShopPageContent() {
       if (target === "skin" || target === "skincare") matchNames = ["skin", "skincare"];
       if (target === "hair" || target === "haircare") matchNames = ["hair", "haircare"];
       counts[cat.name] = products.filter((p) => {
-        const cName = p.category?.name?.toLowerCase() || "";
-        const pName = (p.category as any)?.parent?.name?.toLowerCase() || "";
-        return matchNames.some((name) => cName.includes(name) || pName.includes(name));
+        const names = [
+          p.category?.name?.toLowerCase() || "",
+          (p.category as any)?.slug?.toLowerCase() || "",
+          (p.category as any)?.parent?.name?.toLowerCase() || "",
+          ...(Array.isArray((p as any).categories) ? (p as any).categories.map((c: any) => String(c?.name || c?.slug || c || "").toLowerCase()) : []),
+        ].join(" | ");
+        return matchNames.some((name) => names.includes(name));
       }).length;
     });
     return counts;
@@ -325,6 +329,7 @@ function ShopPageContent() {
   const campaignQuery = searchParams ? searchParams.get("campaign") : null;
   const searchQuery = searchParams ? searchParams.get("search") : null;
   const dealQuery = searchParams ? searchParams.get("deal") : null;
+  const tabQuery = searchParams ? searchParams.get("tab") : null;
 
   // Initialize searchVal from URL ?search= or ?deal= param
   useEffect(() => {
@@ -345,11 +350,16 @@ function ShopPageContent() {
 
     const targetCatQuery = catQuery || (campaignQuery ? (campaignQuery.toUpperCase() === "CLEARANCE" ? "clearance-sale" : campaignQuery) : null);
     if (targetCatQuery) {
+      const qLower = targetCatQuery.toLowerCase().trim();
       const found = categories.find(c =>
-        c.slug === targetCatQuery.toLowerCase() ||
-        c.name.toLowerCase() === targetCatQuery.toLowerCase() ||
-        (targetCatQuery.toLowerCase() === "skincare" && c.slug === "skin") ||
-        (targetCatQuery.toLowerCase() === "haircare" && c.slug === "hair")
+        c.slug === qLower ||
+        c.name.toLowerCase() === qLower ||
+        (qLower === "skincare" && c.slug === "skin") ||
+        (qLower === "skin care" && c.slug === "skin") ||
+        (qLower === "haircare" && c.slug === "hair") ||
+        (qLower.includes("exclusive") && c.slug === "exclusive") ||
+        (qLower.includes("clearance") && c.slug === "clearance-sale") ||
+        (qLower.includes("combo") && c.slug === "combo")
       );
       if (found) {
         setActiveCategories([found.name]);
@@ -359,6 +369,9 @@ function ShopPageContent() {
         setActiveCategories([formatted]);
         setExpandedCategories([formatted]);
       }
+    } else if (tabQuery === "offers") {
+      setActiveCategories([]);
+      setSortVal("discount");
     } else {
       setActiveCategories([]);
     }
@@ -387,7 +400,7 @@ function ShopPageContent() {
     const fetchInitialData = async (bypass: boolean = true) => {
       try {
         const [prodData, brandData, comboData] = await Promise.all([
-          fetchWithCache(`${API_BASE}/products?includeAll=true&t=${Date.now()}`, true),
+          fetchWithCache(`${API_BASE}/products?t=${Date.now()}`, true),
           fetchWithCache(`${API_BASE}/brands?t=${Date.now()}`, true),
           fetchWithCache(`${API_BASE}/combos?t=${Date.now()}`, true).catch(() => []),
         ]);
@@ -432,7 +445,9 @@ function ShopPageContent() {
           };
         });
 
-        const validProds = [...(Array.isArray(prodData) ? prodData : []), ...formattedCombos];
+        const validProds = [...(Array.isArray(prodData) ? prodData : []), ...formattedCombos].filter(
+          (p: any) => p && p.status !== "Draft" && p.status !== "Inactive"
+        );
         const validBrands = Array.isArray(brandData) ? brandData : [];
 
         setProducts(validProds);
@@ -476,7 +491,23 @@ function ShopPageContent() {
     // Filter by categories & subcategories (if any are selected)
     if (activeCategories.length > 0 || activeSubcategories.length > 0) {
       filtered = filtered.filter((p) => {
-        const cName = p.category?.name?.toLowerCase() || "";
+        const cNames: string[] = [];
+        if (p.category?.name) cNames.push(String(p.category.name).toLowerCase());
+        if ((p.category as any)?.slug) cNames.push(String((p.category as any).slug).toLowerCase());
+        if ((p.category as any)?.parent?.name) cNames.push(String((p.category as any).parent.name).toLowerCase());
+        if (Array.isArray((p as any).categories)) {
+          (p as any).categories.forEach((c: any) => {
+            if (typeof c === "string") cNames.push(c.toLowerCase());
+            else {
+              if (c?.name) cNames.push(String(c.name).toLowerCase());
+              if (c?.slug) cNames.push(String(c.slug).toLowerCase());
+            }
+          });
+        }
+        if (Array.isArray((p as any).categoryIds)) {
+          (p as any).categoryIds.forEach((cid: any) => cNames.push(String(cid).toLowerCase()));
+        }
+        const cName = cNames.join(" | ");
         const pName = (p.category as any)?.parent?.name?.toLowerCase() || "";
 
         let matchesFilter = false;
@@ -488,14 +519,14 @@ function ShopPageContent() {
 
             // Is the product in this parent category?
             let inParent = false;
-            if (targetCat === "bogo") inParent = (p.campaignName === "BOGO" || p.category?.name?.toLowerCase().includes("bogo") || p.name?.toLowerCase().includes("bogo"));
-            else if (targetCat === "exclusive" || targetCat === "exclusive offers") inParent = (p.campaignName === "EXCLUSIVE" || p.category?.name?.toLowerCase().includes("exclusive") || p.name?.toLowerCase().includes("exclusive"));
-            else if (targetCat === "combo" || targetCat === "perfect match combo") inParent = ((p as any).isCombo ? (!p.category || (p.category as any)?.slug === "combo" || p.category?.name?.toLowerCase().includes("combo")) : (p.campaignName === "COMBO" || p.category?.name?.toLowerCase().includes("combo") || p.name?.toLowerCase().includes("combo")));
-            else if (targetCat === "clearance-sale" || targetCat === "clearance sale") inParent = (p.campaignName === "CLEARANCE" || p.category?.name?.toLowerCase().includes("clearance") || p.name?.toLowerCase().includes("clearance"));
+            if (targetCat === "bogo") inParent = (p.campaignName === "BOGO" || cName.includes("bogo") || p.name?.toLowerCase().includes("bogo"));
+            else if (targetCat === "exclusive" || targetCat === "exclusive offers" || targetCat === "exclusive offer") inParent = (p.campaignName === "EXCLUSIVE" || cName.includes("exclusive") || p.name?.toLowerCase().includes("exclusive"));
+            else if (targetCat === "combo" || targetCat === "perfect match combo" || targetCat === "combo deals" || targetCat === "perfect match with combo") inParent = (Boolean((p as any).isCombo) || p.campaignName === "COMBO" || cName.includes("combo") || p.name?.toLowerCase().includes("combo"));
+            else if (targetCat === "clearance-sale" || targetCat === "clearance sale") inParent = (p.campaignName === "CLEARANCE" || cName.includes("clearance") || p.name?.toLowerCase().includes("clearance"));
             else {
               let matchNames = [targetCat];
-              if (targetCat === "skin" || targetCat === "skincare") matchNames = ["skin", "skincare"];
-              if (targetCat === "hair" || targetCat === "haircare") matchNames = ["hair", "haircare"];
+              if (targetCat === "skin" || targetCat === "skincare" || targetCat === "skin care") matchNames = ["skin", "skincare", "skin care"];
+              if (targetCat === "hair" || targetCat === "haircare" || targetCat === "hair care") matchNames = ["hair", "haircare", "hair care"];
               if (targetCat === "personal care" || targetCat === "personal-care") matchNames = ["personal care", "personal-care", "hygiene"];
               if (targetCat === "makeup") matchNames = ["makeup"];
               inParent = matchNames.some((name) => cName.includes(name) || pName.includes(name));
@@ -576,6 +607,14 @@ function ShopPageContent() {
         const pa = a.variants?.[0]?.discountPrice ?? a.variants?.[0]?.price ?? a.price ?? 0;
         const pb = b.variants?.[0]?.discountPrice ?? b.variants?.[0]?.price ?? b.price ?? 0;
         return pb - pa;
+      });
+    } else if (sortVal === "discount") {
+      filtered.sort((a, b) => {
+        const va = a.variants?.[0];
+        const vb = b.variants?.[0];
+        const da = (va?.price || 0) - (va?.discountPrice || va?.price || 0);
+        const db = (vb?.price || 0) - (vb?.discountPrice || vb?.price || 0);
+        return db - da;
       });
     }
 

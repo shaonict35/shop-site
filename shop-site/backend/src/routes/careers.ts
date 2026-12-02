@@ -141,7 +141,7 @@ router.get(["/", "/active"], async (req: Request, res: Response) => {
   } catch (error: any) {
     res.status(500).json({
       error: error.message,
-      jobs: DEFAULT_JOBS.map(formatJob),
+      jobs: [],
       perks: DEFAULT_PERKS
     });
   }

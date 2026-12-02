@@ -2,7 +2,7 @@ import { emitStorefrontUpdate } from "../utils/socketSync";
 
 import { Router, Response } from "express";
 import prisma from "../prisma";
-import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middleware/auth";
+import { authenticateJWT, requirePermission, AuthenticatedRequest } from "../middleware/auth";
 import { invalidatePrismaCache } from "../firebase";
 
 const router = Router();
@@ -145,7 +145,7 @@ router.get("/seasonal-offer", async (req, res) => {
 });
 
 // POST /api/settings/seasonal-offer (Admin save)
-router.post("/seasonal-offer", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req, res) => {
+router.post("/seasonal-offer", authenticateJWT as any, requirePermission("settings.manage") as any, async (req, res) => {
   try {
     const payload = req.body;
     if (!payload || typeof payload !== "object") {
@@ -188,7 +188,7 @@ router.get("/pages-config", async (req, res) => {
 });
 
 // POST /api/settings/pages-config (Admin save for all 5 page/section controls)
-router.post("/pages-config", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req, res) => {
+router.post("/pages-config", authenticateJWT as any, requirePermission("settings.manage") as any, async (req, res) => {
   try {
     const payload = req.body;
     if (!payload || typeof payload !== "object") {
@@ -208,7 +208,7 @@ router.post("/pages-config", authenticateJWT as any, requireRole(["SuperAdmin", 
 });
 
 // GET /api/settings (Admin only)
-router.get("/", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.get("/", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const settings = await prisma.setting.findMany();
     const settingsObj = settings.reduce((acc: any, s) => {
@@ -246,7 +246,7 @@ router.get("/", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "A
 });
 
 // POST /api/settings/bulk (Admin bulk update)
-router.post("/bulk", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/bulk", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const settings = req.body;
 
@@ -381,7 +381,7 @@ router.get("/custom-apis", async (req, res) => {
 });
 
 // POST /api/settings/custom-apis (Add or update an API)
-router.post("/custom-apis", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/custom-apis", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id, name, provider, endpointUrl, apiKey, secretKey, clientId, method, customHeaders, isActive, notes } = req.body;
 
@@ -446,7 +446,7 @@ router.post("/custom-apis", authenticateJWT as any, requireRole(["SuperAdmin", "
 });
 
 // DELETE /api/settings/custom-apis/:id
-router.delete("/custom-apis/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.delete("/custom-apis/:id", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     let list: any[] = [];
@@ -478,7 +478,7 @@ router.delete("/custom-apis/:id", authenticateJWT as any, requireRole(["SuperAdm
 });
 
 // POST /api/settings/custom-apis/test (Test connection/ping)
-router.post("/custom-apis/test", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/custom-apis/test", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { endpointUrl, method, apiKey, secretKey, customHeaders } = req.body;
     if (!endpointUrl) {
@@ -558,7 +558,7 @@ router.get("/available-offers", async (req, res) => {
 });
 
 // POST /api/settings/available-offers
-router.post("/available-offers", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req, res) => {
+router.post("/available-offers", authenticateJWT as any, requirePermission("settings.manage") as any, async (req, res) => {
   try {
     const offers = req.body;
     await prisma.setting.upsert({

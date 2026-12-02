@@ -334,31 +334,110 @@ export function clearAllCache() {
   }
 }
 
-export async function purgeLiteSpeedCache(): Promise<{ success: boolean; message: string }> {
+export async function purgeLiteSpeedCache(
+  explicitToken?: string | null,
+  scope: "all" | "homepage" | "paths" = "all"
+): Promise<{ success: boolean; message: string; litespeedStatus?: string; httpStatus?: number }> {
+  let token = explicitToken || "";
+  if (!token && typeof window !== "undefined") {
+    token =
+      localStorage.getItem("gg_token") ||
+      localStorage.getItem("glowgoodly_token") ||
+      localStorage.getItem("glowgoodly_auth_token") ||
+      localStorage.getItem("token") ||
+      "";
+  }
+  if (!token || token === "null" || token === "undefined") {
+    return { success: false, message: "Admin sign-in required before purging cache (no auth token).", httpStatus: 401 };
+  }
+
+  const doFetchWithTimeout = async (url: string) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      return await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ scope }),
+        signal: ctrl.signal,
+        cache: "no-store",
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   try {
-    const res = await fetch(`${API_BASE}/admin/litespeed-purge`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    });
+    // Prefer same-origin Next.js App Router proxy to avoid CORS/preflight 'Failed to fetch' & also trigger Next revalidatePath
+    const proxyRes = await doFetchWithTimeout("/api/admin/litespeed-purge");
+    const proxyJson = await proxyRes.json().catch(() => ({}));
+    if (proxyRes.ok && proxyJson?.success) {
+      return {
+        success: true,
+        message: proxyJson.message || "Caches & LiteSpeed purged cleanly.",
+        litespeedStatus: proxyJson.litespeedStatus,
+        httpStatus: proxyRes.status,
+      };
+    }
+    if (proxyRes.status === 401 || proxyRes.status === 403) {
+      return {
+        success: false,
+        message: proxyJson?.error || proxyJson?.message || `Unauthorized (HTTP ${proxyRes.status})`,
+        httpStatus: proxyRes.status,
+      };
+    }
+    // If proxy reached backend and backend returned explicit error, try direct API_BASE once unless proxy gave 4xx/5xx from backend
+    if (proxyRes.status !== 404 && proxyRes.status < 500) {
+      return {
+        success: false,
+        message: proxyJson?.error || proxyJson?.message || `HTTP ${proxyRes.status}`,
+        httpStatus: proxyRes.status,
+      };
+    }
+  } catch {
+    // fall through to direct API_BASE POST with auth header
+  }
+
+  try {
+    const res = await doFetchWithTimeout(`${API_BASE}/admin/litespeed-purge`);
     const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.success) {
+      return {
+        success: false,
+        message: json?.error || json?.message || `Cache purge failed (HTTP ${res.status})`,
+        httpStatus: res.status,
+      };
+    }
     return {
-      success: res.ok,
-      message: json.message || (res.ok ? "LiteSpeed Cache successfully purged (*)" : "Failed to purge LiteSpeed Cache")
+      success: true,
+      message: json.message || "Caches purged successfully.",
+      litespeedStatus: json.litespeedStatus,
+      httpStatus: res.status,
     };
   } catch (e: any) {
-    try {
-      const fallback = await fetch(`${API_BASE}/litespeed/purge`);
-      return { success: fallback.ok, message: "LiteSpeed cache purge signal sent" };
-    } catch (err: any) {
-      return { success: false, message: e?.message || "Failed to contact LiteSpeed purge endpoint" };
-    }
+    const isTimeout = e?.name === "AbortError" || e?.name === "TimeoutError";
+    return {
+      success: false,
+      message: isTimeout
+        ? "Request timed out after 10s while contacting cache purge API."
+        : `Network error contacting cache purge endpoint (${API_BASE}): ${e?.message || "Failed to fetch"}`,
+    };
   }
 }
 
 export function triggerGlobalDataSync() {
   clearAllCache();
-  // Auto LiteSpeed Cache Clean: automatically purge LiteSpeed reverse proxy cache on every update
-  purgeLiteSpeedCache().catch(() => {});
+  // Auto Cache Clean: only send authenticated purge request when an admin session is active
+  if (typeof window !== "undefined") {
+    const isAdminSess = sessionStorage.getItem("glowgoodly_admin_session") === "active";
+    const hasTok = Boolean(localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token"));
+    if (isAdminSess && hasTok) {
+      purgeLiteSpeedCache().catch(() => {});
+    }
+  }
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("glowgoodly_data_updated"));
     try {
@@ -623,6 +702,20 @@ export const MASTER_HOMEPAGE_BANNERS = [
     sortOrder: 4,
     section: "📢 Wide Banner",
     desktopSize: "1200 x 300 px (4:1)"
+  },
+  // ✨ New Arrivals Wide Card (Directly Above New Arrivals & Trending)
+  {
+    id: "new-arrivals-wide-banner",
+    title: "New Arrivals Wide Banner",
+    page: "New Arrivals Wide Card",
+    imageUrl: "/banners/new-arrivals-wide.jpg",
+    mobileImageUrl: "/banners/new-arrivals-wide.jpg",
+    tabletImageUrl: "/banners/new-arrivals-wide.jpg",
+    linkUrl: "/shop?sort=latest",
+    isActive: true,
+    sortOrder: 5,
+    section: "✨ New Arrivals Wide Card",
+    desktopSize: "1200 x 260 px (Wide Card)"
   },
   // 💎 Promotional Banner (Lux Royale Promo)
   {

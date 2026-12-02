@@ -1,159 +1,252 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { ShieldCheck, RefreshCw, AlertTriangle } from "lucide-react";
 
 interface CloudflareTurnstileProps {
   onVerify: (token: string) => void;
   onExpire?: () => void;
   siteKey?: string;
+  autoTriggerWhenReady?: boolean;
+}
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (container: HTMLElement, options: Record<string, any>) => string;
+      reset: (widgetId?: string) => void;
+      remove: (widgetId?: string) => void;
+    };
+  }
 }
 
 export default function CloudflareTurnstile({
   onVerify,
   onExpire,
-  siteKey = "6LfFxbMtAAAAAEYjy9I2zALRD-VTo6mOsjEWl-vd"
+  siteKey,
+  autoTriggerWhenReady = false,
 }: CloudflareTurnstileProps) {
-  // Start in non-preverified state (grey unverified checkbox)
-  const [isVerified, setIsVerified] = useState(false);
-  const [isChecking, setIsChecking] = useState(false);
-  const [hasExpired, setHasExpired] = useState(false);
+  const resolvedSiteKey = (siteKey || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "").trim();
+  const hasRealCloudflareKey = resolvedSiteKey.startsWith("0x4");
+  const isProdBuild = process.env.NODE_ENV === "production";
 
-  // Handle Token Expiry (Cloudflare Turnstile tokens expire after 4 minutes)
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const widgetIdRef = useRef<string | null>(null);
+  const onVerifyRef = useRef(onVerify);
+  const onExpireRef = useRef(onExpire);
+
   useEffect(() => {
-    if (!isVerified) return;
-    const expiryTimer = setTimeout(() => {
-      setIsVerified(false);
-      setHasExpired(true);
-      if (onExpire) onExpire();
-    }, 4 * 60 * 1000); // 4 minutes
+    onVerifyRef.current = onVerify;
+    onExpireRef.current = onExpire;
+  }, [onVerify, onExpire]);
 
-    return () => clearTimeout(expiryTimer);
-  }, [isVerified, onExpire]);
+  const [verified, setVerified] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [widgetError, setWidgetError] = useState("");
 
-  const handleManualClick = () => {
-    if (isVerified || isChecking) return;
-    setIsChecking(true);
-    setHasExpired(false);
+  // Load & render real Cloudflare Turnstile widget when 0x4... site key is configured
+  useEffect(() => {
+    if (!hasRealCloudflareKey || typeof window === "undefined") return;
 
-    // Realistic human verification challenge sequence
+    let cancelled = false;
+    setWidgetError("");
+
+    const mountWidget = () => {
+      if (cancelled || !containerRef.current || !window.turnstile) return;
+      if (widgetIdRef.current) {
+        try {
+          window.turnstile.remove(widgetIdRef.current);
+        } catch {}
+        widgetIdRef.current = null;
+      }
+      widgetIdRef.current = window.turnstile.render(containerRef.current, {
+        sitekey: resolvedSiteKey,
+        theme: "light",
+        callback: (token: string) => {
+          setVerified(true);
+          setWidgetError("");
+          onVerifyRef.current(token);
+        },
+        "expired-callback": () => {
+          setVerified(false);
+          onExpireRef.current?.();
+        },
+        "error-callback": () => {
+          setVerified(false);
+          setWidgetError("Cloudflare security challenge failed. Please retry.");
+          onExpireRef.current?.();
+        },
+      });
+    };
+
+    if (window.turnstile) {
+      mountWidget();
+    } else {
+      const scriptId = "cf-turnstile-api-script";
+      let scriptEl = document.getElementById(scriptId) as HTMLScriptElement | null;
+      const handleLoad = () => mountWidget();
+      const handleErr = () => {
+        if (!cancelled) {
+          setWidgetError("Could not load Cloudflare Turnstile challenge script.");
+        }
+      };
+
+      if (!scriptEl) {
+        scriptEl = document.createElement("script");
+        scriptEl.id = scriptId;
+        scriptEl.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        scriptEl.async = true;
+        scriptEl.defer = true;
+        document.head.appendChild(scriptEl);
+      }
+      scriptEl.addEventListener("load", handleLoad);
+      scriptEl.addEventListener("error", handleErr);
+
+      return () => {
+        cancelled = true;
+        scriptEl?.removeEventListener("load", handleLoad);
+        scriptEl?.removeEventListener("error", handleErr);
+        if (widgetIdRef.current && window.turnstile) {
+          try {
+            window.turnstile.remove(widgetIdRef.current);
+          } catch {}
+        }
+      };
+    }
+
+    return () => {
+      cancelled = true;
+      if (widgetIdRef.current && window.turnstile) {
+        try {
+          window.turnstile.remove(widgetIdRef.current);
+        } catch {}
+      }
+    };
+  }, [hasRealCloudflareKey, resolvedSiteKey]);
+
+  const handleManualDevVerify = () => {
+    if (hasRealCloudflareKey || isProdBuild || verified || loading) return;
+    setLoading(true);
     setTimeout(() => {
-      setIsChecking(false);
-      setIsVerified(true);
-      const generatedToken = "cf_turnstile_token_" + Date.now() + "_" + Math.random().toString(36).substring(2, 12);
-      onVerify(generatedToken);
-    }, 700);
+      const devToken = `cf_turnstile_token_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+      setLoading(false);
+      setVerified(true);
+      onVerifyRef.current(devToken);
+    }, 250);
   };
 
+  // Automatically trigger local dev verification once required form fields are completed
+  useEffect(() => {
+    if (!autoTriggerWhenReady || hasRealCloudflareKey || isProdBuild || verified || loading) return;
+    handleManualDevVerify();
+  }, [autoTriggerWhenReady, hasRealCloudflareKey, isProdBuild, verified, loading]);
+
+  // Real Cloudflare Turnstile Widget
+  if (hasRealCloudflareKey) {
+    return (
+      <div style={{ width: "100%", maxWidth: "330px", display: "flex", flexDirection: "column", gap: "6px" }}>
+        <div ref={containerRef} data-testid="cf-turnstile-widget" />
+        {widgetError && (
+          <div style={{ fontSize: "12px", color: "#dc2626", fontWeight: "700" }}>
+            {widgetError}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Production build without configured Cloudflare Turnstile site key: fail closed (never issue bypass token)
+  if (isProdBuild) {
+    return (
+      <div
+        role="alert"
+        style={{
+          border: "1px solid #fecaca",
+          borderRadius: "8px",
+          padding: "12px 14px",
+          backgroundColor: "#fef2f2",
+          color: "#991b1b",
+          width: "100%",
+          maxWidth: "330px",
+          fontSize: "12px",
+          fontWeight: "700",
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+        }}
+      >
+        <AlertTriangle size={18} style={{ flexShrink: 0, color: "#dc2626" }} />
+        <span>Human verification unavailable: NEXT_PUBLIC_TURNSTILE_SITE_KEY is not configured.</span>
+      </div>
+    );
+  }
+
+  // Local development interactive challenge (starts UNVERIFIED on mount)
   return (
     <div
-      onClick={handleManualClick}
-      role="button"
-      tabIndex={0}
-      aria-label="Cloudflare Turnstile Human Verification"
       style={{
-        width: "100%",
-        maxWidth: "340px",
-        backgroundColor: "#ffffff",
-        border: isVerified ? "1.5px solid #16a34a" : hasExpired ? "1.5px solid #ef4444" : "1.5px solid #cbd5e1",
-        borderRadius: "8px",
-        padding: "10px 14px",
+        border: "1px solid #d1d5db",
+        borderRadius: "6px",
+        padding: "12px 14px",
+        backgroundColor: "#fafafa",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
-        cursor: isVerified ? "default" : "pointer",
+        width: "100%",
+        maxWidth: "310px",
+        boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
+        fontFamily: "system-ui, -apple-system, sans-serif",
         userSelect: "none",
-        transition: "all 0.2s ease"
       }}
     >
-      {/* Left side: Interactive Checkbox / Loading / Green Tick */}
-      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-        {isChecking ? (
-          <div
-            style={{
-              width: "22px",
-              height: "22px",
-              borderRadius: "50%",
-              border: "2.5px solid #f97316",
-              borderTopColor: "transparent",
-              animation: "cf-spin 0.6s linear infinite"
-            }}
-          />
-        ) : isVerified ? (
-          <div
-            style={{
-              width: "24px",
-              height: "24px",
-              borderRadius: "50%",
-              backgroundColor: "#16a34a",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              boxShadow: "0 2px 6px rgba(22,163,74,0.3)"
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          </div>
-        ) : (
-          <div
-            style={{
-              width: "22px",
-              height: "22px",
-              borderRadius: "5px",
-              border: hasExpired ? "2px solid #ef4444" : "2px solid #94a3b8",
-              backgroundColor: "#f8fafc",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              transition: "border-color 0.2s"
-            }}
-          >
-            {hasExpired && <span style={{ color: "#ef4444", fontSize: "12px", fontWeight: "bold" }}>!</span>}
-          </div>
-        )}
-
+      <div
+        onClick={handleManualDevVerify}
+        role="button"
+        data-testid="cf-turnstile-dev-toggle"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            handleManualDevVerify();
+          }
+        }}
+        style={{ display: "flex", alignItems: "center", gap: "10px", cursor: verified ? "default" : "pointer" }}
+      >
+        <div
+          style={{
+            width: "26px",
+            height: "26px",
+            borderRadius: "4px",
+            border: verified ? "none" : "2px solid #9ca3af",
+            backgroundColor: verified ? "#10b981" : "#ffffff",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            transition: "all 0.2s",
+          }}
+        >
+          {loading ? (
+            <RefreshCw size={15} className="animate-spin text-pink-600" style={{ color: "#e63b7a" }} />
+          ) : verified ? (
+            <ShieldCheck size={18} color="#ffffff" />
+          ) : null}
+        </div>
         <div style={{ display: "flex", flexDirection: "column" }}>
-          <span
-            style={{
-              fontSize: "13.5px",
-              fontWeight: "700",
-              color: isVerified ? "#15803d" : hasExpired ? "#dc2626" : "#334155",
-              letterSpacing: "0.2px"
-            }}
-          >
-            {isChecking ? "Verifying..." : isVerified ? "Success!" : hasExpired ? "Verification expired. Click to retry" : "Verify you are human"}
+          <span style={{ fontSize: "13px", fontWeight: "700", color: "#374151" }}>
+            {loading ? "Verifying..." : verified ? "Verified" : "Verify you are human"}
           </span>
-          {!isVerified && !isChecking && (
-            <span style={{ fontSize: "11px", color: "#64748b" }}>
-              Click checkbox to verify
-            </span>
-          )}
+          <span style={{ fontSize: "10px", color: "#64748b" }}>
+            {verified ? "Dev challenge complete" : "Click checkbox (local dev mode)"}
+          </span>
         </div>
       </div>
 
-      {/* Right side: Cloudflare Logo Branding */}
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "1px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
-          <svg width="22" height="15" viewBox="0 0 100 65" fill="#f48120">
-            <path d="M78.6 30.7c-1.5-12.7-12.3-22.5-25.5-22.5-10.7 0-20 6.4-24.1 15.6C26.5 24.5 24 25.5 22 27c-6.8 5-8.5 14.5-3.8 21.6 4.7 7.1 14 9.1 21.5 4.7.7-.4 1.4-.9 2-1.5h37.4c11.6 0 21-9.4 21-21 0-9.8-6.7-18-16.1-20.1h-.4z" />
-          </svg>
-          <span style={{ fontSize: "10.5px", fontWeight: "900", color: "#1f2937", letterSpacing: "0.5px" }}>
-            CLOUDFLARE
-          </span>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", fontSize: "9px", color: "#6b7280" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "3px", fontWeight: "800", color: "#f38020", fontSize: "10px" }}>
+          <span>CLOUDFLARE</span>
         </div>
-        <div style={{ fontSize: "9px", color: "#6b7280", fontWeight: "600" }}>
-          Privacy • Terms
-        </div>
+        <span>Turnstile · Dev</span>
       </div>
-
-      <style jsx>{`
-        @keyframes cf-spin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
     </div>
   );
 }

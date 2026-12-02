@@ -8,6 +8,26 @@ import MobileNavbar from "../../components/MobileNavbar";
 import GlowLoader from "../../components/GlowLoader";
 import { useApp } from "../../context/AppContext";
 import { API_BASE, fetchWithCache } from "../../utils/api";
+import { io } from "socket.io-client";
+
+const CUSTOMER_STATUS_DISPLAY_MAP: Record<string, string> = {
+  "pending": "Order Placed",
+  "calling": "We Are Contacting You",
+  "no answer": "Unable to Reach You",
+  "confirm details": "Order Confirmation in Progress",
+  "confirmed": "Order Confirmed",
+  "scheduled": "Scheduled",
+  "processing": "Preparing Your Order",
+  "shipped": "Shipped",
+  "delivered": "Delivered",
+  "on hold": "Order On Hold",
+  "cancelled": "Cancelled",
+};
+
+function formatCustomerOrderStatus(rawStatus?: string | null): string {
+  const key = String(rawStatus || "Pending").trim().toLowerCase();
+  return CUSTOMER_STATUS_DISPLAY_MAP[key] || rawStatus || "Order Placed";
+}
 
 export default function CustomerAccountPage() {
   const { user, logout, wishlist, toggleWishlist, updateUser } = useApp();
@@ -16,9 +36,14 @@ export default function CustomerAccountPage() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"dashboard" | "orders" | "tracking" | "points" | "address" | "profile" | "wishlist">("dashboard");
 
-  // Customer Stats & Rewards State
-  const [stats, setStats] = useState({ totalOrders: 0, rewardPoints: 100, activeParcels: 0, deliveredOrders: 0, pendingOrders: 0 });
-  const [pointsData, setPointsData] = useState<any>({ points: 100, totalEarned: 100, totalRedeemed: 0, transactions: [] });
+  // Customer Stats, Rewards & Live Notifications State
+  const [stats, setStats] = useState({ totalOrders: 0, rewardPoints: 0, activeParcels: 0, deliveredOrders: 0, pendingOrders: 0 });
+  const [pointsData, setPointsData] = useState<any>({ points: 0, totalEarned: 0, totalRedeemed: 0, transactions: [] });
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState<number>(0);
+  const [liveSyncToast, setLiveSyncToast] = useState<string>("");
+  const [pathaoSyncMsg, setPathaoSyncMsg] = useState<string>("");
+  const [pathaoSyncLoading, setPathaoSyncLoading] = useState<boolean>(false);
   const [addressesList, setAddressesList] = useState<any[]>([]);
   const [trackingOrderNumber, setTrackingOrderNumber] = useState("");
   const [trackedOrderResult, setTrackedOrderResult] = useState<any | null>(null);
@@ -44,14 +69,20 @@ export default function CustomerAccountPage() {
   const [isDefaultInput, setIsDefaultInput] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
 
+  const getCustomerToken = () =>
+    typeof window !== "undefined"
+      ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token") || localStorage.getItem("token"))
+      : null;
+
   const fetchStatsAndPoints = async () => {
-    const token = typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token") || localStorage.getItem("token")) : null;
+    const token = getCustomerToken();
     if (!token) return;
     try {
-      const [statsRes, pointsRes, addrRes] = await Promise.all([
+      const [statsRes, pointsRes, addrRes, notifRes] = await Promise.all([
         fetch(`${API_BASE}/auth/stats`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
         fetch(`${API_BASE}/auth/points`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
         fetch(`${API_BASE}/auth/addresses`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
+        fetch(`${API_BASE}/auth/notifications`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
       ]);
       if (statsRes && statsRes.ok) {
         setStats(await statsRes.json());
@@ -63,9 +94,31 @@ export default function CustomerAccountPage() {
         const addrData = await addrRes.json();
         if (Array.isArray(addrData)) setAddressesList(addrData);
       }
+      if (notifRes && notifRes.ok) {
+        const nd = await notifRes.json();
+        setNotifications(Array.isArray(nd.notifications) ? nd.notifications : []);
+        setUnreadNotifications(typeof nd.unreadCount === "number" ? nd.unreadCount : 0);
+      }
     } catch (e) {
       console.warn("Could not load user stats/points:", e);
     }
+  };
+
+  const handleMarkNotificationsRead = async (notificationId?: string) => {
+    const token = getCustomerToken();
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_BASE}/auth/notifications/read`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(notificationId ? { notificationId } : {}),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setNotifications(Array.isArray(data.notifications) ? data.notifications : []);
+        setUnreadNotifications(typeof data.unreadCount === "number" ? data.unreadCount : 0);
+      }
+    } catch {}
   };
 
   const handleTrackSpecificOrder = async (orderNum?: string) => {
@@ -73,19 +126,53 @@ export default function CustomerAccountPage() {
     if (!targetNum) return;
     setTrackingLoading(true);
     setTrackingError("");
+    setPathaoSyncMsg("");
     setTrackedOrderResult(null);
     try {
-      const res = await fetch(`${API_BASE}/orders/track/${encodeURIComponent(targetNum)}`);
+      const token = getCustomerToken();
+      const res = await fetch(`${API_BASE}/orders/track/${encodeURIComponent(targetNum)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       const data = await res.json();
       if (res.ok && data.orderNumber) {
         setTrackedOrderResult(data);
       } else {
-        setTrackingError(data.error || "Order not found. Please verify your order number.");
+        setTrackingError(data.error || "Order not found or you do not have permission to view this order.");
       }
-    } catch (e: any) {
+    } catch {
       setTrackingError("Failed to connect to tracking service.");
     } finally {
       setTrackingLoading(false);
+    }
+  };
+
+  const handleRefreshPathaoStatus = async (orderId: string) => {
+    if (!orderId) return;
+    const token = getCustomerToken();
+    if (!token) return;
+    setPathaoSyncLoading(true);
+    setPathaoSyncMsg("");
+    try {
+      const res = await fetch(`${API_BASE}/orders/${orderId}/pathao-status`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok && data.dispatched) {
+        setTrackedOrderResult((prev: any) => prev ? {
+          ...prev,
+          consignmentId: data.consignmentId || prev.consignmentId,
+          courierStatus: data.courierStatus || prev.courierStatus,
+          trackingLink: data.trackingLink || prev.trackingLink,
+          pathaoLiveInfo: data.liveInfo || null,
+        } : prev);
+        setPathaoSyncMsg(data.liveSyncError ? `Sync note: ${data.liveSyncError}` : `Courier status verified: ${data.courierStatus || "Dispatched"}`);
+      } else {
+        setPathaoSyncMsg(data.message || data.error || "Parcel has not been handed over to Pathao yet.");
+      }
+    } catch {
+      setPathaoSyncMsg("Could not reach courier tracking service.");
+    } finally {
+      setPathaoSyncLoading(false);
     }
   };
 
@@ -218,7 +305,111 @@ export default function CustomerAccountPage() {
     return () => { isMounted = false; };
   }, [user]);
 
-  if (!user && !loading) {
+  // Real-time Socket.IO admin-to-customer order sync + polling fallback
+  useEffect(() => {
+    if (!user) return;
+    const token = getCustomerToken();
+    if (!token) return;
+
+    const apiRoot = API_BASE.replace(/\/api\/?$/, "");
+    let socket: any = null;
+    let isConnected = false;
+
+    try {
+      socket = io(apiRoot, {
+        auth: { token },
+        transports: ["websocket", "polling"],
+      });
+
+      socket.on("connect", () => {
+        isConnected = true;
+        socket.emit("auth_customer", { token });
+      });
+
+      socket.on("disconnect", () => {
+        isConnected = false;
+      });
+
+      socket.on("order_status_updated", (payload: any) => {
+        if (!payload || (!payload.orderId && !payload.orderNumber)) return;
+        const label = payload.customerStatusDisplay || formatCustomerOrderStatus(payload.orderStatus);
+        setLiveSyncToast(`Live Update: Order #${payload.orderNumber} is now "${label}"`);
+        setTimeout(() => setLiveSyncToast(""), 6000);
+
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === payload.orderId || o.orderNumber === payload.orderNumber
+              ? {
+                  ...o,
+                  orderStatus: payload.orderStatus || o.orderStatus,
+                  customerStatusDisplay: label,
+                  scheduledDate: payload.scheduledDate ?? o.scheduledDate,
+                  deliveryTimeSlot: payload.deliveryTimeSlot ?? o.deliveryTimeSlot,
+                  consignmentId: payload.consignmentId ?? o.consignmentId,
+                  courierName: payload.courierName ?? o.courierName,
+                  courierStatus: payload.courierStatus ?? o.courierStatus,
+                  trackingLink: payload.trackingLink ?? o.trackingLink,
+                  customerNote: payload.customerNote ?? o.customerNote,
+                }
+              : o
+          )
+        );
+
+        setTrackedOrderResult((prev: any) =>
+          prev && (prev.id === payload.orderId || prev.orderNumber === payload.orderNumber)
+            ? {
+                ...prev,
+                orderStatus: payload.orderStatus || prev.orderStatus,
+                customerStatusDisplay: label,
+                scheduledDate: payload.scheduledDate ?? prev.scheduledDate,
+                deliveryTimeSlot: payload.deliveryTimeSlot ?? prev.deliveryTimeSlot,
+                consignmentId: payload.consignmentId ?? prev.consignmentId,
+                courierName: payload.courierName ?? prev.courierName,
+                courierStatus: payload.courierStatus ?? prev.courierStatus,
+                trackingLink: payload.trackingLink ?? prev.trackingLink,
+                customerNote: payload.customerNote ?? prev.customerNote,
+              }
+            : prev
+        );
+
+        fetchStatsAndPoints();
+      });
+    } catch {}
+
+    const pollInterval = setInterval(async () => {
+      if (isConnected) return;
+      try {
+        await fetchStatsAndPoints();
+        const res = await fetch(`${API_BASE}/orders/my-orders`, {
+          headers: { Authorization: `Bearer ${token}` }
+        }).catch(() => null);
+        if (res && res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) setOrders(data);
+        }
+      } catch {}
+    }, 25000);
+
+    return () => {
+      clearInterval(pollInterval);
+      if (socket) socket.disconnect();
+    };
+  }, [user]);
+
+  if (loading) {
+    return (
+      <>
+        <Header />
+        <main className="container" style={{ padding: "80px 20px", display: "flex", justifyContent: "center", alignItems: "center", minHeight: "65vh" }}>
+          <GlowLoader />
+        </main>
+        <Footer />
+        <MobileNavbar />
+      </>
+    );
+  }
+
+  if (!user) {
     return (
       <>
         <Header />
@@ -243,19 +434,35 @@ export default function CustomerAccountPage() {
   }
 
   const getStatusBadgeStyle = (status: string) => {
-    switch (status) {
-      case "Delivered":
-        return { backgroundColor: "#e6f4ea", color: "#137333", border: "1px solid #ceead6" };
-      case "Shipped":
-      case "Send to Delivery":
-        return { backgroundColor: "#e8f0fe", color: "#1a73e8", border: "1px solid #d2e3fc" };
-      case "Processing":
-        return { backgroundColor: "#fef7e0", color: "#b06000", border: "1px solid #feefc3" };
-      case "Cancelled":
-        return { backgroundColor: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf" };
-      default:
-        return { backgroundColor: "#f1f3f4", color: "#5f6368", border: "1px solid #dadce0" };
+    const k = String(status || "").toLowerCase();
+    if (k === "delivered") {
+      return { backgroundColor: "#d1fae5", color: "#065f46", border: "1px solid #a7f3d0" };
     }
+    if (k === "shipped" || k === "send to delivery") {
+      return { backgroundColor: "#ccfbf1", color: "#0f766e", border: "1px solid #99f6e4" };
+    }
+    if (k === "confirmed") {
+      return { backgroundColor: "#dcfce7", color: "#15803d", border: "1px solid #86efac" };
+    }
+    if (k === "scheduled") {
+      return { backgroundColor: "#f3e8ff", color: "#7e22ce", border: "1px solid #d8b4fe" };
+    }
+    if (k === "processing") {
+      return { backgroundColor: "#e0e7ff", color: "#4338ca", border: "1px solid #c7d2fe" };
+    }
+    if (k === "calling") {
+      return { backgroundColor: "#e0f2fe", color: "#0369a1", border: "1px solid #bae6fd" };
+    }
+    if (k === "no answer" || k === "on hold") {
+      return { backgroundColor: "#ffedd5", color: "#c2410c", border: "1px solid #fed7aa" };
+    }
+    if (k === "confirm details") {
+      return { backgroundColor: "#fef9c3", color: "#854d0e", border: "1px solid #fde047" };
+    }
+    if (k === "cancelled") {
+      return { backgroundColor: "#fee2e2", color: "#991b1b", border: "1px solid #fecaca" };
+    }
+    return { backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a" };
   };
 
   const wishlistProducts = products.filter(p => wishlist.includes(p.id));
@@ -275,16 +482,16 @@ export default function CustomerAccountPage() {
             <div style={{ padding: "24px 16px", textAlign: "center", backgroundColor: "#ffffff", borderBottom: "1px solid #f1f5f9" }}>
               <div style={{ width: "80px", height: "80px", borderRadius: "50%", backgroundColor: "#e2e8f0", margin: "0 auto 12px auto", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <img 
-                  src={`https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || "Rinku Verma")}&background=cbd5e1&color=334155&size=120`} 
+                  src={`https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || "Customer")}&background=cbd5e1&color=334155&size=120`} 
                   alt={user?.name || "User Avatar"} 
                   style={{ width: "100%", height: "100%", objectFit: "cover" }} 
                 />
               </div>
               <h3 style={{ fontSize: "15px", fontWeight: "700", color: "#1e293b", margin: "0 0 4px 0" }}>
-                {user?.name || "Rinku Verma"}
+                {user?.name || "Customer"}
               </h3>
               <p style={{ fontSize: "12px", color: "#64748b", margin: 0, wordBreak: "break-all" }}>
-                {user?.email || user?.phone || "advanceduitechniques@gmail.com"}
+                {user?.email || user?.phone || ""}
               </p>
             </div>
 
@@ -456,6 +663,13 @@ export default function CustomerAccountPage() {
                   </span>
                 </div>
 
+                {liveSyncToast && (
+                  <div style={{ backgroundColor: "#eff6ff", border: "1px solid #93c5fd", color: "#1e40af", padding: "10px 14px", borderRadius: "8px", fontSize: "13px", fontWeight: "700", marginBottom: "16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>🔔 {liveSyncToast}</span>
+                    <button type="button" onClick={() => setLiveSyncToast("")} style={{ background: "none", border: "none", color: "#1e40af", cursor: "pointer", fontWeight: "900" }}>✕</button>
+                  </div>
+                )}
+
                 {/* 5 Real KPI Stats Cards */}
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "14px", marginBottom: "24px" }}>
                   <div style={{ backgroundColor: "#f8fafc", padding: "16px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
@@ -546,7 +760,7 @@ export default function CustomerAccountPage() {
                           </div>
                           <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                             <span style={{ fontSize: "11px", fontWeight: "800", padding: "2px 8px", borderRadius: "10px", ...getStatusBadgeStyle(ord.orderStatus) }}>
-                              {ord.orderStatus}
+                              {ord.customerStatusDisplay || formatCustomerOrderStatus(ord.orderStatus)}
                             </span>
                             <button
                               onClick={() => {
@@ -559,6 +773,75 @@ export default function CustomerAccountPage() {
                               Track ↗
                             </button>
                           </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* In-App Notifications Feed */}
+                <div style={{ marginTop: "24px", borderTop: "1px solid #f1f5f9", paddingTop: "18px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                    <h4 style={{ fontSize: "14px", fontWeight: "800", color: "#1e293b", margin: 0 }}>
+                      🔔 Order Notifications {unreadNotifications > 0 && (
+                        <span style={{ backgroundColor: "#e63b7a", color: "#fff", padding: "2px 7px", borderRadius: "10px", fontSize: "11px", marginLeft: "6px" }}>
+                          {unreadNotifications} new
+                        </span>
+                      )}
+                    </h4>
+                    {unreadNotifications > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleMarkNotificationsRead()}
+                        style={{ background: "none", border: "none", color: "#0284c7", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  {notifications.length === 0 ? (
+                    <div style={{ fontSize: "12.5px", color: "#64748b", backgroundColor: "#f8fafc", padding: "12px 14px", borderRadius: "8px" }}>
+                      Real-time status notifications for your orders will appear here.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      {notifications.slice(0, 6).map((n: any) => (
+                        <div
+                          key={n.id}
+                          style={{
+                            padding: "10px 14px",
+                            borderRadius: "8px",
+                            border: n.isRead ? "1px solid #e2e8f0" : "1px solid #f9a8d4",
+                            backgroundColor: n.isRead ? "#f8fafc" : "#fdf2f8",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "10px",
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: "13px", fontWeight: n.isRead ? "600" : "800", color: "#0f172a" }}>
+                              {n.title}: {n.message}
+                            </div>
+                            <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
+                              {new Date(n.createdAt).toLocaleString()}
+                            </div>
+                          </div>
+                          {n.orderNumber && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleMarkNotificationsRead(n.id);
+                                setTrackingOrderNumber(n.orderNumber);
+                                setActiveTab("tracking");
+                                handleTrackSpecificOrder(n.orderNumber);
+                              }}
+                              style={{ backgroundColor: "#ffffff", border: "1px solid #cbd5e1", padding: "4px 10px", borderRadius: "5px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer", color: "#e63b7a" }}
+                            >
+                              View Order
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -608,7 +891,7 @@ export default function CustomerAccountPage() {
                           Order #{trackedOrderResult.orderNumber}
                         </h3>
                         <span style={{ fontSize: "12px", color: "#64748b" }}>
-                          Status: <strong style={{ color: "#e63b7a" }}>{trackedOrderResult.orderStatus}</strong> • Total: ৳{trackedOrderResult.total}
+                          Status: <strong style={{ color: "#e63b7a" }}>{trackedOrderResult.customerStatusDisplay || formatCustomerOrderStatus(trackedOrderResult.orderStatus)}</strong> • Total: ৳{trackedOrderResult.total}
                         </span>
                       </div>
                       {trackedOrderResult.scheduledDate && (
@@ -618,19 +901,50 @@ export default function CustomerAccountPage() {
                       )}
                     </div>
 
-                    {/* Step Tracker Visual */}
+                    {trackedOrderResult.customerNote && (
+                      <div style={{ backgroundColor: "#fdf2f8", border: "1px solid #fbcfe8", color: "#9d174d", padding: "10px 14px", borderRadius: "8px", fontSize: "12.5px", fontWeight: "700", marginBottom: "16px" }}>
+                        📝 Note from GlowGoodly: {trackedOrderResult.customerNote}
+                      </div>
+                    )}
+
+                    {/* Step Tracker Visual (Honest progression for exception & terminal states) */}
                     {(() => {
-                      const steps = ["Pending", "Calling", "Confirmed", "Scheduled", "Processing", "Shipped", "Delivered"];
-                      const currentIdx = steps.findIndex(s => s.toLowerCase() === (trackedOrderResult.orderStatus || "Pending").toLowerCase());
-                      const activeStepIdx = currentIdx >= 0 ? currentIdx : 0;
+                      const rawSt = String(trackedOrderResult.orderStatus || "Pending").trim().toLowerCase();
+                      if (rawSt === "cancelled") {
+                        return (
+                          <div style={{ backgroundColor: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", padding: "12px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: "700", margin: "16px 0" }}>
+                            ⛔ This order has been cancelled.
+                          </div>
+                        );
+                      }
+                      if (rawSt === "no answer" || rawSt === "on hold") {
+                        return (
+                          <div style={{ backgroundColor: "#fff7ed", border: "1px solid #fed7aa", color: "#9a3412", padding: "12px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: "700", margin: "16px 0" }}>
+                            {rawSt === "no answer"
+                              ? "📞 Unable to Reach You: Our team attempted to call you to confirm delivery details."
+                              : "⏸️ Order On Hold: Your order is temporarily on hold while awaiting confirmation."}
+                          </div>
+                        );
+                      }
+                      const steps = [
+                        { key: "pending", label: "Order Placed" },
+                        { key: "calling", label: "Contacting" },
+                        { key: "confirmed", label: "Order Confirmed" },
+                        { key: "scheduled", label: "Scheduled" },
+                        { key: "processing", label: "Preparing" },
+                        { key: "shipped", label: "Shipped" },
+                        { key: "delivered", label: "Delivered" },
+                      ];
+                      const idxLookup = rawSt === "confirm details" ? 1 : steps.findIndex(s => s.key === rawSt);
+                      const activeStepIdx = idxLookup >= 0 ? idxLookup : 0;
 
                       return (
-                        <div style={{ margin: "24px 0" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", position: "relative" }}>
+                        <div style={{ margin: "24px 0", overflowX: "auto" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", position: "relative", minWidth: "480px" }}>
                             {steps.map((st, idx) => {
                               const isCompleted = idx <= activeStepIdx;
                               return (
-                                <div key={st} style={{ display: "flex", flexDirection: "column", alignItems: "center", zIndex: 1, flex: 1 }}>
+                                <div key={st.key} style={{ display: "flex", flexDirection: "column", alignItems: "center", zIndex: 1, flex: 1 }}>
                                   <div style={{
                                     width: "28px",
                                     height: "28px",
@@ -647,7 +961,7 @@ export default function CustomerAccountPage() {
                                     {isCompleted ? "✓" : (idx + 1)}
                                   </div>
                                   <span style={{ fontSize: "10.5px", fontWeight: isCompleted ? "800" : "500", color: isCompleted ? "#1e293b" : "#94a3b8", textAlign: "center" }}>
-                                    {st}
+                                    {st.label}
                                   </span>
                                 </div>
                               );
@@ -657,19 +971,63 @@ export default function CustomerAccountPage() {
                       );
                     })()}
 
-                    {/* Courier Box */}
+                    {/* Customer-Visible Timeline */}
+                    {Array.isArray(trackedOrderResult.activities) && trackedOrderResult.activities.length > 0 && (
+                      <div style={{ marginTop: "16px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "12px 14px" }}>
+                        <div style={{ fontSize: "12px", fontWeight: "800", color: "#475569", marginBottom: "8px", textTransform: "uppercase" }}>
+                          🕒 Recent Order Updates
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                          {trackedOrderResult.activities.slice(0, 6).map((act: any) => (
+                            <div key={act.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", borderBottom: "1px dashed #f1f5f9", paddingBottom: "4px" }}>
+                              <span style={{ fontWeight: "700", color: "#1e293b" }}>
+                                {act.customerStatusDisplay || act.action || act.newStatus}
+                                {act.notes ? ` — ${act.notes}` : ""}
+                              </span>
+                              <span style={{ color: "#94a3b8", fontSize: "11px" }}>{new Date(act.createdAt).toLocaleString()}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Verified Pathao Courier Box (shown ONLY with genuine consignment) */}
                     {trackedOrderResult.consignmentId && (
-                      <div style={{ marginTop: "20px", backgroundColor: "#f0fdf4", border: "1.5px solid #86efac", borderRadius: "8px", padding: "14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-                        <div>
-                          <div style={{ fontSize: "12px", fontWeight: "800", color: "#15803d" }}>🚴 COURIER DISPATCH</div>
-                          <div style={{ fontSize: "13px", fontWeight: "700", color: "#166534", marginTop: "2px" }}>
-                            Partner: {trackedOrderResult.courierName || "Pathao Courier"} • Consignment: {trackedOrderResult.consignmentId}
+                      <div style={{ marginTop: "20px", backgroundColor: "#f0fdf4", border: "1.5px solid #86efac", borderRadius: "8px", padding: "14px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                          <div>
+                            <div style={{ fontSize: "12px", fontWeight: "800", color: "#15803d" }}>🚴 PATHAO COURIER DISPATCH</div>
+                            <div style={{ fontSize: "13px", fontWeight: "700", color: "#166534", marginTop: "2px" }}>
+                              Partner: {trackedOrderResult.courierName || "Pathao Courier"} • Consignment: {trackedOrderResult.consignmentId}
+                            </div>
+                            {trackedOrderResult.courierStatus && (
+                              <div style={{ fontSize: "12px", color: "#15803d", marginTop: "2px" }}>
+                                Courier Status: <strong>{trackedOrderResult.courierStatus}</strong>
+                              </div>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                            {trackedOrderResult.id && (
+                              <button
+                                type="button"
+                                onClick={() => handleRefreshPathaoStatus(trackedOrderResult.id)}
+                                disabled={pathaoSyncLoading}
+                                style={{ backgroundColor: "#ffffff", color: "#15803d", border: "1px solid #86efac", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}
+                              >
+                                {pathaoSyncLoading ? "Checking Pathao..." : "🔄 Refresh Courier Status"}
+                              </button>
+                            )}
+                            {trackedOrderResult.trackingLink && (
+                              <a href={trackedOrderResult.trackingLink} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "#16a34a", color: "#ffffff", padding: "6px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", textDecoration: "none" }}>
+                                Track on Pathao ↗
+                              </a>
+                            )}
                           </div>
                         </div>
-                        {trackedOrderResult.trackingLink && (
-                          <a href={trackedOrderResult.trackingLink} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "#16a34a", color: "#ffffff", padding: "6px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", textDecoration: "none" }}>
-                            Track on Courier Site ↗
-                          </a>
+                        {pathaoSyncMsg && (
+                          <div style={{ fontSize: "12px", color: "#166534", fontWeight: "600" }}>
+                            {pathaoSyncMsg}
+                          </div>
                         )}
                       </div>
                     )}
@@ -708,7 +1066,7 @@ export default function CustomerAccountPage() {
                   <div style={{ display: "flex", gap: "20px" }}>
                     <div style={{ textAlign: "right" }}>
                       <span style={{ fontSize: "11px", fontWeight: "700", color: "#64748b" }}>LIFETIME EARNED</span>
-                      <div style={{ fontSize: "16px", fontWeight: "800", color: "#15803d" }}>+{pointsData.totalEarned || pointsData.points || 100} pts</div>
+                      <div style={{ fontSize: "16px", fontWeight: "800", color: "#15803d" }}>+{pointsData.totalEarned ?? pointsData.points ?? 0} pts</div>
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <span style={{ fontSize: "11px", fontWeight: "700", color: "#64748b" }}>LIFETIME REDEEMED</span>
@@ -908,7 +1266,7 @@ export default function CustomerAccountPage() {
                                 </span>
                               )}
                               <span style={{ fontSize: "12px", fontWeight: "800", padding: "4px 12px", borderRadius: "20px", ...getStatusBadgeStyle(ord.orderStatus) }}>
-                                {ord.orderStatus}
+                                {ord.customerStatusDisplay || formatCustomerOrderStatus(ord.orderStatus)}
                               </span>
                             </div>
                           </div>
@@ -1014,8 +1372,14 @@ export default function CustomerAccountPage() {
                             </div>
                           )}
 
-                          {/* LIVE COURIER DELIVERY TRACKING LINK SECTION */}
-                          {isShipped && (
+                          {ord.customerNote && (
+                            <div style={{ backgroundColor: "#fdf2f8", border: "1px solid #fbcfe8", borderRadius: "8px", padding: "10px 14px", fontSize: "12.5px", fontWeight: "700", color: "#9d174d" }}>
+                              📝 Store Update: {ord.customerNote}
+                            </div>
+                          )}
+
+                          {/* Verified Courier Tracking Box */}
+                          {(ord.consignmentId || ord.trackingLink || isShipped) && (
                             <div 
                               style={{
                                 backgroundColor: "#f0f7ff",
@@ -1024,43 +1388,56 @@ export default function CustomerAccountPage() {
                                 padding: "16px",
                                 display: "flex",
                                 flexDirection: "column",
-                                gap: "10px"
+                                gap: "8px"
                               }}
                             >
                               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                                 <span style={{ fontSize: "20px" }}>🚚</span>
                                 <h4 style={{ margin: 0, fontSize: "14px", fontWeight: "900", color: "#2b6cb0" }}>
-                                  Parcel Handed Over To Delivery Courier
+                                  {ord.consignmentId ? `Parcel Dispatched via ${ord.courierName || "Pathao Courier"}` : "Parcel Handed Over For Delivery"}
                                 </h4>
                               </div>
-                              <p style={{ margin: 0, fontSize: "12.5px", color: "#4a5568", fontWeight: "600" }}>
-                                Your package is in transit with our logistics partner. Click the button below to view live courier status.
-                              </p>
-                              {ord.trackingLink ? (
-                                <a 
-                                  href={ord.trackingLink} 
-                                  target="_blank" 
-                                  rel="noopener noreferrer"
-                                  style={{
-                                    display: "inline-block",
-                                    backgroundColor: "#2b6cb0",
-                                    color: "#ffffff",
-                                    fontWeight: "800",
-                                    padding: "10px 18px",
-                                    borderRadius: "6px",
-                                    fontSize: "13px",
-                                    textDecoration: "none",
-                                    alignSelf: "flex-start",
-                                    marginTop: "4px"
-                                  }}
-                                >
-                                  🔗 TRACK LIVE ON DELIVERY COMPANY WEBSITE →
-                                </a>
+                              {ord.consignmentId ? (
+                                <p style={{ margin: 0, fontSize: "12.5px", color: "#1e3a8a", fontWeight: "700" }}>
+                                  Consignment ID: {ord.consignmentId} {ord.courierStatus ? `• Status: ${ord.courierStatus}` : ""}
+                                </p>
                               ) : (
-                                <div style={{ fontSize: "12px", color: "#718096", fontStyle: "italic" }}>
-                                  Tracking link is being synced with courier API...
-                                </div>
+                                <p style={{ margin: 0, fontSize: "12.5px", color: "#4a5568", fontWeight: "600" }}>
+                                  Courier tracking details will appear once Pathao confirms the consignment.
+                                </p>
                               )}
+                              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "4px" }}>
+                                {ord.trackingLink && (
+                                  <a 
+                                    href={ord.trackingLink} 
+                                    target="_blank" 
+                                    rel="noopener noreferrer"
+                                    style={{
+                                      display: "inline-block",
+                                      backgroundColor: "#2b6cb0",
+                                      color: "#ffffff",
+                                      fontWeight: "800",
+                                      padding: "8px 16px",
+                                      borderRadius: "6px",
+                                      fontSize: "12.5px",
+                                      textDecoration: "none"
+                                    }}
+                                  >
+                                    🔗 TRACK LIVE ON PATHAO →
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTrackingOrderNumber(ord.orderNumber);
+                                    setActiveTab("tracking");
+                                    handleTrackSpecificOrder(ord.orderNumber);
+                                  }}
+                                  style={{ backgroundColor: "#ffffff", color: "#2b6cb0", border: "1px solid #93c5fd", padding: "8px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}
+                                >
+                                  Live Order Tracker
+                                </button>
+                              </div>
                             </div>
                           )}
 

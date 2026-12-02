@@ -2,12 +2,12 @@ import { Router, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import db from "../firebase";
 import prisma from "../prisma";
-import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middleware/auth";
+import { authenticateJWT, requireRole, AuthenticatedRequest, isTokenRevoked } from "../middleware/auth";
 import fs from "fs";
 import path from "path";
+import { getJwtSecret } from "../config/jwt";
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
 
 // Rate limiting for public chat endpoints (max 40 messages / minute per IP)
 const chatRateLimits = new Map<string, { count: number; resetTime: number }>();
@@ -58,7 +58,7 @@ function sanitizeChatText(str: any): string {
 export function generateChatSessionToken(chatId: string, userId?: string, role = "ChatCustomer"): string {
   return jwt.sign(
     { chatId, userId: userId || null, role },
-    JWT_SECRET,
+    getJwtSecret(),
     { expiresIn: "60d" }
   );
 }
@@ -72,12 +72,12 @@ export function verifyChatAuthorization(req: Request, targetChatId: string): { a
     token = req.query.token;
   }
 
-  if (!token) {
+  if (!token || isTokenRevoked(token)) {
     return { authorized: false, isStaff: false };
   }
 
   try {
-    const decoded: any = jwt.verify(token, JWT_SECRET);
+    const decoded: any = jwt.verify(token, getJwtSecret());
     const role = (decoded.role || "").toLowerCase();
 
     // 1. Staff members can access any customer chat thread
@@ -114,8 +114,11 @@ router.post("/chat/session", async (req: Request, res: Response) => {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith("Bearer ")) {
       try {
-        const decoded: any = jwt.verify(authHeader.split(" ")[1], JWT_SECRET);
-        userId = decoded.id;
+        const bearerToken = authHeader.split(" ")[1];
+        if (bearerToken && !isTokenRevoked(bearerToken)) {
+          const decoded: any = jwt.verify(bearerToken, getJwtSecret());
+          userId = decoded.id;
+        }
       } catch (_) {}
     }
 

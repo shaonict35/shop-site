@@ -4,7 +4,9 @@ import fs from "fs";
 import path from "path";
 import prisma from "../prisma";
 import db, { invalidatePrismaCache } from "../firebase";
-import { authenticateJWT, requireRole } from "../middleware/auth";
+import { authenticateJWT, requirePermission } from "../middleware/auth";
+import { invalidateBannersCache } from "./banners";
+import { ensureCanonicalBannersOnce, getDeletedBannerIds, setDeletedBannerIds } from "../config/canonicalBanners";
 
 const router = Router();
 
@@ -23,6 +25,8 @@ let heroBannersCache: { data: any[]; expiry: number } | null = null;
 export function invalidateHeroBannersCache() {
   heroBannersCache = null;
   invalidatePrismaCache("hero_banners");
+  invalidatePrismaCache("banners");
+  invalidateBannersCache();
 }
 
 function notifyRealtimeSync(req: Request, type: string, extra?: any) {
@@ -30,6 +34,8 @@ function notifyRealtimeSync(req: Request, type: string, extra?: any) {
     emitStorefrontUpdate(req, type || "hero_banners", extra);
     const io = (req.app as any)?.get("io");
     if (io) {
+      io.emit("banners:updated", { type, timestamp: Date.now(), ...extra });
+      io.emit("hero_banners:updated", { type, timestamp: Date.now(), ...extra });
       io.emit("content_updated", { type, timestamp: Date.now(), ...extra });
       io.emit("data_sync", { type, timestamp: Date.now(), ...extra });
     }
@@ -97,12 +103,26 @@ function detectMediaType(mimetypeOrFilename: string): "image" | "video" | "gif" 
   return "image";
 }
 
-// Helper to safely delete old banner media file from disk
-function deleteMediaFromDisk(mediaUrl?: string | null) {
+// Helper to safely delete old banner media file from disk only if unreferenced
+async function deleteMediaFromDisk(mediaUrl?: string | null) {
   if (!mediaUrl || typeof mediaUrl !== "string") return;
   try {
     if (mediaUrl.includes("/uploads/banners/")) {
       const filename = path.basename(mediaUrl.split("?")[0]);
+      const [heroRefs, promoRefs] = await Promise.all([
+        prisma.heroBanner.count({ where: { mediaUrl: { contains: filename } } }).catch(() => 0),
+        prisma.promoBanner.count({
+          where: {
+            OR: [
+              { imageUrl: { contains: filename } },
+              { mobileImageUrl: { contains: filename } },
+              { tabletImageUrl: { contains: filename } },
+            ],
+          },
+        }).catch(() => 0),
+      ]);
+      if (heroRefs > 0 || promoRefs > 0) return;
+
       const possibleLocations = [
         path.join(uploadDir, filename),
         path.join(process.cwd(), "uploads", "banners", filename),
@@ -183,6 +203,7 @@ function resolveFullUrl(req: Request, url?: string | null): string {
 // ─── 1. GET /api/hero-banners — Public: Get all active hero banners ──────────
 const getHeroBannersHandler = async (req: Request, res: Response) => {
   try {
+    await ensureCanonicalBannersOnce();
     const isAll = req.query.all === "true" || req.path.includes("/admin");
     const isBypass = req.query.bypass === "true" || Boolean(req.query.t);
 
@@ -232,7 +253,7 @@ const getHeroBannersHandler = async (req: Request, res: Response) => {
 };
 
 router.get("/hero-banners", getHeroBannersHandler);
-router.get("/admin/hero-banners", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, getHeroBannersHandler);
+router.get("/admin/hero-banners", authenticateJWT as any, requirePermission("banners.manage") as any, getHeroBannersHandler);
 
 // ─── 2. POST /api/hero-banners — Admin: Upload & Create Hero Banner ──────────
 const createHeroBannerHandler = async (req: any, res: Response) => {
@@ -333,7 +354,7 @@ const createHeroBannerHandler = async (req: any, res: Response) => {
 router.post(
   "/hero-banners",
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Admin"]) as any,
+  requirePermission("banners.manage") as any,
   uploadMiddleware,
   createHeroBannerHandler
 );
@@ -341,7 +362,7 @@ router.post(
 router.post(
   "/admin/hero-banners",
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Admin"]) as any,
+  requirePermission("banners.manage") as any,
   uploadMiddleware,
   createHeroBannerHandler
 );
@@ -443,7 +464,7 @@ const updateHeroBannerHandler = async (req: any, res: Response) => {
 router.put(
   "/hero-banners/:id",
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Admin"]) as any,
+  requirePermission("banners.manage") as any,
   uploadMiddleware,
   updateHeroBannerHandler
 );
@@ -451,7 +472,7 @@ router.put(
 router.put(
   "/admin/hero-banners/:id",
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Admin"]) as any,
+  requirePermission("banners.manage") as any,
   uploadMiddleware,
   updateHeroBannerHandler
 );
@@ -479,12 +500,7 @@ const deleteHeroBannerHandler = async (req: Request, res: Response) => {
       return res.status(404).json({ error: "Hero Banner not found" });
     }
 
-    // 1. Delete media file from disk
-    if (bannerToDelete.mediaUrl) {
-      deleteMediaFromDisk(bannerToDelete.mediaUrl);
-    }
-
-    // 2. Delete from database
+    // 1. Delete from database first so ref count drops to 0
     try {
       if ((prisma as any).heroBanner) {
         await (prisma as any).heroBanner.delete({ where: { id } });
@@ -494,6 +510,17 @@ const deleteHeroBannerHandler = async (req: Request, res: Response) => {
     try {
       await db.collection("hero_banners").doc(id).delete();
     } catch (e) {}
+
+    const strId = String(id);
+    const deletedIds = await getDeletedBannerIds();
+    if (!deletedIds.includes(strId)) {
+      await setDeletedBannerIds([...deletedIds, strId]);
+    }
+
+    // 2. Delete media file from disk if unreferenced
+    if (bannerToDelete.mediaUrl) {
+      await deleteMediaFromDisk(bannerToDelete.mediaUrl);
+    }
 
     invalidateHeroBannersCache();
     notifyRealtimeSync(req, "hero_banners", { id, action: "delete" });
@@ -507,14 +534,14 @@ const deleteHeroBannerHandler = async (req: Request, res: Response) => {
 router.delete(
   "/hero-banners/:id",
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Admin"]) as any,
+  requirePermission("banners.manage") as any,
   deleteHeroBannerHandler
 );
 
 router.delete(
   "/admin/hero-banners/:id",
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Admin"]) as any,
+  requirePermission("banners.manage") as any,
   deleteHeroBannerHandler
 );
 
@@ -564,14 +591,14 @@ const bulkDeleteHeroBannersHandler = async (req: Request, res: Response) => {
 router.post(
   "/hero-banners/bulk-delete",
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Admin"]) as any,
+  requirePermission("banners.manage") as any,
   bulkDeleteHeroBannersHandler
 );
 
 router.post(
   "/admin/hero-banners/bulk-delete",
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Admin"]) as any,
+  requirePermission("banners.manage") as any,
   bulkDeleteHeroBannersHandler
 );
 

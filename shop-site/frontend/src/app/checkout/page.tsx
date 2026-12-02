@@ -17,6 +17,7 @@ export default function CheckoutPage() {
     cart,
     clearCart,
     user,
+    token,
     checkoutAddress,
     setCheckoutAddress,
     checkoutPhone,
@@ -243,11 +244,13 @@ export default function CheckoutPage() {
         couponCode: effectiveDiscount > 0 ? (couponCode || `AUTO_${autoDiscount}OFF`) : null,
       };
 
+      const authToken = token || (typeof window !== "undefined" ? (localStorage.getItem("gg_token") || localStorage.getItem("glowgoodly_token")) : null);
       const res = await fetch(`${API_BASE}/orders`, {
         method: "POST",
         headers: { 
           "Content-Type": "application/json",
-          "x-idempotency-key": idempotencyKey
+          "x-idempotency-key": idempotencyKey,
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
         },
         body: JSON.stringify(payload),
       });
@@ -546,7 +549,7 @@ export default function CheckoutPage() {
                         {/* Bangla QR Standee Image & Amount Display */}
                         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "10px", backgroundColor: "#f8fafc", padding: "16px", borderRadius: "10px", border: "1px dashed #0284c7" }}>
                           <img
-                            src="/images/payments/bangla-qr-merchant.png?v=bangla_qr_v3_sharp"
+                            src="/images/payments/bangla-qr-merchant.png?v=bangla_qr_v4"
                             alt="Official bKash Bangla QR Standee - GlowGoodly"
                             style={{ width: "260px", maxWidth: "100%", height: "auto", borderRadius: "8px", boxShadow: "0 4px 12px rgba(0,0,0,0.08)", display: "block" }}
                           />
@@ -791,7 +794,9 @@ export default function CheckoutPage() {
               <div style={{ backgroundColor: "#fdf2f8", border: "1px solid #fbcfe8", borderRadius: "12px", padding: "16px", display: "flex", alignItems: "center", gap: "12px" }}>
                 <ShieldCheck size={28} color="#e2136e" style={{ flexShrink: 0 }} />
                 <div style={{ fontSize: "12px", color: "#831843", fontWeight: "600", lineHeight: "1.4" }}>
-                  100% Authentic Product Guarantee & Verified bKash Merchant Payment (01609013011).
+                  {ENABLE_BKASH_CHECKOUT
+                    ? "100% Authentic Product Guarantee & Verified bKash Merchant Payment (01609013011)."
+                    : "100% Authentic Product Guarantee, Cash on Delivery & Verified Bangla QR Merchant Payment (01609013011)."}
                 </div>
               </div>
             </aside>

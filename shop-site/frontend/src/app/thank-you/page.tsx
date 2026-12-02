@@ -13,7 +13,8 @@ function ThankYouContent() {
   const searchParams = useSearchParams();
   const rawOrderNumber = searchParams.get("orderNumber") || "6998372";
   const totalParam = searchParams.get("total") || "228.00";
-  const rawPaymentMethod = (searchParams.get("paymentMethod") || "bkash").toLowerCase();
+  const ENABLE_BKASH_CHECKOUT = false;
+  const rawPaymentMethod = (searchParams.get("paymentMethod") || "cod").toLowerCase();
   const paymentStatus = searchParams.get("payment");
   const callbackStatus = searchParams.get("status");
   const queryTrxId = searchParams.get("trxId");
@@ -254,9 +255,13 @@ function ThankYouContent() {
             : isCancelled
             ? "Thank you for shopping with GlowGoodly. This order has been cancelled upon your request."
             : isBkash
-            ? "Thank you for your order, please click the button below to pay."
+            ? (ENABLE_BKASH_CHECKOUT
+                ? "Thank you for your order, please click the button below to pay."
+                : "Pay with bKash online gateway is temporarily disabled. Our team will contact you to confirm via Cash on Delivery or Bangla QR.")
             : isQr
-            ? "Thank you for your order, please click the button below to pay."
+            ? (activeTrxId
+                ? "Thank you for your order! Your Bangla QR payment reference has been received and is pending verification."
+                : "Thank you for your order. Our team will confirm your Bangla QR order shortly.")
             : "Thank you for your order. We have received your order and will contact you shortly to confirm delivery."}
         </p>
 
@@ -281,28 +286,43 @@ function ThankYouContent() {
         <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", alignItems: "center" }}>
           {isBkash && !isPaid && !isCancelled ? (
             <>
-              {/* PAY VIA BKASH button */}
-              <button
-                type="button"
-                onClick={handlePayViaBkash}
-                disabled={isPaying}
-                style={{
-                  backgroundColor: "#f02c69",
-                  color: "#ffffff",
-                  padding: "13px 30px",
-                  borderRadius: "8px",
-                  fontWeight: "900",
-                  fontSize: "13.5px",
-                  letterSpacing: "0.5px",
-                  border: "none",
-                  cursor: isPaying ? "not-allowed" : "pointer",
-                  boxShadow: "0 4px 12px rgba(240, 44, 105, 0.3)",
-                  textTransform: "uppercase",
-                  transition: "all 0.15s ease"
-                }}
-              >
-                {isPaying ? "CONNECTING TO BKASH..." : "PAY VIA BKASH"}
-              </button>
+              {ENABLE_BKASH_CHECKOUT ? (
+                <button
+                  type="button"
+                  onClick={handlePayViaBkash}
+                  disabled={isPaying}
+                  style={{
+                    backgroundColor: "#f02c69",
+                    color: "#ffffff",
+                    padding: "13px 30px",
+                    borderRadius: "8px",
+                    fontWeight: "900",
+                    fontSize: "13.5px",
+                    letterSpacing: "0.5px",
+                    border: "none",
+                    cursor: isPaying ? "not-allowed" : "pointer",
+                    boxShadow: "0 4px 12px rgba(240, 44, 105, 0.3)",
+                    textTransform: "uppercase",
+                    transition: "all 0.15s ease"
+                  }}
+                >
+                  {isPaying ? "CONNECTING TO BKASH..." : "PAY VIA BKASH"}
+                </button>
+              ) : (
+                <span
+                  style={{
+                    backgroundColor: "#fff7ed",
+                    border: "1px solid #fed7aa",
+                    color: "#9a3412",
+                    padding: "10px 14px",
+                    borderRadius: "8px",
+                    fontSize: "12.5px",
+                    fontWeight: "700"
+                  }}
+                >
+                  bKash gateway is temporarily paused — use Bangla QR or COD
+                </span>
+              )}
 
               {/* CANCEL ORDER button */}
               <button
@@ -329,10 +349,8 @@ function ThankYouContent() {
             </>
           ) : isQr && !isPaid && !isCancelled ? (
             <>
-              {/* PAY VIA BANGLA QR button */}
-              <button
-                type="button"
-                onClick={() => setShowQrModal(true)}
+              <Link
+                href="/shop"
                 style={{
                   backgroundColor: "#f02c69",
                   color: "#ffffff",
@@ -341,15 +359,15 @@ function ThankYouContent() {
                   fontWeight: "900",
                   fontSize: "13.5px",
                   letterSpacing: "0.5px",
-                  border: "none",
-                  cursor: "pointer",
+                  textDecoration: "none",
                   boxShadow: "0 4px 12px rgba(240, 44, 105, 0.3)",
                   textTransform: "uppercase",
+                  display: "inline-block",
                   transition: "all 0.15s ease"
                 }}
               >
-                PAY VIA BANGLA QR
-              </button>
+                CONTINUE SHOPPING
+              </Link>
 
               {/* CANCEL ORDER button */}
               <button
@@ -400,7 +418,7 @@ function ThankYouContent() {
               </button>
 
               <Link
-                href="/"
+                href="/shop"
                 style={{
                   backgroundColor: "#f02c69",
                   color: "#ffffff",
@@ -420,7 +438,7 @@ function ThankYouContent() {
             </>
           ) : (
             <Link
-              href="/"
+              href="/shop"
               style={{
                 backgroundColor: "#f02c69",
                 color: "#ffffff",
@@ -497,7 +515,7 @@ function ThankYouContent() {
               {/* Exact Bangla QR Standee Image */}
               <div style={{ display: "flex", justifyContent: "center", marginBottom: "14px" }}>
                 <img
-                  src="/images/payments/bangla-qr-merchant.png"
+                  src="/images/payments/bangla-qr-merchant.png?v=bangla_qr_v4"
                   alt="Official bKash Bangla QR Standee 01609013011"
                   style={{
                     width: "240px",

@@ -107,14 +107,23 @@ class PathaoService {
       "live"
     ).toLowerCase() === "sandbox" ? "sandbox" : "live";
 
-    // Pathao Commerce API Base URL (environment variable takes precedence)
-    const defaultBaseUrl = "https://commerce-api.pathao.com";
+    // Pathao Courier API Base URL (Official Courier endpoints only — sandbox or live)
+    const defaultBaseUrl =
+      mode === "sandbox"
+        ? "https://courier-api-sandbox.pathao.com"
+        : "https://api-hermes.pathao.com";
 
-    const baseUrl = (
+    const rawConfiguredUrl = (
       process.env.PATHAO_BASE_URL ||
       siteSettings?.pathaoBaseUrl ||
       kvMap["PATHAO_BASE_URL"] ||
-      defaultBaseUrl
+      ""
+    ).trim();
+
+    const baseUrl = (
+      rawConfiguredUrl && !rawConfiguredUrl.includes("commerce-api.pathao.com")
+        ? rawConfiguredUrl
+        : defaultBaseUrl
     ).replace(/\/$/, "");
 
     const clientId = siteSettings?.pathaoClientId || kvMap["PATHAO_CLIENT_ID"] || process.env.PATHAO_CLIENT_ID || "7N1aMJQbWm";
@@ -481,6 +490,48 @@ class PathaoService {
       consignment_id: String(consignmentId),
       raw: data
     };
+  }
+
+  /**
+   * Fetches verified parcel tracking info from Pathao: GET /aladdin/api/v1/orders/{consignmentId}/info
+   */
+  async getOrderInfo(consignmentId: string): Promise<any> {
+    if (!consignmentId) {
+      throw new Error("Pathao consignment ID is required.");
+    }
+    const { token, config } = await this.getValidAccessToken();
+    const endpoint = `${config.baseUrl}/aladdin/api/v1/orders/${encodeURIComponent(consignmentId)}/info`;
+
+    let res = await fetch(endpoint, {
+      method: "GET",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Accept": "application/json",
+        "User-Agent": "GlowGoodly/2.0 (Pathao Courier Merchant)"
+      }
+    });
+
+    if (res.status === 401) {
+      const freshToken = await this.issueToken(config);
+      res = await fetch(endpoint, {
+        method: "GET",
+        headers: {
+          "Authorization": `Bearer ${freshToken}`,
+          "Accept": "application/json",
+          "User-Agent": "GlowGoodly/2.0 (Pathao Courier Merchant)"
+        }
+      });
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errMsg = data.message || `Pathao tracking lookup failed (${res.status})`;
+      const err: any = new Error(errMsg);
+      err.statusCode = res.status;
+      throw err;
+    }
+
+    return data.data || data;
   }
 }
 

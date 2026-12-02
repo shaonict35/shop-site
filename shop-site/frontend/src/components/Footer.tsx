@@ -237,6 +237,31 @@ export default function Footer() {
                 <Link href="/magazine" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>GlowGoodly Magazine</Link>
                 <Link href="/join-our-team" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>Join Our Team</Link>
                 <Link href="/authenticity" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>Authenticity</Link>
+                <a
+                  href="https://www.facebook.com/groups/675430693128442"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    width: "fit-content",
+                    marginTop: "2px",
+                    backgroundColor: "#1877F2",
+                    color: "#ffffff",
+                    padding: "6px 12px",
+                    borderRadius: "6px",
+                    fontSize: "11.5px",
+                    fontWeight: "700",
+                    textDecoration: "none",
+                    transition: "all 0.2s ease"
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#0d65d9"; e.currentTarget.style.transform = "translateY(-1px)"; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "#1877F2"; e.currentTarget.style.transform = "translateY(0)"; }}
+                >
+                  <span>Read &amp; Share Reviews</span>
+                  <span style={{ fontSize: "12px", fontWeight: "900" }}>↗</span>
+                </a>
               </div>
               
               <div style={{ marginTop: "15px" }}>
@@ -277,54 +302,6 @@ export default function Footer() {
                     </svg>
                   </a>
                 </div>
-
-                {/* Compact Facebook Community & Customer Review Section */}
-                <div 
-                  style={{ 
-                    marginTop: "16px", 
-                    padding: "12px 14px", 
-                    backgroundColor: "rgba(255, 255, 255, 0.05)", 
-                    border: "1px solid rgba(255, 255, 255, 0.12)", 
-                    borderRadius: "8px", 
-                    textAlign: "left" 
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="#1877F2">
-                      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
-                    </svg>
-                    <span style={{ fontSize: "12px", fontWeight: "800", color: "#ffffff", letterSpacing: "0.4px" }}>
-                      GlowGoodly Community & Reviews
-                    </span>
-                  </div>
-                  <p style={{ margin: "0 0 10px 0", fontSize: "11px", color: "rgba(255, 255, 255, 0.72)", lineHeight: "1.4" }}>
-                    Read genuine customer reviews, share your shopping experience, and connect with our GlowGoodly community.
-                  </p>
-                  <a
-                    href="https://www.facebook.com/groups/675430693128442"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      backgroundColor: "#1877F2",
-                      color: "#ffffff",
-                      padding: "6px 14px",
-                      borderRadius: "6px",
-                      fontSize: "11px",
-                      fontWeight: "700",
-                      textDecoration: "none",
-                      transition: "all 0.2s ease"
-                    }}
-                    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#0d65d9"; e.currentTarget.style.transform = "translateY(-1px)"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "#1877F2"; e.currentTarget.style.transform = "translateY(0)"; }}
-                  >
-                    <span>Read & Share Reviews</span>
-                    <span style={{ fontSize: "12px", fontWeight: "900" }}>↗</span>
-                  </a>
-                </div>
-
               </div>
             </div>
 

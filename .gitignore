@@ -15,3 +15,11 @@ build/
 **/sitecadh_glowgoodly_db.sql
 **/chat_messages_backup.json
 scratch/
+GLOWGOODLY_CPANEL_BACKEND_UPLOAD/
+GLOWGOODLY_CPANEL_FRONTEND_UPLOAD/
+*.zip
+*.db
+*.db-journal
+*.sqlite
+shop-site/backend/data/
+shop-site/backend/uploads/products/

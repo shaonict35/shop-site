@@ -243,52 +243,94 @@ export default function LoginPage() {
     <>
       <Header />
 
-      <main style={{ padding: "60px 16px", minHeight: "80vh", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: "#f8fafc" }}>
+      <main style={{ padding: "48px 16px", minHeight: "82vh", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: "#f3f4f8" }}>
         
-        {/* Main Card — Matching User Screenshot Design */}
+        {/* Two-Column Split Card — Matching Reference Design */}
         <div 
           style={{ 
             backgroundColor: "#ffffff", 
-            border: "1px solid #e2e8f0", 
-            borderRadius: "20px", 
-            maxWidth: "460px", 
+            border: "1px solid #e5e7eb", 
+            borderRadius: "16px", 
+            maxWidth: "900px", 
             width: "100%",
             margin: "0 auto", 
-            padding: "38px 34px",
-            boxShadow: "0 10px 30px rgba(0,0,0,0.05)",
+            boxShadow: "0 18px 48px rgba(15, 23, 42, 0.09)",
             display: "flex",
-            flexDirection: "column",
-            alignItems: "stretch"
+            flexWrap: "wrap",
+            overflow: "hidden"
           }}
         >
-          {/* Brand Logo & Title Header */}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", marginBottom: "24px" }}>
-            {/* GlowGoodly Brand Logo */}
-            <div style={{ width: "70px", height: "70px", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "4px" }}>
-              <img 
-                src="/images/logo.png" 
-                alt="GlowGoodly Logo" 
-                width={70}
-                height={70}
+          {/* Left Gradient Welcome Panel */}
+          <div
+            style={{
+              flex: "1 1 320px",
+              background: "linear-gradient(135deg, #6366f1 0%, #8b5cf6 52%, #ec4899 100%)",
+              color: "#ffffff",
+              padding: "48px 36px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
+            }}
+          >
+            <div
+              style={{
+                width: "84px",
+                height: "84px",
+                borderRadius: "50%",
+                backgroundColor: "rgba(255, 255, 255, 0.96)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                marginBottom: "22px",
+                boxShadow: "0 10px 25px rgba(15, 23, 42, 0.18)",
+                padding: "12px",
+              }}
+            >
+              <img
+                src="/images/logo.png"
+                alt="GlowGoodly Logo"
+                width={58}
+                height={58}
                 style={{ width: "100%", height: "100%", objectFit: "contain" }}
                 onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/user-glow-logo.png"; }}
               />
             </div>
 
-            <span style={{ fontSize: "19px", fontWeight: "900", color: "#1e1b4b", letterSpacing: "0.5px" }}>
-              GlowGoodly
-            </span>
-
-            <h1 style={{ fontSize: "24px", fontWeight: "900", color: "#0f172a", margin: "10px 0 4px 0" }}>
-              {showOtpView ? "ইমেইল ভেরিফিকেশন" : (modeTab === "login" ? "লগইন করুন" : "রেজিস্ট্রেশন করুন")}
-            </h1>
-
-            <p style={{ fontSize: "13px", color: "#64748b", fontWeight: "500", margin: 0 }}>
+            <h2 style={{ fontSize: "30px", fontWeight: "900", color: "#ffffff", margin: "0 0 12px 0", letterSpacing: "-0.3px" }}>
+              {showOtpView ? "Verify Email!" : (modeTab === "login" ? "Welcome Back!" : "Join GlowGoodly!")}
+            </h2>
+            <p style={{ fontSize: "14px", color: "rgba(255,255,255,0.92)", lineHeight: "1.6", maxWidth: "280px", margin: 0, fontWeight: "500" }}>
               {showOtpView
-                ? `আমরা ${otpEmail} ঠিকানায় একটি ৬-সংখ্যার কোড পাঠিয়েছি`
-                : (modeTab === "login" ? "আপনার অ্যাকাউন্টে লগইন করে প্ল্যাটফর্মে কাজ শুরু করুন" : "একটি নতুন অ্যাকাউন্ট তৈরি করে সেবা গ্রহণ করুন")}
+                ? `Enter the 6-digit security code sent to ${otpEmail} to activate your GlowGoodly account.`
+                : (modeTab === "login"
+                    ? "Sign in to access your beauty orders, saved wishlist, and GlowPoints rewards."
+                    : "Create your GlowGoodly account for 100% authentic beauty shopping & rewards.")}
             </p>
           </div>
+
+          {/* Right White Form Panel */}
+          <div
+            style={{
+              flex: "1.25 1 380px",
+              padding: "42px 38px",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              backgroundColor: "#ffffff",
+            }}
+          >
+            <div style={{ textAlign: "center", marginBottom: "24px" }}>
+              <h1 style={{ fontSize: "24px", fontWeight: "800", color: "#0f172a", margin: "0 0 6px 0" }}>
+                {showOtpView ? "ইমেইল ভেরিফিকেশন" : (modeTab === "login" ? "Log in to your account" : "Create your account")}
+              </h1>
+              <p style={{ fontSize: "13px", color: "#64748b", fontWeight: "500", margin: 0 }}>
+                {showOtpView
+                  ? `আমরা ${otpEmail} ঠিকানায় একটি ৬-সংখ্যার কোড পাঠিয়েছি`
+                  : (modeTab === "login" ? "স্বাগতম! আপনার মোবাইল বা ইমেইল দিয়ে লগইন করুন" : "একটি নতুন GlowGoodly অ্যাকাউন্ট তৈরি করুন")}
+              </p>
+            </div>
 
           {/* Notifications */}
           {errorMsg && (
@@ -428,13 +470,13 @@ export default function LoginPage() {
                   <label htmlFor="login-password" style={{ fontSize: "13px", fontWeight: "700", color: "#334155" }}>
                     পাসওয়ার্ড <span style={{ color: "#ef4444" }}>*</span>
                   </label>
-                  <a 
-                    href="#" 
-                    onClick={(e) => { e.preventDefault(); alert("পাসওয়ার্ড রিসেট করতে আমাদের কাস্টমার সাপোর্টে যোগাযোগ করুন।"); }} 
-                    style={{ fontSize: "12px", color: "#6366f1", fontWeight: "700", textDecoration: "none" }}
+                  <button
+                    type="button"
+                    onClick={() => alert("পাসওয়ার্ড রিসেট করতে আমাদের কাস্টমার সাপোর্টে যোগাযোগ করুন।")}
+                    style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: "12px", color: "#6366f1", fontWeight: "700" }}
                   >
                     পাসওয়ার্ড ভুলে গেছেন?
-                  </a>
+                  </button>
                 </div>
                 <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
                   <span style={{ position: "absolute", left: "14px", color: "#94a3b8", display: "flex", alignItems: "center", pointerEvents: "none" }}>
@@ -494,7 +536,10 @@ export default function LoginPage() {
 
               {/* Cloudflare Turnstile Human Verification Box */}
               <div style={{ display: "flex", justifyContent: "center", margin: "4px 0" }}>
-                <CloudflareTurnstile onVerify={(token) => { setCaptchaToken(token); setErrorMsg(""); }} />
+                <CloudflareTurnstile
+                  autoTriggerWhenReady={Boolean((phone || email).trim().length >= 4 && password.length >= 4)}
+                  onVerify={(token) => { setCaptchaToken(token); setErrorMsg(""); }}
+                />
               </div>
 
               {/* Submit Button */}
@@ -658,7 +703,10 @@ export default function LoginPage() {
 
               {/* Cloudflare Turnstile Human Verification Box */}
               <div style={{ display: "flex", justifyContent: "center", margin: "4px 0" }}>
-                <CloudflareTurnstile onVerify={(token) => { setCaptchaToken(token); setErrorMsg(""); }} />
+                <CloudflareTurnstile
+                  autoTriggerWhenReady={Boolean(name.trim().length > 0 && phone.trim().length >= 6 && password.length >= 6)}
+                  onVerify={(token) => { setCaptchaToken(token); setErrorMsg(""); }}
+                />
               </div>
 
               {/* Submit Button */}
@@ -709,6 +757,7 @@ export default function LoginPage() {
             </form>
           )}
 
+          </div>
         </div>
       </main>
 

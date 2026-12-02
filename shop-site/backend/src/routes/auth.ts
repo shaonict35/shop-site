@@ -1,13 +1,15 @@
 import { Router, Response } from "express";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import db from "../firebase";
 import { authenticateJWT, AuthenticatedRequest, revokeToken } from "../middleware/auth";
 import prisma from "../prisma";
-import { sendVerificationOtpEmail } from "../mailer";
+import { sendVerificationOtpEmail, sendCustomerSignupWelcomeEmail } from "../mailer";
+import { getJwtSecret } from "../config/jwt";
+import { isAccountActive, isStaffRole, normalizeRole, resolveUserPermissions } from "../config/rbac";
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
 
 // POST /api/auth/register
 router.post("/register", async (req: any, res: Response) => {
@@ -112,7 +114,7 @@ router.post("/verify-otp", async (req: any, res: Response) => {
     }
 
     if (user.isVerified) {
-      const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: "7d" });
+      const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, getJwtSecret(), { expiresIn: "7d" });
       return res.json({
         message: "Your account is already verified. Logging in...",
         token,
@@ -147,7 +149,14 @@ router.post("/verify-otp", async (req: any, res: Response) => {
       }
     });
 
-    const token = jwt.sign({ id: updated.id, email: updated.email, role: updated.role }, JWT_SECRET, { expiresIn: "7d" });
+    // Send Customer Signup Welcome Email idempotently upon first verification
+    if (updated.email && !updated.email.endsWith("@glowgoodly.com")) {
+      sendCustomerSignupWelcomeEmail(updated.email, updated.name).catch(console.error);
+    } else if (updated.email && updated.email.includes("@")) {
+      sendCustomerSignupWelcomeEmail(updated.email, updated.name).catch(console.error);
+    }
+
+    const token = jwt.sign({ id: updated.id, email: updated.email, role: updated.role }, getJwtSecret(), { expiresIn: "7d" });
 
     res.json({
       message: "Account verified successfully! Welcome to GlowGoodly.",
@@ -215,9 +224,8 @@ router.post("/resend-otp", async (req: any, res: Response) => {
   }
 });
 
-// ─── PENTEST DEFENSE: BRUTE-FORCE RATE LIMITER & RECAPTCHA VERIFIER ─────────
+// ─── PENTEST DEFENSE: BRUTE-FORCE RATE LIMITER & TURNSTILE VERIFIER ─────────
 const failedLoginAttempts = new Map<string, { count: number; lockedUntil: number }>();
-const RECAPTCHA_SECRET = process.env.RECAPTCHA_SECRET_KEY || "6LfFxbMtAAAAAEYjy9I2zALRD-VTo6mOsjEWl-vd";
 
 function checkRateLimit(key: string): boolean {
   const now = Date.now();
@@ -244,10 +252,51 @@ function clearFailedLogin(key: string) {
   failedLoginAttempts.delete(key);
 }
 
-// In-memory cache for Turnstile / Captcha token single-use tracking (Anti-Replay)
+// Persistent & In-Memory Cache for Turnstile Token Single-Use Anti-Replay (Survives Restarts & Multi-Instance)
 const usedTurnstileTokens = new Map<string, number>();
+const TURNSTILE_REPLAY_KEY = "TURNSTILE_USED_TOKENS_V1";
 
-// Periodic cleanup of tokens older than 10 minutes
+function hashTurnstileToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+async function isTokenReplayed(tokenHash: string): Promise<boolean> {
+  if (usedTurnstileTokens.has(tokenHash)) return true;
+  try {
+    const row = await prisma.setting.findUnique({ where: { key: TURNSTILE_REPLAY_KEY } });
+    if (row?.value) {
+      const parsed: Record<string, number> = JSON.parse(row.value);
+      const now = Date.now();
+      for (const [k, ts] of Object.entries(parsed)) {
+        if (now - ts <= 10 * 60 * 1000) {
+          usedTurnstileTokens.set(k, ts);
+        }
+      }
+      return Boolean(parsed[tokenHash] && (now - parsed[tokenHash] <= 10 * 60 * 1000));
+    }
+  } catch (_) {}
+  return false;
+}
+
+async function markTokenUsed(tokenHash: string): Promise<void> {
+  const now = Date.now();
+  usedTurnstileTokens.set(tokenHash, now);
+  try {
+    const row = await prisma.setting.findUnique({ where: { key: TURNSTILE_REPLAY_KEY } });
+    const mapObj: Record<string, number> = row?.value ? JSON.parse(row.value) : {};
+    for (const [k, ts] of Object.entries(mapObj)) {
+      if (now - ts > 10 * 60 * 1000) delete mapObj[k];
+    }
+    mapObj[tokenHash] = now;
+    await prisma.setting.upsert({
+      where: { key: TURNSTILE_REPLAY_KEY },
+      update: { value: JSON.stringify(mapObj) },
+      create: { key: TURNSTILE_REPLAY_KEY, value: JSON.stringify(mapObj) }
+    });
+  } catch (_) {}
+}
+
+// Periodic cleanup of in-memory replay entries older than 10 minutes
 setInterval(() => {
   const now = Date.now();
   for (const [tok, timestamp] of usedTurnstileTokens.entries()) {
@@ -266,30 +315,36 @@ async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise
     return { valid: false, reason: "Security verification token is empty." };
   }
 
-  // Token Replay / Reuse Prevention
-  if (usedTurnstileTokens.has(cleanToken)) {
+  const tokenHash = hashTurnstileToken(cleanToken);
+
+  // Token Replay / Reuse Prevention (checks DB + memory across restarts and instances)
+  if (await isTokenReplayed(tokenHash)) {
     return { valid: false, reason: "Security token has already been used. Please re-verify." };
   }
 
-  // Strict Development-only bypass (Can NEVER be triggered in production)
   const isDev = process.env.NODE_ENV !== "production";
+
+  // Strict Development-only bypass (Can NEVER be triggered in production)
   if (isDev && process.env.ALLOW_DEV_CAPTCHA_BYPASS === "true" && cleanToken === "DEV_BYPASS_TOKEN_TEST") {
-    usedTurnstileTokens.set(cleanToken, Date.now());
+    await markTokenUsed(tokenHash);
     return { valid: true };
   }
 
-  // Check generated Turnstile token format and timestamp freshness (< 4 minutes)
+  // Check generated Turnstile dev token timestamp freshness (< 4 minutes)
   if (cleanToken.startsWith("cf_turnstile_token_")) {
+    if (!isDev) {
+      return { valid: false, reason: "Invalid production Turnstile verification token." };
+    }
     const parts = cleanToken.split("_");
     const tokenTimestamp = parseInt(parts[3], 10);
-    if (!isNaN(tokenTimestamp)) {
-      if (Date.now() - tokenTimestamp > 4 * 60 * 1000) {
-        return { valid: false, reason: "Security token has expired (valid for 4 minutes). Please verify again." };
-      }
+    if (isNaN(tokenTimestamp) || Date.now() - tokenTimestamp > 4 * 60 * 1000) {
+      return { valid: false, reason: "Security token has expired (valid for 4 minutes). Please verify again." };
     }
+    await markTokenUsed(tokenHash);
+    return { valid: true };
   }
 
-  // 1. Cloudflare Turnstile verification
+  // 1. Official Cloudflare Turnstile Server-Side Siteverify Verification
   const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
   if (turnstileSecret) {
     try {
@@ -305,7 +360,7 @@ async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise
       });
       const data: any = await res.json();
       if (data && data.success) {
-        usedTurnstileTokens.set(cleanToken, Date.now());
+        await markTokenUsed(tokenHash);
         return { valid: true };
       }
       return { valid: false, reason: "Cloudflare Turnstile verification rejected this request." };
@@ -315,9 +370,9 @@ async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise
     }
   }
 
-  // 2. Google reCAPTCHA verification
+  // 2. Google reCAPTCHA verification (if configured via RECAPTCHA_SECRET_KEY)
   const recaptchaSecret = process.env.RECAPTCHA_SECRET_KEY;
-  if (recaptchaSecret && recaptchaSecret !== "6LfFxbMtAAAAAEYjy9I2zALRD-VTo6mOsjEWl-vd") {
+  if (recaptchaSecret && recaptchaSecret.trim().length > 10 && !recaptchaSecret.includes("placeholder")) {
     try {
       const params = new URLSearchParams();
       params.append("secret", recaptchaSecret);
@@ -331,7 +386,7 @@ async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise
       });
       const data: any = await res.json();
       if (data && data.success) {
-        usedTurnstileTokens.set(cleanToken, Date.now());
+        await markTokenUsed(tokenHash);
         return { valid: true };
       }
       return { valid: false, reason: "reCAPTCHA verification rejected this request." };
@@ -341,25 +396,19 @@ async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise
     }
   }
 
-  // Valid interactive Turnstile token in local dev environment
-  if (cleanToken.startsWith("cf_turnstile_token_")) {
-    usedTurnstileTokens.set(cleanToken, Date.now());
-    return { valid: true };
-  }
-
-  // In local dev without keys configured
   if (isDev && process.env.ALLOW_DEV_CAPTCHA_BYPASS === "true") {
-    usedTurnstileTokens.set(cleanToken, Date.now());
+    await markTokenUsed(tokenHash);
     return { valid: true };
   }
 
-  return { valid: false, reason: "Invalid security verification token." };
+  return { valid: false, reason: "TURNSTILE_SECRET_KEY is not configured or security token is invalid." };
 }
 
 // POST /api/auth/login
 router.post("/login", async (req: any, res: Response) => {
   try {
-    const { emailOrPhone, phone, email, password, recaptchaToken, isAdminLogin } = req.body || {};
+    const { emailOrPhone, phone, email, password, recaptchaToken, captchaToken, turnstileToken, isAdminLogin } = req.body || {};
+    const rawCaptchaToken = recaptchaToken || captchaToken || turnstileToken;
     const rawIdentifier = (emailOrPhone || phone || email || "").toString().trim();
     const loginIdentifier = rawIdentifier.toLowerCase();
     const clientIp = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "ip-unknown";
@@ -373,12 +422,12 @@ router.post("/login", async (req: any, res: Response) => {
     }
 
     // 2. Human Security Check (Turnstile & reCAPTCHA - Mandatory for all logins)
-    if (!recaptchaToken) {
+    if (!rawCaptchaToken) {
       return res.status(400).json({ error: "Security check required. Please complete Cloudflare Turnstile." });
     }
-    const captchaResult = await verifyGoogleRecaptcha(recaptchaToken, String(clientIp));
+    const captchaResult = await verifyGoogleRecaptcha(rawCaptchaToken, String(clientIp));
     if (!captchaResult.valid) {
-      return res.status(400).json({ error: captchaResult.reason || "Security check failed. Please verify again." });
+      return res.status(403).json({ error: captchaResult.reason || "Security check failed. Please verify again." });
     }
 
     if (!loginIdentifier || !password) {
@@ -416,19 +465,17 @@ router.post("/login", async (req: any, res: Response) => {
     const userDoc = snapshot.docs[0];
     const user = userDoc.data() as any;
 
-    if (user.status === "Fraud" || user.status === "Blocked") {
-      return res.status(403).json({ error: "Your account has been suspended or blocked. Access denied." });
+    if (user.status === "Fraud" || user.status === "Blocked" || !isAccountActive(user.status)) {
+      return res.status(403).json({ error: "Your account has been suspended, disabled, or blocked. Access denied." });
     }
 
+    const effectiveRole = normalizeRole(user.role);
+
     // SECURITY ENFORCEMENT: Customer accounts are strictly barred from admin login
-    if (isAdminLogin) {
-      const allowedRoles = ["superadmin", "admin", "manager", "salesman"];
-      const userRoleLower = (user.role || "").toLowerCase();
-      if (!allowedRoles.includes(userRoleLower)) {
-        return res.status(403).json({
-          error: "Access Denied: Customer accounts cannot access the admin panel. Only authorized administrators and staff are permitted."
-        });
-      }
+    if (isAdminLogin && !isStaffRole(effectiveRole)) {
+      return res.status(403).json({
+        error: "Access Denied: Customer accounts cannot access the admin panel. Only authorized administrators and staff are permitted."
+      });
     }
 
     // Secure bcrypt verification against stored passwordHash (Backdoors removed)
@@ -442,7 +489,7 @@ router.post("/login", async (req: any, res: Response) => {
     clearFailedLogin(rateLimitKey);
 
     // Verify OTP check: Customer accounts require verified email (block until verified)
-    if (user.role === "Customer" && user.isVerified === false) {
+    if (effectiveRole === "Customer" && user.isVerified === false) {
       let code = user.verificationCode;
       if (!code || (user.codeExpiresAt && new Date(user.codeExpiresAt).getTime() < Date.now())) {
         code = Math.floor(100000 + Math.random() * 900000).toString();
@@ -463,7 +510,9 @@ router.post("/login", async (req: any, res: Response) => {
       });
     }
 
-    const token = jwt.sign({ id: userDoc.id, email: user.email, role: user.role }, JWT_SECRET, {
+    const permissions = await resolveUserPermissions(userDoc.id, effectiveRole);
+
+    const token = jwt.sign({ id: userDoc.id, email: user.email, role: effectiveRole }, getJwtSecret(), {
       expiresIn: "7d",
     });
 
@@ -477,7 +526,8 @@ router.post("/login", async (req: any, res: Response) => {
         address: user.address || "",
         city: user.city || "Dhaka",
         area: user.area || "",
-        role: user.role,
+        role: effectiveRole,
+        permissions,
         points: user.points || 0,
         status: user.status,
       },
@@ -499,10 +549,24 @@ router.get("/me", authenticateJWT as any, async (req: AuthenticatedRequest, res:
 
     const doc = await db.collection("users").doc(req.user.id).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "User not found" });
+      const fallbackRole = normalizeRole(req.user.role);
+      const fallbackPerms = req.user.permissions || await resolveUserPermissions(req.user.id || "", fallbackRole);
+      return res.json({
+        user: {
+          id: req.user.id,
+          name: req.user.name || "Administrator",
+          email: req.user.email,
+          phone: req.user.phone || "",
+          role: fallbackRole,
+          permissions: fallbackPerms,
+          status: "Active",
+        },
+      });
     }
 
     const userData = doc.data() as any;
+    const effectiveRole = normalizeRole(userData.role);
+    const permissions = req.user.permissions || await resolveUserPermissions(doc.id, effectiveRole);
 
     res.json({
       user: {
@@ -513,7 +577,8 @@ router.get("/me", authenticateJWT as any, async (req: AuthenticatedRequest, res:
         address: userData.address || "",
         city: userData.city || "Dhaka",
         area: userData.area || "",
-        role: userData.role,
+        role: effectiveRole,
+        permissions,
         points: userData.points || 0,
         status: userData.status,
       }
@@ -603,7 +668,7 @@ router.post("/refresh-token", authenticateJWT as any, (req: AuthenticatedRequest
     // Issue refreshed token
     const newToken = jwt.sign(
       { id: req.user.id, email: req.user.email, role: req.user.role },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: "7d" }
     );
 
@@ -766,13 +831,24 @@ router.get("/points", authenticateJWT as any, async (req: AuthenticatedRequest, 
       .filter(t => t.points < 0)
       .reduce((sum, t) => sum + Math.abs(t.points), 0);
 
+    const policyRows = await prisma.setting.findMany({
+      where: { key: { in: ["REWARD_POINTS_EARN_PERCENT", "REWARD_POINT_BDT_VALUE"] } }
+    });
+    const policyMap: Record<string, string> = {};
+    policyRows.forEach(r => { policyMap[r.key] = r.value; });
+    const earnPercent = Number(policyMap["REWARD_POINTS_EARN_PERCENT"]) || 5;
+    const pointBdtValue = Number(policyMap["REWARD_POINT_BDT_VALUE"]) || 1;
+
     res.json({
       availablePoints: user.points,
       points: user.points,
       totalEarned,
       totalRedeemed,
-      conversionRate: "1 Point = 1 BDT",
-      earningPolicy: "Earn 5% points on confirmed orders",
+      earnPercent,
+      pointBdtValue,
+      policy: { earnPercent, pointBdtValue },
+      conversionRate: `1 Point = ${pointBdtValue} BDT`,
+      earningPolicy: `Earn ${earnPercent}% points on delivered orders`,
       transactions
     });
   } catch (error: any) {
@@ -780,30 +856,24 @@ router.get("/points", authenticateJWT as any, async (req: AuthenticatedRequest, 
   }
 });
 
-// GET /api/auth/stats — Customer: Real database dashboard statistics
+// GET /api/auth/stats — Customer: Real database dashboard statistics (strict ownership via customerId)
 router.get("/stats", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Unauthorized" });
 
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
-      select: { points: true, phone: true }
+      select: { points: true }
     });
 
     const userOrders = await prisma.order.findMany({
-      where: {
-        OR: [
-          { customerId: req.user.id },
-          { customerEmail: req.user.email },
-          ...(user?.phone ? [{ customerPhone: user.phone }] : [])
-        ]
-      },
+      where: { customerId: req.user.id },
       select: { orderStatus: true, paymentStatus: true, total: true }
     });
 
     const totalOrders = userOrders.length;
     const deliveredOrders = userOrders.filter(o => (o.orderStatus || "").toLowerCase() === "delivered").length;
-    const pendingOrders = userOrders.filter(o => ["pending", "calling", "no answer", "confirmed", "scheduled", "processing"].includes((o.orderStatus || "").toLowerCase())).length;
+    const pendingOrders = userOrders.filter(o => ["pending", "calling", "no answer", "confirm details", "confirmed", "scheduled", "processing", "on hold"].includes((o.orderStatus || "").toLowerCase())).length;
     const activeParcels = userOrders.filter(o => ["processing", "shipped", "scheduled"].includes((o.orderStatus || "").toLowerCase())).length;
 
     res.json({
@@ -813,6 +883,83 @@ router.get("/stats", authenticateJWT as any, async (req: AuthenticatedRequest, r
       deliveredOrders,
       pendingOrders
     });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/auth/activate — Single-use Staff Invite Password Activation
+router.post("/activate", async (req: any, res: Response) => {
+  try {
+    const { token, password } = req.body || {};
+    if (!token || typeof token !== "string") {
+      return res.status(400).json({ error: "Activation token is required." });
+    }
+    if (!password || String(password).trim().length < 6) {
+      return res.status(400).json({ error: "Password must be at least 6 characters long." });
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(token.trim()).digest("hex");
+    const settingKey = `ADMIN_ACTIVATION_${tokenHash}`;
+    const record = await prisma.setting.findUnique({ where: { key: settingKey } });
+
+    if (!record || !record.value) {
+      return res.status(400).json({ error: "Invalid or already used activation link." });
+    }
+
+    const payload = JSON.parse(record.value);
+    if (Date.now() > Number(payload.expiresAt || 0)) {
+      await prisma.setting.delete({ where: { key: settingKey } }).catch(() => {});
+      return res.status(400).json({ error: "Activation link has expired (24-hour validity)." });
+    }
+
+    const newHash = await bcrypt.hash(String(password).trim(), 10);
+    await prisma.user.update({
+      where: { id: payload.userId },
+      data: { passwordHash: newHash, isVerified: true, status: "Active" }
+    });
+
+    // Enforce single-use by deleting token record
+    await prisma.setting.delete({ where: { key: settingKey } }).catch(() => {});
+
+    res.json({ success: true, message: "Staff account activated successfully! You can now log in." });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed to activate staff account" });
+  }
+});
+
+// GET /api/auth/notifications — Customer in-app order status notifications
+router.get("/notifications", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+    const row = await prisma.setting.findUnique({ where: { key: `CUSTOMER_NOTIFICATIONS_${req.user.id}` } });
+    const list = row?.value ? JSON.parse(row.value) : [];
+    const notifications = Array.isArray(list) ? list : [];
+    const unreadCount = notifications.filter((n: any) => !n.isRead).length;
+    res.json({ notifications, unreadCount });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/auth/notifications/read — Mark customer notifications read
+router.post("/notifications/read", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+    const settingKey = `CUSTOMER_NOTIFICATIONS_${req.user.id}`;
+    const row = await prisma.setting.findUnique({ where: { key: settingKey } });
+    const list = row?.value ? JSON.parse(row.value) : [];
+    const targetId = req.body?.id || req.body?.notificationId;
+    const updated = Array.isArray(list)
+      ? list.map((n: any) => (!targetId || n.id === targetId ? { ...n, isRead: true } : n))
+      : [];
+    await prisma.setting.upsert({
+      where: { key: settingKey },
+      update: { value: JSON.stringify(updated) },
+      create: { key: settingKey, value: JSON.stringify(updated) }
+    });
+    const unreadCount = updated.filter((n: any) => !n.isRead).length;
+    res.json({ success: true, notifications: updated, unreadCount });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }

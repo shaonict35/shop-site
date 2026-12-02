@@ -1,13 +1,14 @@
 import { Router, Response } from "express";
 import prisma from "../prisma";
 import db from "../firebase";
-import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middleware/auth";
+import { authenticateJWT, requirePermission, AuthenticatedRequest } from "../middleware/auth";
 import pathaoService, { normalizeBDPhone, normalizeAddress } from "../services/pathaoService";
+import { emitOrderSyncAndNotify } from "../utils/orderSync";
 
 const router = Router();
 
 // GET /api/admin/pathao/stores — Fetch approved pickup stores from Pathao
-router.get("/stores", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.get("/stores", authenticateJWT as any, requirePermission(["orders.update", "settings.manage"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const stores = await pathaoService.fetchStores();
     res.json({ success: true, stores });
@@ -17,7 +18,7 @@ router.get("/stores", authenticateJWT as any, requireRole(["SuperAdmin", "Manage
 });
 
 // POST /api/admin/pathao/test — Test Pathao API connection and token generation
-router.post(["/test", "/test-token", "/courier/pathao/test"], authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post(["/test", "/test-token", "/courier/pathao/test"], authenticateJWT as any, requirePermission(["orders.update", "settings.manage"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const tokenData = await pathaoService.getValidAccessToken();
     const config = await pathaoService.getConfig();
@@ -34,7 +35,7 @@ router.post(["/test", "/test-token", "/courier/pathao/test"], authenticateJWT as
 });
 
 // POST /api/admin/pathao/stores — Create a new pickup store in Pathao
-router.post("/stores", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/stores", authenticateJWT as any, requirePermission(["orders.update", "settings.manage"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { name, contact_name, contact_number, secondary_contact, otp_number, address, city_id, zone_id, area_id } = req.body;
     if (!name || !contact_name || !contact_number || !address || !city_id || !zone_id || !area_id) {
@@ -60,7 +61,7 @@ router.post("/stores", authenticateJWT as any, requireRole(["SuperAdmin", "Manag
 });
 
 // POST /api/admin/orders/:id/send-pathao (or /api/orders/:id/send-pathao) — Dispatch single order to Pathao Courier
-router.post(["/orders/:id/send-pathao", "/:id/send-pathao"], authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post(["/orders/:id/send-pathao", "/:id/send-pathao"], authenticateJWT as any, requirePermission(["orders.update", "settings.manage"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const orderId = String(req.params.id || "");
     if (!orderId) {
@@ -88,7 +89,17 @@ router.post(["/orders/:id/send-pathao", "/:id/send-pathao"], authenticateJWT as 
       return res.status(404).json({ error: "Order not found" });
     }
 
-    // Check if already dispatched
+    const currentStatus = (order.orderStatus || "Pending").trim();
+    if (currentStatus.toLowerCase() === "cancelled") {
+      return res.status(400).json({ error: "Cancelled orders cannot be sent to Pathao." });
+    }
+    if (!["confirmed", "scheduled", "processing"].includes(currentStatus.toLowerCase())) {
+      return res.status(400).json({
+        error: `Order must be Confirmed, Scheduled, or Processing before Pathao dispatch. Current status: ${currentStatus}.`
+      });
+    }
+
+    // Check if already dispatched (prevent duplicate bookings)
     if (order.consignmentId || order.courierConsignmentId) {
       return res.status(400).json({
         error: `Order already dispatched with Consignment ID: ${order.consignmentId || order.courierConsignmentId}`
@@ -129,7 +140,8 @@ router.post(["/orders/:id/send-pathao", "/:id/send-pathao"], authenticateJWT as 
     });
 
     const consignmentId = result.consignment_id;
-    const trackingLink = `https://pathao.com/courier/tracking/?consignment_id=${consignmentId}`;
+    const trackingLink = `https://merchant.pathao.com/tracking?consignment_id=${consignmentId}`;
+    const adminName = req.user?.name || req.user?.email || "Admin Staff";
 
     // Update Prisma Order
     await prisma.order.updateMany({
@@ -140,7 +152,7 @@ router.post(["/orders/:id/send-pathao", "/:id/send-pathao"], authenticateJWT as 
         ]
       },
       data: {
-        orderStatus: "SHIPPED",
+        orderStatus: "Shipped",
         courierName: "Pathao Courier",
         consignmentId,
         courierConsignmentId: consignmentId,
@@ -151,26 +163,65 @@ router.post(["/orders/:id/send-pathao", "/:id/send-pathao"], authenticateJWT as 
     });
 
     try {
-      const io = (req.app as any)?.get("io");
-      if (io) {
-        io.emit("content_updated", { type: "orders", action: "shipped", id: order.id });
-        io.emit("data_sync", { type: "orders" });
-      }
+      await db.collection("orders").doc(order.id).update({
+        orderStatus: "Shipped",
+        status: "Shipped",
+        courierName: "Pathao Courier",
+        consignmentId,
+        courierConsignmentId: consignmentId,
+        courierTrackingId: consignmentId,
+        courierStatus: "Dispatched",
+        courierResponse: JSON.stringify(result.raw),
+        trackingLink,
+        updatedAt: new Date().toISOString()
+      });
     } catch (_) {}
+
+    try {
+      await prisma.orderActivity.create({
+        data: {
+          orderId: order.id,
+          previousStatus: currentStatus,
+          newStatus: "Shipped",
+          action: "COURIER_DISPATCHED",
+          adminId: req.user?.id || null,
+          adminName,
+          notes: `Booked with Pathao Courier. Consignment ID: ${consignmentId}`
+        }
+      });
+    } catch (_) {}
+
+    const updatedOrder = {
+      ...order,
+      orderStatus: "Shipped",
+      status: "Shipped",
+      courierName: "Pathao Courier",
+      consignmentId,
+      courierConsignmentId: consignmentId,
+      courierTrackingId: consignmentId,
+      courierStatus: "Dispatched",
+      trackingLink
+    };
+
+    await emitOrderSyncAndNotify(req.app, updatedOrder, "Shipped");
 
     res.json({
       success: true,
       message: `Order #${order.orderNumber} successfully booked with Pathao!`,
+      consignmentId,
       consignment_id: consignmentId,
-      trackingLink
+      trackingLink,
+      isLive: true,
+      order: updatedOrder
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to dispatch order to Pathao" });
+    const statusCode = err.message?.includes("403") ? 403 : err.message?.includes("401") ? 401 : 400;
+    res.status(statusCode).json({ error: err.message || "Failed to dispatch order to Pathao" });
   }
 });
 
 // POST /api/admin/orders/bulk-send-pathao (or /api/orders/bulk-send-pathao) — Bulk Dispatch Orders to Pathao Courier
-router.post(["/orders/bulk-send-pathao", "/bulk-send-pathao"], authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post(["/orders/bulk-send-pathao", "/bulk-send-pathao"], authenticateJWT as any, requirePermission(["orders.update", "settings.manage"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { orderIds, store_id, delivery_type, item_weight } = req.body;
     if (!Array.isArray(orderIds) || orderIds.length === 0) {
@@ -255,12 +306,12 @@ router.post(["/orders/bulk-send-pathao", "/bulk-send-pathao"], authenticateJWT a
         });
 
         const consignmentId = booking.consignment_id;
-        const trackingLink = `https://pathao.com/courier/tracking/?consignment_id=${consignmentId}`;
+        const trackingLink = `https://merchant.pathao.com/tracking?consignment_id=${consignmentId}`;
 
         await prisma.order.update({
           where: { id: order.id },
           data: {
-            orderStatus: "SHIPPED",
+            orderStatus: "Shipped",
             courierName: "Pathao Courier",
             consignmentId,
             courierConsignmentId: consignmentId,
@@ -269,6 +320,8 @@ router.post(["/orders/bulk-send-pathao", "/bulk-send-pathao"], authenticateJWT a
             trackingLink
           }
         });
+
+        await emitOrderSyncAndNotify(req.app, { ...order, consignmentId, courierName: "Pathao Courier", trackingLink }, "Shipped");
 
         successCount++;
         results.push({
@@ -305,6 +358,68 @@ router.post(["/orders/bulk-send-pathao", "/bulk-send-pathao"], authenticateJWT a
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Bulk Pathao dispatch failed" });
+  }
+});
+
+// GET /api/orders/:id/pathao-status (or /api/admin/orders/:id/pathao-status) — Fetch verified Pathao parcel status
+router.get(["/orders/:id/pathao-status", "/:id/pathao-status"], authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const orderId = String(req.params.id || "").trim();
+    const order = await prisma.order.findFirst({
+      where: {
+        OR: [{ id: orderId }, { orderNumber: orderId }, { orderNumber: `GG-${orderId}` }]
+      }
+    });
+
+    if (!order) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    const role = (req.user?.role || "").toLowerCase();
+    const isStaff = ["superadmin", "admin", "manager", "salesman"].includes(role);
+    const isOwner = req.user?.id && (order.customerId === req.user.id || order.customerEmail === req.user.email);
+    if (!isStaff && !isOwner) {
+      return res.status(403).json({ error: "Unauthorized access to parcel tracking." });
+    }
+
+    const cId = order.consignmentId || order.courierConsignmentId || order.courierTrackingId;
+    if (!cId) {
+      return res.json({
+        success: false,
+        dispatched: false,
+        message: "Order has not been dispatched to Pathao Courier yet."
+      });
+    }
+
+    try {
+      const info = await pathaoService.getOrderInfo(cId);
+      const courierStatus = info?.order_status || info?.order_status_slug || "Dispatched";
+      return res.json({
+        success: true,
+        dispatched: true,
+        consignmentId: cId,
+        courierName: order.courierName || "Pathao Courier",
+        courierStatus,
+        updatedAt: info?.updated_at || order.updatedAt,
+        trackingLink: order.trackingLink || `https://merchant.pathao.com/tracking?consignment_id=${cId}`,
+        verifiedFromApi: true
+      });
+    } catch (apiErr: any) {
+      // Never fabricate status on API error — return last saved verified state + actual diagnostic notice
+      return res.json({
+        success: false,
+        dispatched: true,
+        consignmentId: cId,
+        courierName: order.courierName || "Pathao Courier",
+        courierStatus: "Dispatched (Live sync unavailable)",
+        updatedAt: order.updatedAt,
+        trackingLink: order.trackingLink || `https://merchant.pathao.com/tracking?consignment_id=${cId}`,
+        verifiedFromApi: false,
+        syncError: apiErr.message || "Pathao API unavailable"
+      });
+    }
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to retrieve courier tracking status" });
   }
 });
 

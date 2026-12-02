@@ -20,8 +20,9 @@ import { cleanAllDummyData } from "../clean-dummy-products";
 import { verifyChatAuthorization, generateChatSessionToken } from "../routes/chat";
 import { revokeToken, isTokenRevoked, reloadRevokedTokensFromDisk, hashToken } from "../middleware/auth";
 import { recordInventorySale } from "../routes/inventory";
+import { getJwtSecret } from "../config/jwt";
 
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
+const JWT_SECRET = getJwtSecret();
 
 let passedCount = 0;
 let failedCount = 0;
@@ -56,7 +57,10 @@ async function runAllTests() {
 
   // ─── TEST 1: Product cleanup disabled on startup & guarded ───
   await runTest("Test 1: Product cleanup is guarded and disabled by default", async () => {
-    const serverFile = fs.readFileSync(path.join(__dirname, "../server.ts"), "utf-8");
+    const serverCandidate1 = path.join(__dirname, "../server.ts");
+    const serverCandidate2 = path.join(__dirname, "../../src/server.ts");
+    const serverPath = fs.existsSync(serverCandidate1) ? serverCandidate1 : serverCandidate2;
+    const serverFile = fs.readFileSync(serverPath, "utf-8");
     assert.strictEqual(
       serverFile.includes("cleanAllDummyData()"),
       false,
@@ -129,7 +133,10 @@ async function runAllTests() {
 
   // ─── TEST 4: Order stock decreases exactly once ───
   await runTest("Test 4: Double stock deduction is prevented via skipPrismaStockUpdate", async () => {
-    const ordersFile = fs.readFileSync(path.join(__dirname, "../routes/orders.ts"), "utf-8");
+    const ordersCandidate1 = path.join(__dirname, "../routes/orders.ts");
+    const ordersCandidate2 = path.join(__dirname, "../../src/routes/orders.ts");
+    const ordersPath = fs.existsSync(ordersCandidate1) ? ordersCandidate1 : ordersCandidate2;
+    const ordersFile = fs.readFileSync(ordersPath, "utf-8");
     assert.ok(
       ordersFile.includes("skipPrismaStockUpdate: true"),
       "orders.ts must pass skipPrismaStockUpdate: true to recordInventorySale"
@@ -185,6 +192,7 @@ async function runAllTests() {
   if (failedCount > 0) {
     process.exit(1);
   }
+  process.exit(0);
 }
 
 runAllTests().catch((e) => {

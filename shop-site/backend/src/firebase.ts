@@ -491,6 +491,17 @@ class MockCollection {
             }
           }
         } catch (err) { }
+      } else if (this.colName === "email_campaigns" || this.colName === "unsubscribed_customers") {
+        try {
+          const settingKey = this.colName === "email_campaigns" ? "MARKETING_CAMPAIGNS_STORED_DATA" : "MARKETING_UNSUBSCRIBED_STORED_DATA";
+          const settingRow = await prisma.setting.findUnique({ where: { key: settingKey } });
+          if (settingRow && settingRow.value) {
+            const parsed = JSON.parse(settingRow.value);
+            if (Array.isArray(parsed)) {
+              data = parsed;
+            }
+          }
+        } catch (err) { }
       }
 
       // Always merge inMemoryCollections to support dynamic memory items
@@ -898,19 +909,30 @@ async function mockSetPrisma(colName: string, id: string, data: any, options?: a
         notes: data.notes || null,
         courierTrackingId: data.courierTrackingId || null,
         courierConsignmentId: data.courierConsignmentId || null,
+        consignmentId: data.consignmentId || data.courierConsignmentId || null,
         courierName: data.courierName || null,
         courierResponse: data.courierResponse || null,
         transactionId: data.transactionId || null,
+        trxId: data.trxId || data.transactionId || null,
         senderPhone: data.senderPhone || null,
+        callAttempts: data.callAttempts !== undefined ? Number(data.callAttempts) : undefined,
+        lastCallAt: data.lastCallAt ? new Date(data.lastCallAt) : undefined,
+        callNotes: data.callNotes !== undefined ? (data.callNotes || null) : undefined,
+        confirmedAt: data.confirmedAt ? new Date(data.confirmedAt) : undefined,
+        confirmedBy: data.confirmedBy !== undefined ? (data.confirmedBy || null) : undefined,
+        scheduledDate: data.scheduledDate ? new Date(data.scheduledDate) : undefined,
+        deliveryTimeSlot: data.deliveryTimeSlot !== undefined ? (data.deliveryTimeSlot || null) : undefined,
+        scheduleNotes: data.scheduleNotes !== undefined ? (data.scheduleNotes || null) : undefined,
       },
       create: {
         id,
         orderNumber: data.orderNumber || `ORD-${Date.now()}`,
+        customerId: data.customerId || null,
         customerName: data.customerName || "Customer",
         customerEmail: data.customerEmail || `${(data.customerPhone || "customer").replace(/[^0-9]/g, "") || "customer"}@glowgoodly.com`,
         customerPhone: data.customerPhone || "",
         address: data.address,
-        zone: data.zone,
+        zone: data.zone || data.deliveryZone || "Inside Dhaka",
         deliveryCharge: Number(data.deliveryCharge),
         subTotal: Number(data.subTotal),
         discount: Number(data.discount || 0),
@@ -922,10 +944,20 @@ async function mockSetPrisma(colName: string, id: string, data: any, options?: a
         trackingLink: data.trackingLink || null,
         courierTrackingId: data.courierTrackingId || null,
         courierConsignmentId: data.courierConsignmentId || null,
+        consignmentId: data.consignmentId || data.courierConsignmentId || null,
         courierName: data.courierName || null,
         courierResponse: data.courierResponse || null,
         transactionId: data.transactionId || null,
+        trxId: data.trxId || data.transactionId || null,
         senderPhone: data.senderPhone || null,
+        callAttempts: Number(data.callAttempts || 0),
+        lastCallAt: data.lastCallAt ? new Date(data.lastCallAt) : null,
+        callNotes: data.callNotes || null,
+        confirmedAt: data.confirmedAt ? new Date(data.confirmedAt) : null,
+        confirmedBy: data.confirmedBy || null,
+        scheduledDate: data.scheduledDate ? new Date(data.scheduledDate) : null,
+        deliveryTimeSlot: data.deliveryTimeSlot || null,
+        scheduleNotes: data.scheduleNotes || null,
       }
     });
     if (data.orderItems && Array.isArray(data.orderItems)) {
@@ -954,25 +986,47 @@ async function mockSetPrisma(colName: string, id: string, data: any, options?: a
     }
   } else if (colName === "products") {
 
-    // 1. Ensure valid Brand in MySQL to satisfy foreign key
-    const finalBrandId = data.brandId || "brand-default";
+    // 1. Ensure valid Brand in Prisma to satisfy foreign key (lookup by id or name first)
+    let finalBrandId = data.brandId || "brand-default";
+    const desiredBrandName = data.brand?.name || "Authentic Brand";
     try {
-      await prisma.brand.upsert({
-        where: { id: finalBrandId },
-        update: data.brand?.name ? { name: data.brand.name } : {},
-        create: { id: finalBrandId, name: data.brand?.name || "Authentic Brand" }
+      const existingBrand = await prisma.brand.findFirst({
+        where: { OR: [{ id: finalBrandId }, { name: desiredBrandName }] },
       });
-    } catch (bErr) { }
+      if (existingBrand) {
+        finalBrandId = existingBrand.id;
+      } else {
+        const createdBrand = await prisma.brand.create({
+          data: { id: finalBrandId, name: desiredBrandName },
+        });
+        finalBrandId = createdBrand.id;
+        invalidatePrismaCache("brands");
+      }
+    } catch {
+      const fallbackBrand = await prisma.brand.findFirst();
+      if (fallbackBrand) finalBrandId = fallbackBrand.id;
+    }
 
-    // 2. Ensure valid Category in MySQL to satisfy foreign key
-    const finalCategoryId = data.categoryId || "cat-default";
+    // 2. Ensure valid Category in Prisma to satisfy foreign key (lookup by id or name first)
+    let finalCategoryId = data.categoryId || "cat-default";
+    const desiredCategoryName = data.category?.name || "Cosmetics";
     try {
-      await prisma.category.upsert({
-        where: { id: finalCategoryId },
-        update: data.category?.name ? { name: data.category.name } : {},
-        create: { id: finalCategoryId, name: data.category?.name || "Cosmetics" }
+      const existingCat = await prisma.category.findFirst({
+        where: { OR: [{ id: finalCategoryId }, { name: desiredCategoryName }] },
       });
-    } catch (cErr) { }
+      if (existingCat) {
+        finalCategoryId = existingCat.id;
+      } else {
+        const createdCat = await prisma.category.create({
+          data: { id: finalCategoryId, name: desiredCategoryName },
+        });
+        finalCategoryId = createdCat.id;
+        invalidatePrismaCache("categories");
+      }
+    } catch {
+      const fallbackCat = await prisma.category.findFirst();
+      if (fallbackCat) finalCategoryId = fallbackCat.id;
+    }
 
     await prisma.product.upsert({
       where: { id },
@@ -1048,9 +1102,9 @@ async function mockSetPrisma(colName: string, id: string, data: any, options?: a
             sizeValue: v.sizeValue || null,
             costPrice: v.costPrice !== undefined && v.costPrice !== null ? Number(v.costPrice) : null,
             imageUrl: v.imageUrl || null,
-            price: Number(v.price),
-            discountPrice: v.discountPrice !== null ? Number(v.discountPrice) : null,
-            stock: Number(v.stock),
+            price: Number(v.price ?? 0),
+            discountPrice: v.discountPrice !== null && v.discountPrice !== undefined && v.discountPrice !== "" ? Number(v.discountPrice) : null,
+            stock: Number(v.stock ?? 0),
             sku: v.sku || `SKU-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`,
           },
           create: {
@@ -1061,9 +1115,9 @@ async function mockSetPrisma(colName: string, id: string, data: any, options?: a
             sizeValue: v.sizeValue || null,
             costPrice: v.costPrice !== undefined && v.costPrice !== null ? Number(v.costPrice) : null,
             imageUrl: v.imageUrl || null,
-            price: Number(v.price),
-            discountPrice: v.discountPrice !== null ? Number(v.discountPrice) : null,
-            stock: Number(v.stock),
+            price: Number(v.price ?? 0),
+            discountPrice: v.discountPrice !== null && v.discountPrice !== undefined && v.discountPrice !== "" ? Number(v.discountPrice) : null,
+            stock: Number(v.stock ?? 0),
             sku: v.sku || `SKU-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`,
           }
         });
@@ -1238,6 +1292,36 @@ async function mockSetPrisma(colName: string, id: string, data: any, options?: a
       }
       inMemoryCollections.get(colName)!.set(id, { id, ...data });
     }
+  } else if (colName === "email_campaigns" || colName === "unsubscribed_customers") {
+    try {
+      const settingKey = colName === "email_campaigns" ? "MARKETING_CAMPAIGNS_STORED_DATA" : "MARKETING_UNSUBSCRIBED_STORED_DATA";
+      let list: any[] = [];
+      const stored = await prisma.setting.findUnique({ where: { key: settingKey } });
+      if (stored && stored.value) {
+        try { list = JSON.parse(stored.value); } catch { }
+      }
+      const existingIdx = list.findIndex((item: any) => item.id === id);
+      const mergedRecord = existingIdx >= 0 ? { ...list[existingIdx], ...data, id } : { id, ...data };
+      if (existingIdx >= 0) {
+        list[existingIdx] = mergedRecord;
+      } else {
+        list.push(mergedRecord);
+      }
+      await prisma.setting.upsert({
+        where: { key: settingKey },
+        update: { value: JSON.stringify(list) },
+        create: { key: settingKey, value: JSON.stringify(list) }
+      });
+    } catch (e) {
+      console.warn(`Prisma ${colName} persistent storage note:`, e);
+    } finally {
+      if (!inMemoryCollections.has(colName)) {
+        inMemoryCollections.set(colName, new Map());
+      }
+      const prev = inMemoryCollections.get(colName)!.get(id) || {};
+      inMemoryCollections.get(colName)!.set(id, { ...prev, ...data, id });
+      invalidatePrismaCache(colName);
+    }
   } else {
     if (!inMemoryCollections.has(colName)) {
       inMemoryCollections.set(colName, new Map());
@@ -1247,6 +1331,7 @@ async function mockSetPrisma(colName: string, id: string, data: any, options?: a
 }
 
 async function mockUpdatePrisma(colName: string, id: string, data: any) {
+  invalidatePrismaCache(colName);
   if (colName === "products") {
     const existingDoc = await new MockCollection("products").where("id", "==", id).get();
     const existingData = existingDoc.docs[0]?.data() || {};
@@ -1318,7 +1403,7 @@ async function mockUpdatePrisma(colName: string, id: string, data: any) {
       "customerPhone", "address", "zone", "deliveryCharge", "subTotal",
       "discount", "total", "paymentStatus", "paymentMethod", "orderStatus",
       "notes", "trackingLink", "salesmanId", "courierTrackingId", "courierConsignmentId",
-      "consignmentId", "courierName", "courierResponse", "transactionId", "senderPhone",
+      "consignmentId", "courierName", "courierResponse", "transactionId", "trxId", "senderPhone",
       "callAttempts", "lastCallAt", "callNotes", "confirmedAt", "confirmedBy",
       "scheduledDate", "deliveryTimeSlot", "scheduleNotes", "updatedAt"
     ];
@@ -1367,9 +1452,30 @@ async function mockUpdatePrisma(colName: string, id: string, data: any) {
         }
       });
     } catch (e) { }
+  } else if (colName === "email_campaigns" || colName === "unsubscribed_customers") {
+    try {
+      const settingKey = colName === "email_campaigns" ? "MARKETING_CAMPAIGNS_STORED_DATA" : "MARKETING_UNSUBSCRIBED_STORED_DATA";
+      let list: any[] = [];
+      const stored = await prisma.setting.findUnique({ where: { key: settingKey } });
+      if (stored && stored.value) {
+        try { list = JSON.parse(stored.value); } catch { }
+      }
+      const existingIdx = list.findIndex((item: any) => item.id === id);
+      if (existingIdx >= 0) {
+        list[existingIdx] = { ...list[existingIdx], ...data, id };
+      } else {
+        list.push({ id, ...data });
+      }
+      await prisma.setting.upsert({
+        where: { key: settingKey },
+        update: { value: JSON.stringify(list) },
+        create: { key: settingKey, value: JSON.stringify(list) }
+      });
+    } catch (e) { }
   }
 
-  // Always keep inMemoryCollections synchronized with latest updates
+  // Always keep inMemoryCollections synchronized with latest updates and clear query cache
+  invalidatePrismaCache(colName);
   if (!inMemoryCollections.has(colName)) {
     inMemoryCollections.set(colName, new Map());
   }

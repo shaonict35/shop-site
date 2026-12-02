@@ -12,6 +12,10 @@ import SocketIoPromoBroadcaster from "../../components/SocketIoPromoBroadcaster"
 import CloudflareTurnstile from "../../components/CloudflareTurnstile";
 import AdminPushNotifications from "../../components/AdminPushNotifications";
 import EmailMarketingBuilder from "../../components/EmailMarketingBuilder";
+import OrderActionsDropdown, { OrderDropdownActionType } from "../../components/OrderActionsDropdown";
+import OrderScheduleCalendarModal from "../../components/OrderScheduleCalendarModal";
+import { OrderNoteModal, OrderCancelConfirmModal } from "../../components/OrderWorkflowModals";
+import ProductEditorForm from "../../components/ProductEditorForm";
 import { Home, ShoppingCart, Users, Package, Star, Image as ImageIcon, Settings, Bell, Search, Grid, Activity, Layout, Layers, Box, Calendar, User, FileText, CheckSquare, MessageSquare, Menu, LogOut, ExternalLink, ChevronDown, Mail, Camera, DollarSign, TrendingUp, QrCode, Send, Plus, Edit, Trash2, ArrowLeft, Printer, Download, Smartphone, Tablet, Monitor, RefreshCw, Award, Radio, Eye, EyeOff, Tag, Sparkles, Briefcase, Gift } from 'lucide-react';
 
 const getAuthHeader = (explicitToken?: string | null): Record<string, string> => {
@@ -31,10 +35,81 @@ const getAuthHeader = (explicitToken?: string | null): Record<string, string> =>
   return cleanToken ? { Authorization: `Bearer ${cleanToken}` } : {};
 };
 
+const RBAC_ALL_PERMISSIONS = [
+  { key: "products.view", label: "View Products" },
+  { key: "products.create", label: "Create Products" },
+  { key: "products.edit", label: "Edit Products & Prices" },
+  { key: "products.delete", label: "Delete Products" },
+  { key: "products.publish", label: "Publish / Campaigns" },
+  { key: "products.images.upload", label: "Upload Product & Variant Images" },
+  { key: "products.variants.manage", label: "Manage Variants & Swatches" },
+  { key: "categories.manage", label: "Manage Categories & Brands" },
+  { key: "inventory.manage", label: "Manage Inventory & Stock" },
+  { key: "orders.view", label: "View Orders" },
+  { key: "orders.update", label: "Update Orders & Couriers" },
+  { key: "customers.view", label: "View Customers & Support" },
+  { key: "banners.manage", label: "Manage Banners & Homepage" },
+  { key: "users.manage", label: "Manage Users & Permissions" },
+  { key: "settings.manage", label: "Manage Store Settings" },
+  { key: "reports.view", label: "View Reports & Analytics" },
+] as const;
+
+const RBAC_ROLE_PRESETS: Record<string, string[]> = {
+  SuperAdmin: RBAC_ALL_PERMISSIONS.map((p) => p.key),
+  ProductManager: [
+    "products.view", "products.create", "products.edit", "products.delete",
+    "products.publish", "products.images.upload", "products.variants.manage",
+    "categories.manage", "reports.view",
+  ],
+  OrderManager: ["orders.view", "orders.update", "customers.view", "reports.view"],
+  InventoryManager: ["products.view", "inventory.manage", "reports.view"],
+  ContentManager: ["banners.manage", "products.view", "categories.manage"],
+  SupportStaff: ["orders.view", "customers.view"],
+  Admin: RBAC_ALL_PERMISSIONS.filter((p) => p.key !== "users.manage" && p.key !== "settings.manage").map((p) => p.key),
+  Manager: RBAC_ALL_PERMISSIONS.filter((p) => p.key !== "users.manage" && p.key !== "settings.manage").map((p) => p.key),
+  Salesman: ["orders.view", "orders.update", "customers.view"],
+  Rider: ["orders.view", "orders.update"],
+};
+
+const normalizeUiRole = (role?: string | null): string => {
+  const k = String(role || "Customer").trim().toLowerCase().replace(/[^a-z]/g, "");
+  const map: Record<string, string> = {
+    superadmin: "SuperAdmin",
+    productmanager: "ProductManager",
+    ordermanager: "OrderManager",
+    inventorymanager: "InventoryManager",
+    contentmanager: "ContentManager",
+    supportstaff: "SupportStaff",
+    support: "SupportStaff",
+    editor: "ContentManager",
+    admin: "Admin",
+    manager: "Manager",
+    salesman: "Salesman",
+    rider: "Rider",
+    customer: "Customer",
+  };
+  return map[k] || String(role || "Customer");
+};
+
 export default function ValobasaAdminPanel() {
   const { user, token, login, logout } = useApp();
   const [mounted, setMounted] = useState<boolean>(false);
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [userPermissions, setUserPermissions] = useState<string[] | null>(null);
+
+  const effectiveRole = normalizeUiRole(user?.role);
+  const effectivePermissions = useMemo(() => {
+    if (effectiveRole === "SuperAdmin") return RBAC_ALL_PERMISSIONS.map((p) => p.key);
+    if (Array.isArray(userPermissions)) return userPermissions;
+    if (Array.isArray((user as any)?.permissions)) return (user as any).permissions as string[];
+    return RBAC_ROLE_PRESETS[effectiveRole] || [];
+  }, [effectiveRole, userPermissions, user]);
+
+  const hasPerm = (required: string | string[]): boolean => {
+    if (effectiveRole === "SuperAdmin") return true;
+    const reqs = Array.isArray(required) ? required : [required];
+    return reqs.some((r) => effectivePermissions.includes(r));
+  };
 
   // module-level getAuthHeader is used
 
@@ -59,6 +134,7 @@ export default function ValobasaAdminPanel() {
     if (target === "live-chat" || target === "chat" || target === "customer-support" || target === "support") target = "live-chat";
     if (target === "combo-builder" || target === "combos" || target === "combo") target = "combo-builder";
 
+    setMobileSidebarOpen(false);
     if (target !== activeTab) {
       setTabHistory(prev => [...prev, activeTab]);
       setActiveTab(target);
@@ -110,86 +186,85 @@ export default function ValobasaAdminPanel() {
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
   const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
   const [editingBanner, setEditingBanner] = useState<any | null>(null);
-  const [cardLinks, setCardLinks] = useState<Record<string, string>>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const stored = localStorage.getItem("gg_card_links");
-        if (stored) return JSON.parse(stored);
-      } catch (e) { }
-    }
-    return {};
-  });
+  const [cardLinks, setCardLinks] = useState<Record<string, string>>({});
   const [savingCardLinkId, setSavingCardLinkId] = useState<string | null>(null);
 
-  // Dynamic Hero Banner State & Helpers (1920x600 Video / GIF / Images) - 100% Frontend Persistent
-  const DEFAULT_HERO_BANNERS_LIST = [
-    {
-      id: "hero-slide-1",
-      title: "Nirvana Makeup Grand Glow",
-      subtitle: "Exclusive festival collections with 100% authentic cosmetics",
-      ctaLink: "/shop?brand=nirvana",
-      order: 1,
-      isActive: true,
-      mediaType: "image" as "image" | "video" | "gif",
-      mediaUrl: "/images/sliders/slider-1.png",
-      imageUrl: "/images/sliders/slider-1.png",
-      mobileImageUrl: "/images/sliders/slider-1.png",
-      tabletImageUrl: "/images/sliders/slider-1.png",
-      updatedAt: 1
-    },
-    {
-      id: "hero-slide-2",
-      title: "July Jaw Droppers - Mega Savings",
-      subtitle: "Special deals on top international skincare & cosmetics",
-      ctaLink: "/shop?deal=jaw-droppers",
-      order: 2,
-      isActive: true,
-      mediaType: "image" as "image" | "video" | "gif",
-      mediaUrl: "/images/sliders/slider-2.png",
-      imageUrl: "/images/sliders/slider-2.png",
-      mobileImageUrl: "/images/sliders/slider-2.png",
-      tabletImageUrl: "/images/sliders/slider-2.png",
-      updatedAt: 2
-    },
-    {
-      id: "hero-slide-3",
-      title: "Treasure of Glow - Authentic K-Beauty",
-      subtitle: "Korean glass skin formulas with nationwide cash on delivery",
-      ctaLink: "/shop?deal=treasure-of-glow",
-      order: 3,
-      isActive: true,
-      mediaType: "image" as "image" | "video" | "gif",
-      mediaUrl: "/images/sliders/slider-3.png",
-      imageUrl: "/images/sliders/slider-3.png",
-      mobileImageUrl: "/images/sliders/slider-3.png",
-      tabletImageUrl: "/images/sliders/slider-3.png",
-      updatedAt: 3
-    }
-  ];
-
-  const getFrontendHeroBanners = (): any[] => {
-    if (typeof window === "undefined") return DEFAULT_HERO_BANNERS_LIST;
-    try {
-      const stored = localStorage.getItem("gg_frontend_hero_banners");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (e) { }
-    return DEFAULT_HERO_BANNERS_LIST;
+  // Deduplicate banners strictly by canonical ID
+  const dedupeBannersList = (list: any[]) => {
+    const map = new Map<string, any>();
+    (list || []).forEach((item: any) => {
+      if (!item || !item.id) return;
+      map.set(String(item.id), item);
+    });
+    return Array.from(map.values()).sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
   };
 
-  const saveFrontendHeroBanners = (heroList: any[]) => {
-    if (typeof window === "undefined") return;
+  // Upload any banner File or base64 Data URL directly to Backend /uploads/banners disk
+  const uploadBannerMediaToBackend = async (fileOrUrl: File | string, slotType: string = "banner"): Promise<string> => {
     try {
-      idbSet("gg_frontend_hero_banners", heroList);
-      localStorage.removeItem("gg_synced_dynamic_slides");
-      localStorage.setItem("gg_frontend_hero_banners", JSON.stringify(heroList));
-    } catch (e) {
-      console.warn("Failed to save frontend hero banners to localStorage, kept safely in IndexedDB:", e);
-    } finally {
-      window.dispatchEvent(new Event("gg_hero_banners_updated"));
-      window.dispatchEvent(new Event("storage"));
+      if (typeof fileOrUrl === "string") {
+        const clean = fileOrUrl.trim();
+        if (!clean.startsWith("data:")) return clean;
+        const optimized = clean.includes("video/") ? clean : await compressBannerImage(clean, slotType);
+        const res = await fetch(`${API_BASE}/admin/banners/upload`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...getAuthHeader() },
+          body: JSON.stringify({ base64: optimized || clean, prefix: slotType.toLowerCase().replace(/[^a-z0-9]/g, "-").slice(0, 18) || "banner" }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.url) return data.url;
+        }
+        return optimized || clean;
+      }
+
+      const mime = (fileOrUrl.type || "").toLowerCase();
+      const isVidOrGif = mime.startsWith("video/") || mime === "image/gif" || fileOrUrl.name.endsWith(".mp4") || fileOrUrl.name.endsWith(".webm") || fileOrUrl.name.endsWith(".gif");
+
+      if (isVidOrGif) {
+        const fd = new FormData();
+        fd.append("file", fileOrUrl);
+        const res = await fetch(`${API_BASE}/admin/banners/upload`, {
+          method: "POST",
+          headers: getAuthHeader(),
+          body: fd,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.url) return data.url;
+        }
+        return "";
+      }
+
+      const compressedDataUrl = await compressBannerImage(fileOrUrl, slotType);
+      if (compressedDataUrl && compressedDataUrl.startsWith("data:")) {
+        const res = await fetch(`${API_BASE}/admin/banners/upload`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...getAuthHeader() },
+          body: JSON.stringify({ base64: compressedDataUrl, prefix: slotType.toLowerCase().replace(/[^a-z0-9]/g, "-").slice(0, 18) || "banner" }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.url) return data.url;
+        }
+        return compressedDataUrl;
+      }
+
+      const fd = new FormData();
+      fd.append("file", fileOrUrl);
+      const res = await fetch(`${API_BASE}/admin/banners/upload`, {
+        method: "POST",
+        headers: getAuthHeader(),
+        body: fd,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.url) return data.url;
+      }
+      return compressedDataUrl || "";
+    } catch (err) {
+      console.error("Failed to upload banner media to backend:", err);
+      return "";
     }
   };
 
@@ -243,12 +318,7 @@ export default function ValobasaAdminPanel() {
     });
   };
 
-  const [heroBanners, setHeroBanners] = useState<any[]>(() => {
-    if (typeof window !== "undefined") {
-      return getFrontendHeroBanners();
-    }
-    return DEFAULT_HERO_BANNERS_LIST;
-  });
+  const [heroBanners, setHeroBanners] = useState<any[]>([]);
   const [loadingHeroBanners, setLoadingHeroBanners] = useState(false);
   const [heroBannerForm, setHeroBannerForm] = useState({
     title: "",
@@ -469,6 +539,235 @@ export default function ValobasaAdminPanel() {
       setOrderActionLoading(null);
     }
   };
+
+  // Staff Activation Query State (?action=activate&token=...)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [activationToken, setActivationToken] = useState<string>("");
+  const [activationPassword, setActivationPassword] = useState<string>("");
+  const [activationConfirmPassword, setActivationConfirmPassword] = useState<string>("");
+  const [activationLoading, setActivationLoading] = useState(false);
+  const [activationMessage, setActivationMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const handleActivateStaffAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activationToken) return;
+    if (activationPassword.length < 8) {
+      setActivationMessage({ type: "error", text: "Password must be at least 8 characters long." });
+      return;
+    }
+    if (activationPassword !== activationConfirmPassword) {
+      setActivationMessage({ type: "error", text: "Passwords do not match." });
+      return;
+    }
+    setActivationLoading(true);
+    setActivationMessage(null);
+    try {
+      const res = await fetch(`${API_BASE}/auth/activate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: activationToken, password: activationPassword })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setActivationMessage({ type: "success", text: data.message || "Account activated! You can now log in below." });
+        setActivationPassword("");
+        setActivationConfirmPassword("");
+      } else {
+        setActivationMessage({ type: "error", text: data.error || "Activation link invalid or expired." });
+      }
+    } catch (err: any) {
+      setActivationMessage({ type: "error", text: err?.message || "Network error during activation." });
+    } finally {
+      setActivationLoading(false);
+    }
+  };
+
+  // Orders Table 3-dot Dropdown + Calendar / Note / Cancel Modals State
+  const [scheduleModalOrder, setScheduleModalOrder] = useState<any | null>(null);
+  const [noteModalOrder, setNoteModalOrder] = useState<any | null>(null);
+  const [cancelModalOrder, setCancelModalOrder] = useState<any | null>(null);
+  const [dropdownBusyOrderId, setDropdownBusyOrderId] = useState<string | null>(null);
+  const [orderTableToast, setOrderTableToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const showOrderToast = (type: "success" | "error", text: string) => {
+    setOrderTableToast({ type, text });
+    setTimeout(() => {
+      setOrderTableToast((prev) => (prev?.text === text ? null : prev));
+    }, 5000);
+  };
+
+  const applyUpdatedOrderState = (updatedOrder: any) => {
+    if (!updatedOrder || !updatedOrder.id) return;
+    setOrders((prev) => prev.map((row) => (row.id === updatedOrder.id ? { ...row, ...updatedOrder } : row)));
+    setSelectedOrderDetails((prev: any) => (prev && prev.id === updatedOrder.id ? { ...prev, ...updatedOrder } : prev));
+  };
+
+  const handleConfirmScheduleModal = async (payload: {
+    orderId: string;
+    scheduledDateIso: string;
+    deliveryTimeSlot: string;
+    scheduleNotes: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/orders/${payload.orderId}/schedule`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
+        body: JSON.stringify({
+          scheduledDate: payload.scheduledDateIso,
+          deliveryTimeSlot: payload.deliveryTimeSlot,
+          scheduleNotes: payload.scheduleNotes || undefined,
+          adminName: user?.name || "Admin"
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || "Failed to schedule order." };
+      }
+      if (data.order) applyUpdatedOrderState(data.order);
+      showOrderToast("success", data.message || "Delivery schedule saved.");
+      fetchAdminOrders(true);
+      if (selectedOrderDetails?.id === payload.orderId) fetchOrderActivities(payload.orderId);
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "Network error while scheduling." };
+    }
+  };
+
+  const handleSaveOrderNote = async (orderId: string, note: string, isCustomerVisible: boolean): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/orders/${orderId}/note`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
+        body: JSON.stringify({ note, isCustomerVisible, adminName: user?.name || "Admin" })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || "Failed to save note." };
+      }
+      if (data.order) applyUpdatedOrderState(data.order);
+      showOrderToast("success", isCustomerVisible ? "Customer-visible update note saved." : "Internal admin note saved.");
+      fetchAdminOrders(true);
+      if (selectedOrderDetails?.id === orderId) fetchOrderActivities(orderId);
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "Network error saving note." };
+    }
+  };
+
+  const handleConfirmOrderCancel = async (orderId: string, reason: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const res = await fetch(`${API_BASE}/orders/${orderId}/status`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...getAuthHeader(activeToken) },
+        body: JSON.stringify({ status: "Cancelled", notes: reason, adminName: user?.name || "Admin" })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || "Failed to cancel order." };
+      }
+      if (data.order) applyUpdatedOrderState(data.order);
+      showOrderToast("success", "Order cancelled cleanly.");
+      fetchAdminOrders(true);
+      if (selectedOrderDetails?.id === orderId) fetchOrderActivities(orderId);
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "Network error cancelling order." };
+    }
+  };
+
+  const handleDropdownOrderAction = async (order: any, action: OrderDropdownActionType) => {
+    if (!order || !order.id) return;
+    if (action === "VIEW_DETAILS") {
+      setSelectedOrderDetails(order);
+      return;
+    }
+    if (action === "PRINT_VOUCHER") {
+      setSelectedVoucherOrder(order);
+      return;
+    }
+    if (action === "SCHEDULE") {
+      setScheduleModalOrder(order);
+      return;
+    }
+    if (action === "ADD_NOTE") {
+      setNoteModalOrder(order);
+      return;
+    }
+    if (action === "CANCEL") {
+      setCancelModalOrder(order);
+      return;
+    }
+    if (action === "SEND_PATHAO") {
+      await handleSendCourier(order.id, "pathao");
+      return;
+    }
+
+    setDropdownBusyOrderId(order.id);
+    try {
+      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const headers = { "Content-Type": "application/json", ...getAuthHeader(activeToken) };
+      let res: Response;
+      if (action === "CALL") {
+        res = await fetch(`${API_BASE}/orders/${order.id}/call-attempt`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ action: "START_CALLING", adminName: user?.name || "Admin" })
+        });
+      } else if (action === "NO_ANSWER") {
+        res = await fetch(`${API_BASE}/orders/${order.id}/call-attempt`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ action: "NO_ANSWER", adminName: user?.name || "Admin" })
+        });
+      } else if (action === "CONFIRM_DETAILS") {
+        res = await fetch(`${API_BASE}/orders/${order.id}/confirm`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ confirmedBy: user?.name || "Admin", notes: "Confirmed via admin actions menu" })
+        });
+      } else {
+        const nextStatusMap: Record<string, string> = {
+          MARK_PROCESSING: "Processing",
+          MARK_DELIVERED: "Delivered",
+          HOLD: "On Hold"
+        };
+        const nextStatus = nextStatusMap[action];
+        res = await fetch(`${API_BASE}/orders/${order.id}/status`, {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({
+            status: nextStatus,
+            notes: `Status updated to ${nextStatus} by ${user?.name || "Admin"}`,
+            adminName: user?.name || "Admin"
+          })
+        });
+      }
+      const data = await res.json();
+      if (res.ok) {
+        if (data.order) applyUpdatedOrderState(data.order);
+        const msg =
+          action === "CALL" ? "Order marked as Calling." :
+            action === "NO_ANSWER" ? `Recorded No Answer (${data.callAttempts || data.order?.callAttempts || 1} total).` :
+              action === "CONFIRM_DETAILS" ? "Order Confirmed." :
+                action === "MARK_PROCESSING" ? "Order marked as Processing." :
+                  action === "MARK_DELIVERED" ? "Order marked as Delivered." :
+                    action === "HOLD" ? "Order placed On Hold." :
+                      "Order updated.";
+        showOrderToast("success", msg);
+        fetchAdminOrders(true);
+      } else {
+        showOrderToast("error", data.error || "Failed to update order.");
+      }
+    } catch (err: any) {
+      showOrderToast("error", err?.message || "Network error updating order.");
+    } finally {
+      setDropdownBusyOrderId(null);
+    }
+  };
+
   const [viewingTopProduct, setViewingTopProduct] = useState<any | null>(null);
   const [damagedProductsLog, setDamagedProductsLog] = useState<any[]>(() => {
     if (typeof window !== "undefined") {
@@ -477,10 +776,7 @@ export default function ValobasaAdminPanel() {
         if (saved) return JSON.parse(saved);
       } catch (e) { }
     }
-    return [
-      { id: "dmg-1", productName: "Himalaya Brightening Body Lotion 200ml", qty: 2, type: "Damaged in Shipping", lossAmount: 580, date: "2026-07-28" },
-      { id: "dmg-2", productName: "Differin Restorative Night Moisturizer", qty: 1, type: "Customer Return (Open Seal)", lossAmount: 2600, date: "2026-07-29" },
-    ];
+    return [];
   });
 
   const saveDamagedProductsLog = (logs: any[]) => {
@@ -551,7 +847,7 @@ export default function ValobasaAdminPanel() {
   const [userRoleFilter, setUserRoleFilter] = useState("ALL");
   const [userStatusFilter, setUserStatusFilter] = useState("ALL");
   const [showAddUserModal, setShowAddUserModal] = useState(false);
-  const [addUserForm, setAddUserForm] = useState({ name: "", email: "", password: "", phone: "", role: "Customer", status: "Active", points: "0", avatarUrl: "" });
+  const [addUserForm, setAddUserForm] = useState<any>({ name: "", email: "", password: "", phone: "", role: "Customer", status: "Active", points: "0", avatarUrl: "", permissions: [] as string[] });
 
   // Careers / Join Our Team State
   const [careersJobsList, setCareersJobsList] = useState<any[]>([]);
@@ -632,14 +928,16 @@ export default function ValobasaAdminPanel() {
   const handlePurgeLiteSpeedCache = async () => {
     setIsPurgingLiteSpeed(true);
     try {
-      const res = await purgeLiteSpeedCache();
+      const activeTok = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : null);
+      const res = await purgeLiteSpeedCache(activeTok, "all");
+      clearAllCache();
       if (res.success) {
-        alert("⚡ LiteSpeed Cache Purged Successfully!\nAll visitors will immediately receive the latest updated content.");
+        alert(`✅ ${res.message}`);
       } else {
-        alert("LiteSpeed Purge Status: " + (res.message || "Purge signal completed."));
+        alert(`❌ LiteSpeed Purge Failed: ${res.message || "Unable to complete cache purge."}`);
       }
     } catch (e: any) {
-      alert("Purge signal sent to LiteSpeed web server.");
+      alert(`❌ LiteSpeed Purge Error: ${e?.message || "Network or timeout failure"}`);
     } finally {
       setIsPurgingLiteSpeed(false);
     }
@@ -700,6 +998,20 @@ export default function ValobasaAdminPanel() {
       sortOrder: 4,
       section: "📢 Wide Banner",
       desktopSize: "1200 x 300 px (4:1)"
+    },
+    // ✨ New Arrivals Wide Card (Directly Above New Arrivals & Trending)
+    {
+      id: "new-arrivals-wide-banner",
+      title: "New Arrivals Wide Banner",
+      page: "New Arrivals Wide Card",
+      imageUrl: "/banners/new-arrivals-wide.jpg",
+      mobileImageUrl: "/banners/new-arrivals-wide.jpg",
+      tabletImageUrl: "/banners/new-arrivals-wide.jpg",
+      linkUrl: "/shop?sort=latest",
+      isActive: true,
+      sortOrder: 5,
+      section: "✨ New Arrivals Wide Card",
+      desktopSize: "1200 x 260 px (Wide Card)"
     },
     // 💎 Promotional Banner (Lux Royale Promo)
     {
@@ -1099,167 +1411,9 @@ export default function ValobasaAdminPanel() {
     return "600 x 600 px (1:1 Square)";
   };
 
-  const getDeletedBannerIds = (): string[] => {
-    if (typeof window === "undefined") return [];
-    try {
-      const stored = localStorage.getItem("gg_deleted_banner_ids");
-      return stored ? JSON.parse(stored) : [];
-    } catch (e) {
-      return [];
-    }
-  };
-
-  const getFrontendHomeBanners = (): any[] => {
-    if (typeof window === "undefined") return [];
-    try {
-      const stored = localStorage.getItem("gg_frontend_home_banners");
-      return stored ? JSON.parse(stored) : [];
-    } catch (e) {
-      return [];
-    }
-  };
-
-  const saveFrontendHomeBanners = (bannersList: any[]) => {
-    if (typeof window === "undefined") return;
-    try {
-      // 1. Unlimited persistent client storage in IndexedDB
-      idbSet("gg_frontend_home_banners", bannersList);
-
-      // 2. Clear old duplicate cache keys to keep localStorage healthy
-      localStorage.removeItem("gg_admin_banners_cache");
-      localStorage.removeItem("gg_synced_homepage_banners");
-
-      // 3. Save to localStorage
-      localStorage.setItem("gg_frontend_home_banners", JSON.stringify(bannersList));
-    } catch (e) {
-      console.warn("LocalStorage full, saved safely in IndexedDB:", e);
-      try {
-        Object.keys(localStorage).forEach(k => {
-          if (k.startsWith("gg_cache_")) localStorage.removeItem(k);
-        });
-        localStorage.setItem("gg_frontend_home_banners", JSON.stringify(bannersList));
-      } catch (_) { }
-    } finally {
-      window.dispatchEvent(new Event("gg_home_banners_updated"));
-      window.dispatchEvent(new Event("storage"));
-    }
-  };
-
-  const mergeBannersWithMaster = (userBanners: any[] = []) => {
-    const deletedIds = getDeletedBannerIds();
-    const frontendBanners = userBanners.length > 0 ? userBanners : getFrontendHomeBanners();
-    const frontendHeroBanners = getFrontendHeroBanners();
-    const map = new Map<string, any>();
-
-    // 1. Initial slots from master (all 35 canonical slots) - Always keep all slots visible in admin
-    MASTER_HOMEPAGE_BANNERS.forEach((item) => {
-      const isDeleted = deletedIds.includes(item.id) || deletedIds.includes(item.page);
-      map.set(item.id, {
-        ...item,
-        imageUrl: isDeleted ? "" : item.imageUrl,
-        mobileImageUrl: isDeleted ? "" : item.mobileImageUrl,
-        tabletImageUrl: isDeleted ? "" : item.tabletImageUrl,
-      });
-    });
-
-    // 2. Overlay any frontend hero banners (uploaded in Hero section)
-    frontendHeroBanners.forEach((hb: any, idx: number) => {
-      if (!hb) return;
-      const heroId = hb.id || `hero-slide-${idx + 1}`;
-      const isDeleted = deletedIds.includes(heroId);
-      const existing = map.get(heroId) || {};
-      map.set(heroId, {
-        ...existing,
-        id: heroId,
-        title: hb.title || existing.title || `Hero Slide ${idx + 1}`,
-        page: "Hero Slides",
-        imageUrl: isDeleted ? "" : (hb.mediaUrl || hb.imageUrl || hb.img || existing.imageUrl || ""),
-        mobileImageUrl: isDeleted ? "" : (hb.mobileImageUrl || hb.mediaUrl || hb.imageUrl || hb.img || existing.mobileImageUrl || ""),
-        tabletImageUrl: isDeleted ? "" : (hb.tabletImageUrl || hb.mediaUrl || hb.imageUrl || hb.img || existing.tabletImageUrl || ""),
-        linkUrl: hb.ctaLink || hb.linkUrl || hb.link || existing.linkUrl || "/shop",
-        isActive: hb.isActive !== false,
-        sortOrder: hb.order || idx + 1,
-        mediaType: hb.mediaType || "image",
-        section: "🎬 Hero Slides",
-        desktopSize: "1920 x 600 px (3.2:1)"
-      });
-    });
-
-    // 3. Overlay frontend home banners (by EXACT slot ID or page matching)
-    frontendBanners.forEach((b: any) => {
-      if (!b || !b.id) return;
-      const isDeleted = deletedIds.includes(b.id) || (b.page && deletedIds.includes(b.page));
-
-      // Normalize legacy slot IDs to avoid duplicate items
-      let resolvedId = b.id;
-      const bPageLower = (b.page || "").toLowerCase().trim();
-      const bIdLower = (b.id || "").toLowerCase().trim();
-
-      if (bIdLower === "cat-makeup" || bIdLower === "catcardmakeup" || bPageLower.includes("makeup") || bPageLower.includes("cosmetic")) resolvedId = "cat-card-makeup";
-      else if (bIdLower === "cat-skincare" || bIdLower === "cat-skin" || bIdLower === "catcardskin" || bPageLower.includes("skin")) resolvedId = "cat-card-skin";
-      else if (bIdLower === "cat-haircare" || bIdLower === "cat-hair" || bIdLower === "catcardhair" || bPageLower.includes("hair")) resolvedId = "cat-card-hair";
-      else if (bIdLower === "cat-mombaby" || bIdLower === "cat-mom-baby" || bIdLower === "catcardmombaby" || bPageLower.includes("mom")) resolvedId = "cat-card-mom-baby";
-      else if (bIdLower === "cat-fragrance" || bIdLower === "catcardfragrance" || bPageLower.includes("fragran") || bPageLower.includes("fregnan") || bPageLower.includes("perfume")) resolvedId = "cat-card-fragrance";
-      else if (bIdLower === "cat-undergarments" || bIdLower === "catcardundergarments" || bPageLower.includes("undergarment")) resolvedId = "cat-card-undergarments";
-      else if (bIdLower === "cat-accessories" || bIdLower === "cat-personal-care" || bIdLower === "catcardpersonalcare" || bPageLower.includes("personal") || bPageLower.includes("bath")) resolvedId = "cat-card-personal-care";
-      else if (bIdLower === "cat-kbeauty" || bIdLower === "cat-combo" || bIdLower === "catcardcombo" || bPageLower.includes("combo")) resolvedId = "cat-card-combo";
-
-      if (map.has(resolvedId)) {
-        const existing = map.get(resolvedId);
-        map.set(resolvedId, {
-          ...existing,
-          ...b,
-          id: resolvedId,
-          imageUrl: isDeleted ? "" : (b.imageUrl ?? existing.imageUrl),
-          mobileImageUrl: isDeleted ? "" : (b.mobileImageUrl ?? existing.mobileImageUrl),
-          tabletImageUrl: isDeleted ? "" : (b.tabletImageUrl ?? existing.tabletImageUrl),
-        });
-        return;
-      }
-
-      const matchedMaster = MASTER_HOMEPAGE_BANNERS.find(
-        (m) => m.page.toLowerCase().trim() === (b.page || "").toLowerCase().trim() ||
-               m.id.toLowerCase().trim() === resolvedId.toLowerCase().trim()
-      );
-      if (matchedMaster) {
-        const existing = map.get(matchedMaster.id) || matchedMaster;
-        map.set(matchedMaster.id, {
-          ...existing,
-          ...b,
-          id: matchedMaster.id,
-          imageUrl: isDeleted ? "" : (b.imageUrl ?? existing.imageUrl),
-          mobileImageUrl: isDeleted ? "" : (b.mobileImageUrl ?? existing.mobileImageUrl),
-          tabletImageUrl: isDeleted ? "" : (b.tabletImageUrl ?? existing.tabletImageUrl),
-        });
-        return;
-      }
-
-      if (!isDeleted) {
-        map.set(b.id, b);
-      }
-    });
-
-    return Array.from(map.values());
-  };
-
-  // Banners (Desktop, Mobile, Tablet) - 100% Frontend Persistent
-  const [banners, setBanners] = useState<any[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const frontendStored = localStorage.getItem("gg_frontend_home_banners");
-        if (frontendStored) {
-          const parsed = JSON.parse(frontendStored);
-          if (Array.isArray(parsed) && parsed.length > 0) return mergeBannersWithMaster(parsed);
-        }
-        const cached = localStorage.getItem("gg_admin_banners_cache");
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) return mergeBannersWithMaster(parsed);
-        }
-      } catch (e) { }
-    }
-    return mergeBannersWithMaster([]);
-  });
+  // Banners (Single Source of Truth from Backend Database)
+  const [banners, setBanners] = useState<any[]>([]);
+  const [bannerPreviewMode, setBannerPreviewMode] = useState<"desktop" | "mobile">("desktop");
 
   // State for detected image dimensions (Actual Image Size display)
   const [loadedDimensions, setLoadedDimensions] = useState<Record<string, { width: number; height: number }>>({});
@@ -1456,6 +1610,65 @@ export default function ValobasaAdminPanel() {
   const [brandSearchQuery, setBrandSearchQuery] = useState("");
   const [brandCurrentPage, setBrandCurrentPage] = useState(1);
   const [brandPageSize, setBrandPageSize] = useState<number | "All">(50);
+  const [categorySearchQuery, setCategorySearchQuery] = useState("");
+  const [hoverQuickScope, setHoverQuickScope] = useState<"products" | "brands" | "categories" | "productFormBrand" | "productFormCategory" | null>(null);
+  const [hoverQuickQuery, setHoverQuickQuery] = useState("");
+  const [imageDimsMap, setImageDimsMap] = useState<Record<string, { w: number; h: number }>>({});
+  const recordImgDim = (key: string, img: HTMLImageElement | null) => {
+    const w = img?.naturalWidth || 0;
+    const h = img?.naturalHeight || 0;
+    if (!w || !h) return;
+    setImageDimsMap((prev) => (prev[key]?.w === w && prev[key]?.h === h ? prev : { ...prev, [key]: { w, h } }));
+  };
+  const renderDimBadge = (key: string, target?: string) => {
+    const d = imageDimsMap[key];
+    return (
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "4px", alignItems: "center" }}>
+        {d && (
+          <span style={{ fontSize: "10px", fontWeight: "800", backgroundColor: "#ecfdf5", color: "#047857", border: "1px solid #a7f3d0", padding: "1px 6px", borderRadius: "4px", fontFamily: "monospace" }}>
+            {d.w}×{d.h} px
+          </span>
+        )}
+        {target && (
+          <span style={{ fontSize: "10px", fontWeight: "700", backgroundColor: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe", padding: "1px 6px", borderRadius: "4px" }}>
+            Target: {target}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  useEffect(() => {
+    if (!hoverQuickScope) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const activeTag = (document.activeElement?.tagName || "").toLowerCase();
+      if (activeTag === "input" || activeTag === "textarea") return;
+
+      if (e.key === "Escape") {
+        setHoverQuickQuery("");
+        return;
+      }
+      if (e.key === "Backspace") {
+        e.preventDefault();
+        setHoverQuickQuery((prev) => prev.slice(0, -1));
+        return;
+      }
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (activeTag === "select") e.preventDefault();
+        setHoverQuickQuery((prev) => prev + e.key);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hoverQuickScope]);
+
+  const matchesPrefixOrWord = (label: string | undefined | null, query: string) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const lower = String(label || "").toLowerCase().trim();
+    if (lower.startsWith(q)) return true;
+    return lower.split(/[\s/&›-]+/).some((part) => part.startsWith(q));
+  };
   const [inventorySearch, setInventorySearch] = useState("");
   const [editingInventoryId, setEditingInventoryId] = useState<string | null>(null);
   const [inventoryPrices, setInventoryPrices] = useState<{ [key: string]: { costPrice: number; price: number; discountPrice: number; stock: number } }>({});
@@ -1844,14 +2057,17 @@ export default function ValobasaAdminPanel() {
           });
           const fbData = await fallbackRes.json();
           if (fallbackRes.ok && fbData.token && fbData.user) {
-            const userRole = (fbData.user.role || "").toLowerCase();
-            if (["superadmin", "manager", "salesman", "admin"].includes(userRole)) {
+            const normRole = normalizeUiRole(fbData.user.role);
+            if (normRole !== "Customer" && normRole !== "User") {
               sessionStorage.setItem("glowgoodly_admin_session", "active");
               sessionStorage.removeItem("glowgoodly_admin_logged_out");
               localStorage.setItem("glowgoodly_token", fbData.token);
               localStorage.setItem("glowgoodly_user", JSON.stringify(fbData.user));
               localStorage.setItem("gg_token", fbData.token);
               localStorage.setItem("gg_user", JSON.stringify(fbData.user));
+              if (Array.isArray(fbData.user.permissions)) {
+                setUserPermissions(fbData.user.permissions);
+              }
               if (login) login(fbData.user, fbData.token);
               setIsAdmin(true);
               setActiveTab("dashboard");
@@ -1873,6 +2089,14 @@ export default function ValobasaAdminPanel() {
   useEffect(() => {
     setMounted(true);
     if (typeof window === "undefined") return;
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const act = sp.get("action");
+      const tok = sp.get("token");
+      if (act === "activate" && tok) {
+        setActivationToken(tok);
+      }
+    } catch { }
     const savedToken = localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token");
     const savedUserStr = localStorage.getItem("glowgoodly_user") || localStorage.getItem("gg_user");
     const isLoggedOut = sessionStorage.getItem("glowgoodly_admin_logged_out") === "true";
@@ -1882,14 +2106,39 @@ export default function ValobasaAdminPanel() {
       try { savedUser = JSON.parse(savedUserStr); } catch (e) { }
     }
 
-    const userRole = (savedUser?.role || "").toLowerCase();
-    const isAdminRole = ["superadmin", "manager", "salesman", "admin"].includes(userRole);
+    const normRole = normalizeUiRole(savedUser?.role);
+    const isAdminRole = Boolean(savedUser?.role) && normRole !== "Customer" && normRole !== "User";
     const isSessionActive = sessionStorage.getItem("glowgoodly_admin_session") === "active";
 
     if (savedUser && isAdminRole && savedToken) {
       sessionStorage.setItem("glowgoodly_admin_session", "active");
       sessionStorage.removeItem("glowgoodly_admin_logged_out");
       setIsAdmin(true);
+      if (Array.isArray(savedUser.permissions)) {
+        setUserPermissions(savedUser.permissions);
+      }
+      // Refresh live role & permissions from /api/auth/me
+      fetch(`${API_BASE}/auth/me`, { headers: getAuthHeader(savedToken) })
+        .then(async (r) => {
+          if (r.status === 401 || r.status === 403) {
+            setIsAdmin(false);
+            if (logout) logout();
+            return;
+          }
+          if (r.ok) {
+            const d = await r.json();
+            if (d?.user) {
+              if (Array.isArray(d.user.permissions)) {
+                setUserPermissions(d.user.permissions);
+              }
+              try {
+                localStorage.setItem("glowgoodly_user", JSON.stringify(d.user));
+                localStorage.setItem("gg_user", JSON.stringify(d.user));
+              } catch { }
+            }
+          }
+        })
+        .catch(() => { });
     } else if (isSessionActive && (token || savedToken)) {
       setIsAdmin(true);
     } else if (isLoggedOut) {
@@ -1993,40 +2242,57 @@ export default function ValobasaAdminPanel() {
     }
   };
 
-  const fetchAdminBanners = async (bypass: boolean = false) => {
+  const fetchAdminBanners = async (_bypass: boolean = false) => {
     try {
-      const frontendList = getFrontendHomeBanners();
-      const merged = mergeBannersWithMaster(frontendList);
-      setBanners(merged);
       if (typeof window !== "undefined") {
-        idbGet("gg_frontend_home_banners").then((idbList) => {
-          if (Array.isArray(idbList) && idbList.length > 0) {
-            setBanners(mergeBannersWithMaster(idbList));
-          }
-        });
+        try {
+          localStorage.removeItem("gg_frontend_home_banners");
+          localStorage.removeItem("gg_frontend_hero_banners");
+          localStorage.removeItem("gg_deleted_banner_ids");
+          localStorage.removeItem("gg_synced_homepage_banners");
+          localStorage.removeItem("gg_admin_banners_cache");
+        } catch (_) { }
+      }
+      const res = await fetch(`${API_BASE}/admin/banners?t=${Date.now()}`, {
+        headers: getAuthHeader(),
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          const deduped = dedupeBannersList(data);
+          setBanners(deduped);
+          const heroes = deduped
+            .filter((b: any) => (b.page || "").toLowerCase() === "hero slides" || String(b.id || "").startsWith("hero-"))
+            .map((b: any, idx: number) => ({
+              ...b,
+              mediaUrl: b.imageUrl || b.mediaUrl || "",
+              ctaLink: b.linkUrl || "/shop",
+              order: Number(b.sortOrder) || idx + 1,
+            }));
+          setHeroBanners(heroes);
+        }
       }
     } catch (e) {
-      console.warn("Could not load admin banners:", e);
-      setBanners(mergeBannersWithMaster(getFrontendHomeBanners()));
+      console.warn("Could not load admin banners from backend:", e);
     }
   };
 
-  const fetchHeroBanners = async (bypass: boolean = false) => {
+  const fetchHeroBanners = async (_bypass: boolean = false) => {
     try {
       setLoadingHeroBanners(true);
-      const frontendHeroList = getFrontendHeroBanners();
-      if (frontendHeroList.length > 0) {
-        setHeroBanners(frontendHeroList);
-      }
-      if (typeof window !== "undefined") {
-        idbGet("gg_frontend_hero_banners").then((idbHero) => {
-          if (Array.isArray(idbHero) && idbHero.length > 0) {
-            setHeroBanners(idbHero);
-          }
-        });
+      const res = await fetch(`${API_BASE}/admin/hero-banners?t=${Date.now()}`, {
+        headers: getAuthHeader(),
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setHeroBanners(data);
+        }
       }
     } catch (e) {
-      console.warn("Could not load hero banners:", e);
+      console.warn("Could not load hero banners from backend:", e);
     } finally {
       setLoadingHeroBanners(false);
     }
@@ -2280,7 +2546,8 @@ export default function ValobasaAdminPanel() {
 
     const map = new Map<string, { id: string; name: string; brandName: string; unitsSold: number; totalRevenue: number; image: string; price: number; costPrice: number; stock: number }>();
     orders.forEach(o => {
-      (o.orderItems || []).forEach((item: any) => {
+      if ((o.orderStatus || o.status || "").toLowerCase() === "cancelled") return;
+      (o.orderItems || o.items || []).forEach((item: any) => {
         const pName = item.productName || "Product";
         const existing = map.get(pName) || {
           id: item.id || pName,
@@ -2611,8 +2878,16 @@ export default function ValobasaAdminPanel() {
         body: JSON.stringify(updatePayload)
       });
       if (res.ok) {
-        const data = await res.json();
-        alert("User details & avatar updated successfully!");
+        const d = await res.json();
+        if (Array.isArray(updatePayload.permissions)) {
+          await fetch(`${API_BASE}/admin/users/${userId}/permissions`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", ...getAuthHeader() },
+            body: JSON.stringify({ permissions: updatePayload.permissions, role: updatePayload.role, status: updatePayload.status }),
+          }).catch(() => null);
+        }
+        const data = d;
+        alert("User details, role & permissions updated successfully!");
 
         // Update logged in user state & localStorage if editing own account
         if (user && (user.id === userId || user.email === updatePayload.email)) {
@@ -2942,33 +3217,30 @@ export default function ValobasaAdminPanel() {
 
   const handleDesktopImageUpload = async (fileOrUrl: File | string, currentSlotPage?: string) => {
     setIsResizingBanner(true);
-    setAutoResizeStatus("⚡ Auto-generating responsive Mobile & Tablet sizes from Desktop image...");
+    setAutoResizeStatus("⚡ Uploading & optimizing banner image to backend server...");
     try {
-      const pageType = (currentSlotPage || bannerForm.page || "").toLowerCase();
-      const titleType = (bannerForm.title || "").toLowerCase();
-
       const slot = currentSlotPage || bannerForm.page || "hero";
-      const optimized = await compressBannerImage(fileOrUrl, slot);
-      if (optimized) {
+      const uploadedUrl = await uploadBannerMediaToBackend(fileOrUrl, slot);
+      if (uploadedUrl) {
         setBannerForm((prev) => ({
           ...prev,
-          imageUrl: optimized,
-          mobileImageUrl: optimized,
-          tabletImageUrl: optimized
+          imageUrl: uploadedUrl,
+          mobileImageUrl: uploadedUrl,
+          tabletImageUrl: uploadedUrl
         }));
-        setAutoResizeStatus("✓ Image optimized & ready to save!");
+        setAutoResizeStatus("✓ Uploaded to backend & ready to publish!");
         setTimeout(() => setAutoResizeStatus(""), 4000);
-        return { desktop: optimized, mobile: optimized, tablet: optimized };
+        return { desktop: uploadedUrl, mobile: uploadedUrl, tablet: uploadedUrl };
       }
     } catch (err) {
-      console.error("Auto-resize error:", err);
-      setAutoResizeStatus("⚠️  Error auto-resizing image.");
+      console.error("Upload/auto-resize error:", err);
+      setAutoResizeStatus("⚠️ Error uploading banner image.");
     } finally {
       setIsResizingBanner(false);
     }
   };
 
-  // Dynamic Hero Banner Handlers
+  // Dynamic Hero Banner Handlers (Synced with Backend Database)
   const handleHeroFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -3006,67 +3278,37 @@ export default function ValobasaAdminPanel() {
     }
     try {
       setIsUploadingHero(true);
-      let finalMediaUrl = heroBannerForm.mediaPreview;
-      if (heroBannerForm.mediaType === "image" && (heroBannerForm.mediaFile || heroBannerForm.mediaPreview)) {
-        const compressed = await compressHeroImage(heroBannerForm.mediaFile || heroBannerForm.mediaPreview);
-        if (compressed) finalMediaUrl = compressed;
+      const fd = new FormData();
+      fd.append("title", heroBannerForm.title || "GlowGoodly Hero Banner");
+      fd.append("subtitle", heroBannerForm.subtitle || "");
+      fd.append("ctaLink", heroBannerForm.ctaLink || "/shop");
+      fd.append("order", String(Number(heroBannerForm.order) || (heroBanners.length + 1)));
+      fd.append("isActive", String(heroBannerForm.isActive !== false));
+      if (heroBannerForm.mediaFile) {
+        fd.append("mediaFile", heroBannerForm.mediaFile);
+      } else if (heroBannerForm.mediaPreview.startsWith("data:")) {
+        fd.append("mediaBase64", heroBannerForm.mediaPreview);
+      } else {
+        fd.append("mediaUrl", heroBannerForm.mediaPreview);
       }
 
-      const newSlide = {
-        id: `hero-slide-${Date.now()}`,
-        title: heroBannerForm.title || "GlowGoodly Hero Banner",
-        subtitle: heroBannerForm.subtitle || "",
-        ctaLink: heroBannerForm.ctaLink || "/shop",
-        order: Number(heroBannerForm.order) || (heroBanners.length + 1),
-        isActive: heroBannerForm.isActive !== false,
-        mediaType: heroBannerForm.mediaType || "image",
-        mediaUrl: finalMediaUrl,
-        imageUrl: finalMediaUrl,
-        mobileImageUrl: finalMediaUrl,
-        tabletImageUrl: finalMediaUrl,
-        updatedAt: Date.now()
-      };
+      const res = await fetch(`${API_BASE}/admin/hero-banners`, {
+        method: "POST",
+        headers: getAuthHeader(),
+        body: fd,
+      });
 
-      // 1. Remove from deleted IDs
-      if (typeof window !== "undefined") {
-        try {
-          const stored = localStorage.getItem("gg_deleted_banner_ids");
-          if (stored) {
-            const arr: string[] = JSON.parse(stored);
-            localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(arr.filter(x => x !== newSlide.id && x !== newSlide.title)));
-          }
-        } catch (_) { }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || `Server returned ${res.status}`);
       }
 
-      // 2. Save directly in frontend hero banners store
-      const currentHeroList = getFrontendHeroBanners();
-      const updatedHeroList = [newSlide, ...currentHeroList.filter((b: any) => b && b.id !== newSlide.id)];
-      saveFrontendHeroBanners(updatedHeroList);
-      setHeroBanners(updatedHeroList);
-
-      // 3. Also mirror into frontend home banners store
-      const currentHomeBanners = getFrontendHomeBanners();
-      const heroMasterItem = {
-        id: newSlide.id,
-        title: newSlide.title,
-        imageUrl: newSlide.imageUrl,
-        mobileImageUrl: newSlide.imageUrl,
-        tabletImageUrl: newSlide.imageUrl,
-        linkUrl: newSlide.ctaLink,
-        page: "Hero Slides",
-        isActive: newSlide.isActive,
-        sortOrder: newSlide.order,
-        updatedAt: Date.now()
-      };
-      const updatedHomeBanners = [heroMasterItem, ...currentHomeBanners.filter((b: any) => b && b.id !== newSlide.id)];
-      saveFrontendHomeBanners(updatedHomeBanners);
-      setBanners(mergeBannersWithMaster(updatedHomeBanners));
-
+      await fetchAdminBanners(true);
       setHeroBannerForm({
         title: "",
         subtitle: "",
         ctaLink: "/shop",
-        order: updatedHeroList.length + 1,
+        order: heroBanners.length + 2,
         isActive: true,
         mediaFile: null,
         mediaPreview: "",
@@ -3075,7 +3317,7 @@ export default function ValobasaAdminPanel() {
 
       clearAllCache();
       triggerGlobalDataSync();
-      alert(`🎉 Hero Banner "${newSlide.title}" uploaded & saved in frontend successfully!\n\nHomepage Hero slider will display this slide immediately.`);
+      alert("🎉 Hero Banner uploaded & saved in database successfully!\nHomepage Hero slider will display this slide immediately.");
     } catch (err: any) {
       alert(`Error uploading hero banner: ${err?.message || err}`);
     } finally {
@@ -3083,133 +3325,85 @@ export default function ValobasaAdminPanel() {
     }
   };
 
-  const handleToggleHeroBanner = (banner: any) => {
+  const handleToggleHeroBanner = async (banner: any) => {
     if (!banner) return;
     try {
-      const currentStatus = banner.isActive !== false;
-      const newStatus = !currentStatus;
-      const currentList = getFrontendHeroBanners();
-      const updatedList = currentList.map((b: any) => (b && b.id === banner.id) ? { ...b, isActive: newStatus, updatedAt: Date.now() } : b);
-      saveFrontendHeroBanners(updatedList);
-      setHeroBanners(updatedList);
-
-      // Also update home banners master list
-      const currentBanners = getFrontendHomeBanners();
-      const updatedBanners = currentBanners.map((b: any) => (b && b.id === banner.id) ? { ...b, isActive: newStatus, updatedAt: Date.now() } : b);
-      saveFrontendHomeBanners(updatedBanners);
-      setBanners(mergeBannersWithMaster(updatedBanners));
-
+      const newStatus = !(banner.isActive !== false);
+      const res = await fetch(`${API_BASE}/admin/hero-banners/${banner.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...getAuthHeader() },
+        body: JSON.stringify({ isActive: newStatus }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await fetchAdminBanners(true);
       clearAllCache();
       triggerGlobalDataSync();
     } catch (e) {
       console.error("Error updating hero banner status:", e);
+      alert("Could not update hero banner status.");
     }
   };
 
-  const handleDeleteHeroBanner = (banner: any) => {
+  const handleDeleteHeroBanner = async (banner: any) => {
     if (!banner) return;
-    if (!confirm(`Are you sure you want to delete Hero Banner "${banner.title || 'Untitled'}" from frontend?`)) return;
+    if (!confirm(`Are you sure you want to delete Hero Banner "${banner.title || 'Untitled'}" permanently?`)) return;
     try {
-      const currentList = getFrontendHeroBanners();
-      const updatedList = currentList.filter((b: any) => b && b.id !== banner.id && b.title !== banner.title);
-      saveFrontendHeroBanners(updatedList);
-      setHeroBanners(updatedList);
-
-      // Save deleted ID to gg_deleted_banner_ids
-      if (typeof window !== "undefined") {
-        try {
-          const stored = localStorage.getItem("gg_deleted_banner_ids");
-          const arr: string[] = stored ? JSON.parse(stored) : [];
-          if (!arr.includes(banner.id)) arr.push(banner.id);
-          localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(arr));
-        } catch (_) { }
-      }
-
-      // Also remove from gg_frontend_home_banners & banners
-      const currentBanners = getFrontendHomeBanners();
-      const updatedBanners = currentBanners.filter((b: any) => b && b.id !== banner.id && b.title !== banner.title);
-      saveFrontendHomeBanners(updatedBanners);
-      setBanners(mergeBannersWithMaster(updatedBanners));
-
+      const res = await fetch(`${API_BASE}/admin/hero-banners/${banner.id}`, {
+        method: "DELETE",
+        headers: getAuthHeader(),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await fetchAdminBanners(true);
       clearAllCache();
       triggerGlobalDataSync();
-      alert(`✓ Hero Banner "${banner.title || 'Untitled'}" deleted successfully from frontend!`);
-    } catch (e) {
-      alert("Error deleting hero banner.");
+      alert(`✓ Hero Banner "${banner.title || 'Untitled'}" deleted successfully from database!`);
+    } catch (e: any) {
+      alert(`Error deleting hero banner: ${e?.message || e}`);
     }
   };
 
   const handleHeroChangePicture = async (banner: any, file: File) => {
     if (!banner || !file) return;
     try {
-      const mime = file.type ? file.type.toLowerCase() : "";
-      const isVideo = mime.startsWith("video/") || file.name.endsWith(".mp4") || file.name.endsWith(".webm");
-      const isGif = mime === "image/gif" || file.name.endsWith(".gif");
-      const mediaType: "image" | "video" | "gif" = isVideo ? "video" : isGif ? "gif" : "image";
-
-      let finalMedia = "";
-      if (mediaType === "image") {
-        finalMedia = await compressHeroImage(file);
-      } else {
-        finalMedia = await new Promise<string>((res) => {
-          const reader = new FileReader();
-          reader.onload = (e) => res((e.target?.result as string) || "");
-          reader.readAsDataURL(file);
-        });
+      const fd = new FormData();
+      fd.append("mediaFile", file);
+      const res = await fetch(`${API_BASE}/admin/hero-banners/${banner.id}`, {
+        method: "PUT",
+        headers: getAuthHeader(),
+        body: fd,
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || `HTTP ${res.status}`);
       }
-
-      if (!finalMedia) return;
-
-      const currentList = getFrontendHeroBanners();
-      const idx = currentList.findIndex((b: any) => b && b.id === banner.id);
-      const updatedSlide = {
-        ...(idx >= 0 ? currentList[idx] : banner),
-        id: banner.id,
-        mediaType,
-        mediaUrl: finalMedia,
-        imageUrl: finalMedia,
-        mobileImageUrl: finalMedia,
-        tabletImageUrl: finalMedia,
-        updatedAt: Date.now()
-      };
-      const updatedList = currentList.map((b: any) => (b && b.id === banner.id) ? updatedSlide : b);
-      if (idx < 0) updatedList.unshift(updatedSlide);
-
-      saveFrontendHeroBanners(updatedList);
-      setHeroBanners(updatedList);
-
-      // Also update home banners master list
-      const currentBanners = getFrontendHomeBanners();
-      const updatedBanners = currentBanners.map((b: any) => (b && b.id === banner.id) ? { ...b, imageUrl: finalMedia, mobileImageUrl: finalMedia, tabletImageUrl: finalMedia, updatedAt: Date.now() } : b);
-      saveFrontendHomeBanners(updatedBanners);
-      setBanners(mergeBannersWithMaster(updatedBanners));
-
+      await fetchAdminBanners(true);
       clearAllCache();
       triggerGlobalDataSync();
-      alert(`✓ Picture updated for Hero Banner "${banner.title}" in frontend!\nHomepage hero slider will show new image immediately.`);
+      alert(`✓ Picture updated & saved for Hero Banner "${banner.title}"!\nHomepage hero slider will show the new image immediately.`);
     } catch (err: any) {
       alert(`Error changing hero picture: ${err?.message || err}`);
     }
   };
 
-  const handleHeroChangeLink = (banner: any) => {
+  const handleHeroChangeLink = async (banner: any) => {
     if (!banner) return;
     const newL = prompt(`Enter new destination URL / link for Hero Banner "${banner.title}":`, banner.ctaLink || banner.linkUrl || "/shop");
     if (newL !== null && newL.trim()) {
       const updatedUrl = newL.trim();
-      const currentList = getFrontendHeroBanners();
-      const updatedList = currentList.map((b: any) => (b && b.id === banner.id) ? { ...b, ctaLink: updatedUrl, linkUrl: updatedUrl, updatedAt: Date.now() } : b);
-      saveFrontendHeroBanners(updatedList);
-      setHeroBanners(updatedList);
-
-      const currentBanners = getFrontendHomeBanners();
-      const updatedBanners = currentBanners.map((b: any) => (b && b.id === banner.id) ? { ...b, linkUrl: updatedUrl, updatedAt: Date.now() } : b);
-      saveFrontendHomeBanners(updatedBanners);
-      setBanners(mergeBannersWithMaster(updatedBanners));
-
-      clearAllCache();
-      triggerGlobalDataSync();
-      alert(`✓ Link updated for Hero Banner "${banner.title}" in frontend!\n🔗 New URL: ${updatedUrl}`);
+      try {
+        const res = await fetch(`${API_BASE}/admin/hero-banners/${banner.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", ...getAuthHeader() },
+          body: JSON.stringify({ ctaLink: updatedUrl }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await fetchAdminBanners(true);
+        clearAllCache();
+        triggerGlobalDataSync();
+        alert(`✓ Link updated for Hero Banner "${banner.title}"!\n🔗 New URL: ${updatedUrl}`);
+      } catch (err: any) {
+        alert(`Error updating hero link: ${err?.message || err}`);
+      }
     }
   };
 
@@ -3229,20 +3423,16 @@ export default function ValobasaAdminPanel() {
                   1920 × 600 px
                 </span>
                 <span style={{ backgroundColor: "#dcfce7", color: "#166534", fontSize: "11px", fontWeight: "800", padding: "3px 8px", borderRadius: "6px" }}>
-                  ⚡ 100% Frontend Persistent
+                  🗄️ Synced with Backend DB
                 </span>
               </div>
               <p style={{ color: "#64748b", fontSize: "13.5px", margin: "6px 0 0 0", maxWidth: "840px" }}>
-                Upload, replace, and change pictures for Homepage Hero slides. Supports <strong>High-Resolution Images (.jpg, .png, .webp)</strong>, <strong>Animated GIFs (.gif)</strong>, and <strong>HD Videos (.mp4, .webm)</strong>. Changes take effect immediately on the homepage without server network errors.
+                Upload, replace, enable/disable, and reorder Homepage Hero slides in real time. Supports <strong>High-Resolution Images (.jpg, .png, .webp)</strong>, <strong>Animated GIFs (.gif)</strong>, and <strong>HD Videos (.mp4, .webm)</strong>.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => {
-                const refreshed = getFrontendHeroBanners();
-                setHeroBanners(refreshed);
-                alert("✓ Hero banners reloaded from frontend storage!");
-              }}
+              onClick={() => fetchHeroBanners(true)}
               style={{ backgroundColor: "#f8fafc", color: "#475569", border: "1.5px solid #cbd5e1", padding: "8px 16px", borderRadius: "8px", fontWeight: "700", fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}
             >
               🔄 Refresh Hero Slides
@@ -3295,13 +3485,20 @@ export default function ValobasaAdminPanel() {
                       <img
                         src={heroBannerForm.mediaPreview}
                         alt="Live Preview"
+                        onLoad={(e) => recordImgDim("hero-preview", e.currentTarget)}
                         style={{ width: "100%", height: "250px", objectFit: "cover", display: "block" }}
                       />
                     )}
                     <div style={{ position: "absolute", top: "12px", right: "12px", backgroundColor: "rgba(0,0,0,0.75)", color: "#ffffff", fontSize: "11.5px", fontWeight: "800", padding: "4px 10px", borderRadius: "6px", backdropFilter: "blur(4px)" }}>
                       {heroBannerForm.mediaType === "video" ? "🎥 VIDEO PREVIEW" : heroBannerForm.mediaType === "gif" ? "⚡ ANIMATED GIF" : "🖼️ IMAGE PREVIEW"}
+                      {heroBannerForm.mediaType !== "video" && imageDimsMap["hero-preview"] && ` (${imageDimsMap["hero-preview"].w}×${imageDimsMap["hero-preview"].h} px)`}
                     </div>
                   </div>
+                  {heroBannerForm.mediaType !== "video" && (
+                    <div style={{ display: "flex", justifyContent: "center", marginTop: "8px" }}>
+                      {renderDimBadge("hero-preview", "1920 × 600 px (Desktop)")}
+                    </div>
+                  )}
 
                   <div style={{ display: "flex", justifyContent: "center", gap: "12px", marginTop: "14px" }}>
                     <label style={{ backgroundColor: "#8b5cf6", color: "#ffffff", padding: "8px 16px", borderRadius: "6px", fontSize: "12.5px", fontWeight: "700", cursor: "pointer" }}>
@@ -3483,6 +3680,7 @@ export default function ValobasaAdminPanel() {
                         <img
                           src={fullMediaUrl}
                           alt={banner?.title || "Hero Slide"}
+                          onLoad={(e) => recordImgDim(`hero-card-${banner?.id || idx}`, e.currentTarget)}
                           style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
                           onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/images/sliders/slider-1.png"; }}
                         />
@@ -3495,8 +3693,17 @@ export default function ValobasaAdminPanel() {
                           {isActive ? "ACTIVE" : "PAUSED"}
                         </span>
                       </div>
-                      <div style={{ position: "absolute", bottom: "10px", left: "10px", backgroundColor: "rgba(0,0,0,0.75)", color: "#ffffff", fontSize: "11px", fontWeight: "800", padding: "2px 8px", borderRadius: "4px" }}>
-                        Order: #{banner?.order || (idx + 1)}
+                      <div style={{ position: "absolute", bottom: "10px", left: "10px", display: "flex", gap: "6px", alignItems: "center" }}>
+                        <span style={{ backgroundColor: "rgba(0,0,0,0.75)", color: "#ffffff", fontSize: "11px", fontWeight: "800", padding: "2px 8px", borderRadius: "4px" }}>
+                          Order: #{banner?.order || (idx + 1)}
+                        </span>
+                        {!isVid && (
+                          <span style={{ backgroundColor: "rgba(15,23,42,0.85)", color: "#86efac", fontSize: "10.5px", fontWeight: "800", padding: "2px 8px", borderRadius: "4px", fontFamily: "monospace" }}>
+                            {imageDimsMap[`hero-card-${banner?.id || idx}`]
+                              ? `${imageDimsMap[`hero-card-${banner?.id || idx}`].w}×${imageDimsMap[`hero-card-${banner?.id || idx}`].h} px (Target: 1920×600)`
+                              : "Target: 1920×600 px"}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -3581,7 +3788,7 @@ export default function ValobasaAdminPanel() {
     );
   };
 
-  // Banner - 100% Frontend Persistence
+  // Banner - Backend Single Source of Truth Persistence
   const handleSaveBanner = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bannerForm.title || !bannerForm.imageUrl) {
@@ -3590,151 +3797,173 @@ export default function ValobasaAdminPanel() {
     }
     try {
       const pageToSave = bannerForm.page || "Homepage";
+      const isExisting = Boolean(bannerForm.id && banners.some((b: any) => b.id === bannerForm.id));
+
       let idToSave = bannerForm.id;
       if (!idToSave) {
         if (pageToSave === "Hero Slides") {
           idToSave = `hero-slide-${Date.now()}`;
+        } else if (pageToSave === "Homepage" || pageToSave === "Custom Banner") {
+          idToSave = `banner-${Date.now()}`;
         } else {
           const matched = MASTER_HOMEPAGE_BANNERS.find(m => m.page.toLowerCase().trim() === pageToSave.toLowerCase().trim());
           idToSave = matched ? matched.id : `banner-custom-${Date.now()}`;
         }
       }
 
-      const newBanner = {
+      // Ensure data URLs are persisted on backend /uploads/banners/
+      const persistedImg = bannerForm.imageUrl.startsWith("data:")
+        ? await uploadBannerMediaToBackend(bannerForm.imageUrl, pageToSave)
+        : bannerForm.imageUrl;
+      const persistedMob = (bannerForm.mobileImageUrl || persistedImg).startsWith("data:")
+        ? await uploadBannerMediaToBackend(bannerForm.mobileImageUrl || persistedImg, `${pageToSave}-mob`)
+        : (bannerForm.mobileImageUrl || persistedImg);
+      const persistedTab = (bannerForm.tabletImageUrl || persistedImg).startsWith("data:")
+        ? await uploadBannerMediaToBackend(bannerForm.tabletImageUrl || persistedImg, `${pageToSave}-tab`)
+        : (bannerForm.tabletImageUrl || persistedImg);
+
+      const payload = {
         id: idToSave,
         title: bannerForm.title,
-        imageUrl: bannerForm.imageUrl,
-        mobileImageUrl: bannerForm.mobileImageUrl || bannerForm.imageUrl,
-        tabletImageUrl: bannerForm.tabletImageUrl || bannerForm.imageUrl,
+        imageUrl: persistedImg,
+        mobileImageUrl: persistedMob || persistedImg,
+        tabletImageUrl: persistedTab || persistedImg,
         linkUrl: bannerForm.linkUrl || "/shop",
         bgColor: bannerForm.bgColor || "#1a1a2e",
-        page: pageToSave,
+        page: pageToSave === "Custom Banner" ? "Homepage" : pageToSave,
         isActive: bannerForm.isActive !== false,
-        sortOrder: Number(bannerForm.sortOrder) || 1,
-        updatedAt: Date.now()
+        sortOrder: Number(bannerForm.sortOrder) || (banners.length + 1),
       };
 
-      // 1. Remove from deleted IDs
-      if (typeof window !== "undefined") {
-        try {
-          const stored = localStorage.getItem("gg_deleted_banner_ids");
-          if (stored) {
-            const arr: string[] = JSON.parse(stored);
-            const filtered = arr.filter(x => x !== idToSave && x !== pageToSave && x !== newBanner.title);
-            localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(filtered));
-          }
-        } catch (e) { }
+      const endpoint = isExisting
+        ? `${API_BASE}/admin/banners/${encodeURIComponent(idToSave)}`
+        : `${API_BASE}/admin/banners`;
+      const method = isExisting ? "PUT" : "POST";
+
+      const res = await fetch(endpoint, {
+        method,
+        headers: { "Content-Type": "application/json", ...getAuthHeader() },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || `HTTP ${res.status}`);
       }
 
-      // 2. If it is a Hero slide, also update hero banners storage
-      if (pageToSave === "Hero Slides" || idToSave.startsWith("hero-slide-")) {
-        const heroList = getFrontendHeroBanners();
-        const updatedHero = [newBanner, ...heroList.filter((b: any) => b && b.id !== idToSave)];
-        saveFrontendHeroBanners(updatedHero);
-        setHeroBanners(updatedHero);
-      }
-
-      // 3. Save directly in frontend home banners store (strict ID replacement, no overwriting other slots)
-      const currentList = getFrontendHomeBanners();
-      const updatedList = currentList.filter((b: any) => b.id !== idToSave);
-      updatedList.push(newBanner);
-      saveFrontendHomeBanners(updatedList);
-
-      // 4. Update banners state
-      const merged = mergeBannersWithMaster(updatedList);
-      setBanners(merged);
-
+      await fetchAdminBanners(true);
       clearAllCache();
       triggerGlobalDataSync();
-      alert(`✓ Banner "${newBanner.title}" saved in frontend!\nHomepage will show this banner immediately.`);
+      alert(`✓ Banner "${payload.title}" saved in database!\nHomepage will display this banner immediately.`);
       setBannerForm({ id: "", title: "", imageUrl: "", mobileImageUrl: "", tabletImageUrl: "", linkUrl: "", bgColor: "#1a1a2e", page: "Homepage", isActive: true, sortOrder: "0" });
       setEditingBannerModal(false);
       navigateTo("home-banner-list");
     } catch (e: any) {
-      alert(`Error saving banner in frontend: ${e.message || e}`);
+      alert(`Error saving banner: ${e.message || e}`);
+    }
+  };
+
+  const handleToggleBannerActive = async (banner: any) => {
+    if (!banner || !banner.id) return;
+    try {
+      const nextActive = !(banner.isActive !== false);
+      const res = await fetch(`${API_BASE}/admin/banners/${encodeURIComponent(banner.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...getAuthHeader() },
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await fetchAdminBanners(true);
+      clearAllCache();
+      triggerGlobalDataSync();
+    } catch (e: any) {
+      alert(`Error toggling banner status: ${e?.message || e}`);
+    }
+  };
+
+  const handleReorderBanner = async (banner: any, direction: "up" | "down", visibleList: any[]) => {
+    const idx = visibleList.findIndex((item: any) => item.id === banner.id);
+    if (idx < 0) return;
+    const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= visibleList.length) return;
+
+    const reordered = [...visibleList];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(swapIdx, 0, moved);
+
+    // Assign clean deterministic sortOrder numbers preserving relative ranges
+    const sortedOrders = visibleList
+      .map((x: any, i: number) => Number(x.sortOrder) || i + 1)
+      .sort((a: number, b: number) => a - b);
+    const uniqueOrders: number[] = [];
+    for (let i = 0; i < sortedOrders.length; i++) {
+      const minVal = i === 0 ? sortedOrders[0] : Math.max(sortedOrders[i], uniqueOrders[i - 1] + 1);
+      uniqueOrders.push(minVal);
+    }
+
+    const items = reordered.map((item: any, i: number) => ({
+      id: item.id,
+      sortOrder: uniqueOrders[i] ?? (i + 1),
+    }));
+
+    try {
+      const res = await fetch(`${API_BASE}/admin/banners/reorder`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...getAuthHeader() },
+        body: JSON.stringify({ items }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await fetchAdminBanners(true);
+      clearAllCache();
+      triggerGlobalDataSync();
+    } catch (e: any) {
+      alert(`Error reordering banners: ${e?.message || e}`);
     }
   };
 
   const handleDeleteBanner = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this banner image?")) return;
+    if (!confirm("Are you sure you want to delete this banner permanently?")) return;
     try {
       const bannerToDelete = banners.find((b) => b.id === id);
-      const pageKey = bannerToDelete?.page;
-      const isMasterSlot = MASTER_HOMEPAGE_BANNERS.some((m) => m.id === id || m.page === pageKey) || id.startsWith("hero-slide-");
-
-      const aliasKeys = [id];
-      if (id.startsWith("cat-card-")) aliasKeys.push(id.replace("cat-card-", "cat-"));
-      if (id.startsWith("cat-") && !id.startsWith("cat-card-")) aliasKeys.push(id.replace("cat-", "cat-card-"));
-      if (pageKey) aliasKeys.push(pageKey);
-      if (bannerToDelete?.title) aliasKeys.push(bannerToDelete.title);
-
-      if (typeof window !== "undefined") {
-        try {
-          const stored = localStorage.getItem("gg_deleted_banner_ids");
-          const arr: string[] = stored ? JSON.parse(stored) : [];
-          aliasKeys.forEach(k => {
-            if (k && k !== "Hero Slides" && !arr.includes(k)) arr.push(k);
-          });
-          localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(arr));
-        } catch (e) { }
+      const res = await fetch(`${API_BASE}/admin/banners/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: getAuthHeader(),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || `HTTP ${res.status}`);
       }
 
-      const currentList = getFrontendHomeBanners();
-      let updatedList: any[];
-      if (isMasterSlot) {
-        updatedList = currentList.map((b: any) => {
-          if (aliasKeys.includes(b.id) || (pageKey && b.page === pageKey)) {
-            return { ...b, imageUrl: "", mobileImageUrl: "", tabletImageUrl: "" };
-          }
-          return b;
-        });
-        if (!updatedList.some((b: any) => aliasKeys.includes(b.id))) {
-          updatedList.push({ id, page: pageKey, title: bannerToDelete?.title || id, imageUrl: "", mobileImageUrl: "", tabletImageUrl: "" });
-        }
-      } else {
-        updatedList = currentList.filter((b: any) => !aliasKeys.includes(b.id) && (!pageKey || b.page !== pageKey));
-      }
-
-      saveFrontendHomeBanners(updatedList);
-      setBanners(mergeBannersWithMaster(updatedList));
-
-      // Clear loaded dimensions for this id
       setLoadedDimensions(prev => {
         const copy = { ...prev };
         delete copy[id];
         return copy;
       });
 
+      await fetchAdminBanners(true);
       clearAllCache();
       triggerGlobalDataSync();
-      alert(`✓ Banner image deleted for "${bannerToDelete?.title || id}"! Homepage will not show this picture.`);
-    } catch (e) {
-      alert("Error deleting banner.");
+      alert(`✓ Banner "${bannerToDelete?.title || id}" deleted permanently! Homepage and database updated.`);
+    } catch (e: any) {
+      alert(`Error deleting banner: ${e?.message || e}`);
     }
   };
 
   const handleDeleteAllBanners = async () => {
-    if (!confirm("Are you sure you want to delete ALL banners? No banner images will remain.")) return;
+    if (!confirm("Are you sure you want to delete ALL banners permanently from the database? No banner images will remain.")) return;
     try {
-      const bannerList = [...banners];
-      const allIds = bannerList.flatMap((b: any) => [b.id, b.page].filter(Boolean));
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(allIds));
-          localStorage.removeItem("gg_frontend_home_banners");
-          localStorage.removeItem("gg_frontend_hero_banners");
-          localStorage.removeItem("gg_admin_banners_cache");
-          window.dispatchEvent(new Event("gg_home_banners_updated"));
-          window.dispatchEvent(new Event("storage"));
-        } catch (e) { }
-      }
-      setBanners([]);
-      setHeroBanners([]);
+      const res = await fetch(`${API_BASE}/admin/banners/all`, {
+        method: "DELETE",
+        headers: getAuthHeader(),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await fetchAdminBanners(true);
+      setLoadedDimensions({});
       clearAllCache();
       triggerGlobalDataSync();
-      alert("✓ All banners deleted from frontend!");
-    } catch (e) {
-      alert("Error deleting all banners.");
+      alert("✓ All banners deleted from database!");
+    } catch (e: any) {
+      alert(`Error deleting all banners: ${e?.message || e}`);
     }
   };
 
@@ -3779,6 +4008,263 @@ export default function ValobasaAdminPanel() {
         fetchAdminCategories();
       }
     } catch (e) { alert("Error deleting category"); }
+  };
+
+  // Product & Multi-Image Variant Upload Helper (PC & Mobile file picker -> physical /uploads/products/)
+  const uploadVariantImagesToBackend = async (files: FileList | File[]): Promise<string[]> => {
+    const fileArr = Array.from(files || []).filter(Boolean);
+    if (fileArr.length === 0) return [];
+    const formData = new FormData();
+    fileArr.forEach((f) => formData.append("images", f));
+    try {
+      const res = await fetch(`${API_BASE}/admin/products/upload-image`, {
+        method: "POST",
+        headers: { ...getAuthHeader() },
+        body: formData,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || `Variant image upload failed (HTTP ${res.status})`);
+        return [];
+      }
+      const data = await res.json();
+      if (Array.isArray(data.urls) && data.urls.length > 0) return data.urls;
+      if (data.url) return [data.url];
+      return [];
+    } catch (err: any) {
+      alert(`Error uploading variant image: ${err?.message || err}`);
+      return [];
+    }
+  };
+
+  const renderVariantEditorSection = (
+    variantsList: any[],
+    onChangeVariants: (updater: (prev: any[]) => any[]) => void,
+    fallbackPrice: any,
+    fallbackStock: any
+  ) => {
+    const VARIANT_TYPES = ["Shade", "Color", "Size", "Weight", "Volume", "Package Type", "Custom"];
+    return (
+      <div style={{ backgroundColor: "#fdf2f8", padding: "18px", borderRadius: "10px", border: "1.5px dashed #f472b6" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", flexWrap: "wrap", gap: "8px" }}>
+          <div>
+            <div style={{ fontSize: "14px", fontWeight: "800", color: "#be185d", display: "flex", alignItems: "center", gap: "6px" }}>
+              <span>🎨</span> Product Variants &amp; Multi-Image Manager
+            </div>
+            <div style={{ fontSize: "11px", color: "#9d174d", fontWeight: "600", marginTop: "2px" }}>
+              Add Shades, Sizes, Weights, Volumes, or Package Types and upload one or multiple images per variant directly from PC or Mobile.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeVariants((currentVars) => [
+                ...currentVars,
+                {
+                  id: `var-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  optionType: "Shade",
+                  name: `Variant ${currentVars.length + 1}`,
+                  shadeColor: "#e63b7a",
+                  price: fallbackPrice || "0",
+                  discountPrice: "",
+                  stock: fallbackStock || "50",
+                  images: [],
+                  imageUrl: "",
+                  sku: "",
+                },
+              ]);
+            }}
+            style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "8px 16px", borderRadius: "7px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", boxShadow: "0 2px 8px rgba(230,59,122,0.25)" }}
+          >
+            + Add Variant
+          </button>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "10px" }}>
+          {variantsList.length === 0 ? (
+            <div style={{ fontSize: "12.5px", color: "#94a3b8", textAlign: "center", padding: "14px", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px dashed #cbd5e1" }}>
+              No variants added yet. Click &ldquo;+ Add Variant&rdquo; to create Shade, Size, Weight, Volume, or Package variants with dedicated photos.
+            </div>
+          ) : (
+            variantsList.map((v: any, vIdx: number) => {
+              const vImages: string[] = Array.from(
+                new Set(
+                  [
+                    ...(Array.isArray(v.images) ? v.images : []),
+                    ...(v.imageUrl ? [v.imageUrl] : []),
+                  ]
+                    .map((u: any) => String(u || "").trim())
+                    .filter(Boolean)
+                )
+              );
+
+              const updateVariant = (patch: Record<string, any>) => {
+                onChangeVariants((prev) => {
+                  const next = [...prev];
+                  next[vIdx] = { ...next[vIdx], ...patch };
+                  return next;
+                });
+              };
+
+              return (
+                <div key={v.id || vIdx} style={{ backgroundColor: "#ffffff", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #fbcfe8", display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                    <select
+                      value={v.optionType || "Shade"}
+                      onChange={(e) => updateVariant({ optionType: e.target.value })}
+                      title="Variant Option Type"
+                      style={{ padding: "7px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700", backgroundColor: "#f8fafc", color: "#0f172a" }}
+                    >
+                      {VARIANT_TYPES.map((t) => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+
+                    {(v.optionType === "Shade" || v.optionType === "Color" || !v.optionType) && (
+                      <input
+                        type="color"
+                        value={v.shadeColor || "#e63b7a"}
+                        onChange={(e) => updateVariant({ shadeColor: e.target.value })}
+                        title="Pick Shade / Color Swatch"
+                        style={{ width: "32px", height: "32px", border: "1px solid #e2e8f0", borderRadius: "6px", cursor: "pointer", padding: "0" }}
+                      />
+                    )}
+
+                    <input
+                      type="text"
+                      value={v.name || ""}
+                      onChange={(e) => updateVariant({ name: e.target.value })}
+                      placeholder={v.optionType === "Size" ? "Size (e.g. XL, 50ml)" : "Variant Label (e.g. 120 Ivory, 250g, Gift Box)"}
+                      style={{ flex: 1, minWidth: "155px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12.5px", fontWeight: "700" }}
+                    />
+                    <input
+                      type="number"
+                      value={v.price ?? ""}
+                      onChange={(e) => updateVariant({ price: e.target.value })}
+                      placeholder="Price (Tk)"
+                      style={{ width: "88px", padding: "7px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                    />
+                    <input
+                      type="number"
+                      value={v.discountPrice ?? ""}
+                      onChange={(e) => updateVariant({ discountPrice: e.target.value })}
+                      placeholder="Sale (Tk)"
+                      style={{ width: "84px", padding: "7px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                    />
+                    <input
+                      type="number"
+                      value={v.stock ?? ""}
+                      onChange={(e) => updateVariant({ stock: e.target.value })}
+                      placeholder="Stock"
+                      style={{ width: "68px", padding: "7px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                    />
+                    <input
+                      type="text"
+                      value={v.sku || ""}
+                      onChange={(e) => updateVariant({ sku: e.target.value })}
+                      placeholder="SKU"
+                      style={{ width: "92px", padding: "7px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11.5px" }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onChangeVariants((prev) => prev.filter((_, idx) => idx !== vIdx))}
+                      style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "7px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
+                    >
+                      🗑️ Remove
+                    </button>
+                  </div>
+
+                  {/* Multi-Image Variant Upload & Preview Row */}
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", backgroundColor: "#faf5ff", padding: "8px 10px", borderRadius: "8px", border: "1px solid #e9d5ff" }}>
+                    <label style={{ backgroundColor: "#7c3aed", color: "#ffffff", padding: "7px 12px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap" }}>
+                      📤 Upload Image(s)
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        style={{ display: "none" }}
+                        onChange={async (e) => {
+                          if (!e.target.files || e.target.files.length === 0) return;
+                          const uploaded = await uploadVariantImagesToBackend(e.target.files);
+                          if (uploaded.length > 0) {
+                            const merged = Array.from(new Set([...vImages, ...uploaded]));
+                            updateVariant({ images: merged, imageUrl: merged[0] || "" });
+                          }
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+
+                    {vImages.length === 0 ? (
+                      <span style={{ fontSize: "11.5px", color: "#64748b", fontWeight: "600" }}>
+                        No images uploaded for this variant yet (select 1 or more images from PC/Mobile).
+                      </span>
+                    ) : (
+                      <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                        {vImages.map((imgUrl, iIdx) => (
+                          <div key={`${imgUrl}-${iIdx}`} style={{ position: "relative", width: "60px", height: "60px", borderRadius: "8px", border: iIdx === 0 ? "2px solid #e63b7a" : "1px solid #cbd5e1", backgroundColor: "#ffffff", overflow: "hidden" }}>
+                            <img src={safeImageUrl(imgUrl)} alt={`${v.name || "Variant"} #${iIdx + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            {iIdx === 0 && (
+                              <span style={{ position: "absolute", bottom: "0", left: "0", right: "0", backgroundColor: "rgba(230,59,122,0.9)", color: "#fff", fontSize: "8px", fontWeight: "900", textAlign: "center", padding: "1px 0" }}>
+                                PRIMARY
+                              </span>
+                            )}
+                            {/* Replace individual image */}
+                            <label title="Replace image" style={{ position: "absolute", top: "2px", left: "2px", backgroundColor: "rgba(15,23,42,0.8)", color: "#fff", width: "18px", height: "18px", borderRadius: "4px", fontSize: "10px", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                              🔄
+                              <input
+                                type="file"
+                                accept="image/*"
+                                style={{ display: "none" }}
+                                onChange={async (e) => {
+                                  const f = e.target.files?.[0];
+                                  if (!f) return;
+                                  const uploaded = await uploadVariantImagesToBackend([f]);
+                                  if (uploaded[0]) {
+                                    const nextImgs = [...vImages];
+                                    nextImgs[iIdx] = uploaded[0];
+                                    updateVariant({ images: nextImgs, imageUrl: nextImgs[0] || "" });
+                                  }
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                            {/* Remove individual image */}
+                            <button
+                              type="button"
+                              title="Remove image"
+                              onClick={() => {
+                                const nextImgs = vImages.filter((_, x) => x !== iIdx);
+                                updateVariant({ images: nextImgs, imageUrl: nextImgs[0] || "" });
+                              }}
+                              style={{ position: "absolute", top: "2px", right: "2px", backgroundColor: "#dc2626", color: "#fff", border: "none", width: "18px", height: "18px", borderRadius: "4px", fontSize: "10px", fontWeight: "900", cursor: "pointer", lineHeight: 1 }}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      value={v.imageUrl || ""}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const nextImgs = val ? [val, ...vImages.slice(1)] : vImages.slice(1);
+                        updateVariant({ imageUrl: val, images: nextImgs });
+                      }}
+                      placeholder="Or paste primary image URL"
+                      style={{ flex: 1, minWidth: "145px", padding: "5px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11px", backgroundColor: "#ffffff" }}
+                    />
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
   };
 
   // Product
@@ -4534,87 +5020,247 @@ export default function ValobasaAdminPanel() {
     );
   }
 
-  // Login Screen
+  // Login & Staff Activation Screen
   if (!isAdmin) {
-    return (
-      <main style={{ padding: "100px 20px", display: "flex", justifyContent: "center", minHeight: "100vh", backgroundColor: "#f4f5fa" }}>
-        <form onSubmit={handleLogin} style={{ width: "100%", maxWidth: "420px", backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "32px", boxShadow: "0 10px 25px rgba(0,0,0,0.06)", display: "flex", flexDirection: "column", gap: "16px", height: "fit-content" }}>
-          <div style={{ textAlign: "center", marginBottom: "4px", display: "flex", flexDirection: "column", alignItems: "center" }}>
-            <img
-              src="/images/logo.png"
-              alt="GlowGoodly"
-              width={56}
-              height={56}
-              style={{ width: "56px", height: "56px", objectFit: "contain", marginBottom: "8px" }}
-              onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/user-glow-logo.png"; }}
-            />
-            <h1 style={{ fontSize: "22px", fontWeight: "800", color: "#e63b7a", margin: 0 }}>GlowGoodly Admin Access</h1>
-            <p style={{ fontSize: "12.5px", color: "#64748b", marginTop: "6px" }}>High Security Area. Please enter your admin credentials.</p>
-          </div>
-          {user && !isAdmin && (
-            <div style={{ backgroundColor: "#fef2f2", border: "1px solid #fecaca", borderRadius: "8px", padding: "12px", fontSize: "12.5px", color: "#991b1b" }}>
-              <strong>Signed in as:</strong> {user.name || user.email} ({user.role || "Customer"})
-              <p style={{ margin: "4px 0 8px 0", fontSize: "12px", color: "#b91c1c" }}>This account does not have administrative privileges.</p>
-              <button type="button" onClick={() => logout()} style={{ backgroundColor: "#dc2626", color: "#fff", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}>
-                Sign Out & Switch Account
-              </button>
-            </div>
-          )}
-          {loginError && <div style={{ color: "#e53e3e", backgroundColor: "#fee2e2", padding: "10px", borderRadius: "6px", fontSize: "13px", fontWeight: "600", textAlign: "center" }}>{loginError}</div>}
-
-          <div>
-            <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "5px" }}>Email Address</label>
-            <input type="email" placeholder="Enter your email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} style={{ width: "100%", padding: "11px 14px", border: "1.5px solid #cbd5e1", borderRadius: "8px", fontSize: "14px", outline: "none" }} />
-          </div>
-          <div>
-            <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "5px" }}>Password</label>
-            <div style={{ position: "relative" }}>
-              <input
-                type={showPassword ? "text" : "password"}
-                placeholder="Enter your password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                style={{ width: "100%", padding: "11px 38px 11px 14px", border: "1.5px solid #cbd5e1", borderRadius: "8px", fontSize: "14px", outline: "none" }}
+    if (activationToken) {
+      return (
+        <main style={{ padding: "80px 20px", display: "flex", justifyContent: "center", minHeight: "100vh", backgroundColor: "#f4f5fa" }}>
+          <form onSubmit={handleActivateStaffAccount} style={{ width: "100%", maxWidth: "430px", backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "32px", boxShadow: "0 10px 25px rgba(0,0,0,0.06)", display: "flex", flexDirection: "column", gap: "15px", height: "fit-content" }}>
+            <div style={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <img
+                src="/images/logo.png"
+                alt="GlowGoodly"
+                width={56}
+                height={56}
+                style={{ width: "56px", height: "56px", objectFit: "contain", marginBottom: "8px" }}
+                onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/user-glow-logo.png"; }}
               />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "#64748b", display: "flex", alignItems: "center" }}
-                aria-label="Toggle password visibility"
-              >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
+              <h1 style={{ fontSize: "21px", fontWeight: "800", color: "#e63b7a", margin: 0 }}>Activate Staff Account</h1>
+              <p style={{ fontSize: "12.5px", color: "#64748b", marginTop: "6px" }}>Set a strong password (minimum 8 characters) to activate your GlowGoodly staff access.</p>
             </div>
-          </div>
-
-          {/* Cloudflare Turnstile Human Verification Box */}
-          <div style={{ display: "flex", justifyContent: "center", margin: "4px 0" }}>
-            <CloudflareTurnstile
-              onVerify={(token) => { setCaptchaToken(token); setLoginError(""); }}
-              onExpire={() => setCaptchaToken("")}
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={!captchaToken || !email.trim() || !password.trim()}
+            {activationMessage && (
+              <div style={{
+                padding: "11px 12px",
+                borderRadius: "8px",
+                fontSize: "13px",
+                fontWeight: "600",
+                backgroundColor: activationMessage.type === "success" ? "#f0fdf4" : "#fef2f2",
+                border: `1px solid ${activationMessage.type === "success" ? "#86efac" : "#fca5a5"}`,
+                color: activationMessage.type === "success" ? "#166534" : "#b91c1c"
+              }}>
+                {activationMessage.text}
+              </div>
+            )}
+            {activationMessage?.type !== "success" ? (
+              <>
+                <div>
+                  <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "5px" }}>New Password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    placeholder="At least 8 characters"
+                    value={activationPassword}
+                    onChange={(e) => setActivationPassword(e.target.value)}
+                    style={{ width: "100%", padding: "11px 14px", border: "1.5px solid #cbd5e1", borderRadius: "8px", fontSize: "14px", outline: "none" }}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "5px" }}>Confirm New Password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    placeholder="Repeat password"
+                    value={activationConfirmPassword}
+                    onChange={(e) => setActivationConfirmPassword(e.target.value)}
+                    style={{ width: "100%", padding: "11px 14px", border: "1.5px solid #cbd5e1", borderRadius: "8px", fontSize: "14px", outline: "none" }}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={activationLoading || activationPassword.length < 8}
+                  style={{
+                    backgroundColor: activationLoading ? "#94a3b8" : "#e63b7a",
+                    color: "#fff",
+                    border: "none",
+                    padding: "13px",
+                    borderRadius: "8px",
+                    fontWeight: "800",
+                    cursor: activationLoading ? "not-allowed" : "pointer",
+                    fontSize: "14px"
+                  }}
+                >
+                  {activationLoading ? "Activating Account..." : "Activate Staff Account"}
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                setActivationToken("");
+                setActivationMessage(null);
+                if (typeof window !== "undefined") {
+                  window.history.replaceState({}, "", window.location.pathname);
+                }
+              }}
+              style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "10px", borderRadius: "8px", fontWeight: "700", fontSize: "13px", cursor: "pointer" }}
+            >
+              Back to Admin Login
+            </button>
+          </form>
+        </main>
+      );
+    }
+    return (
+      <main style={{ padding: "56px 20px", display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh", backgroundColor: "#f3f4f8" }}>
+        <div
+          style={{
+            width: "100%",
+            maxWidth: "880px",
+            backgroundColor: "#ffffff",
+            borderRadius: "16px",
+            border: "1px solid #e5e7eb",
+            boxShadow: "0 18px 48px rgba(15, 23, 42, 0.09)",
+            display: "flex",
+            flexWrap: "wrap",
+            overflow: "hidden",
+          }}
+        >
+          {/* Left Gradient Panel */}
+          <div
             style={{
-              backgroundColor: (!captchaToken || !email.trim() || !password.trim()) ? "#94a3b8" : "#e63b7a",
-              color: "#fff",
-              border: "none",
-              padding: "13px",
-              borderRadius: "8px",
-              fontWeight: "800",
-              cursor: (!captchaToken || !email.trim() || !password.trim()) ? "not-allowed" : "pointer",
-              fontSize: "14px",
-              letterSpacing: "0.5px",
-              transition: "all 0.2s ease"
+              flex: "1 1 320px",
+              background: "linear-gradient(135deg, #6366f1 0%, #8b5cf6 52%, #ec4899 100%)",
+              color: "#ffffff",
+              padding: "48px 34px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
             }}
           >
-            {!captchaToken ? "🔒 COMPLETE VERIFICATION TO LOGIN" : "LOGIN TO ADMIN PANEL"}
-          </button>
-        </form>
+            <div
+              style={{
+                width: "84px",
+                height: "84px",
+                borderRadius: "50%",
+                backgroundColor: "rgba(255, 255, 255, 0.96)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                marginBottom: "22px",
+                boxShadow: "0 10px 25px rgba(15, 23, 42, 0.18)",
+                padding: "12px",
+              }}
+            >
+              <img
+                src="/images/logo.png"
+                alt="GlowGoodly"
+                width={58}
+                height={58}
+                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/user-glow-logo.png"; }}
+              />
+            </div>
+            <h2 style={{ fontSize: "29px", fontWeight: "900", color: "#ffffff", margin: "0 0 12px 0", letterSpacing: "-0.3px" }}>
+              Welcome Back!
+            </h2>
+            <p style={{ fontSize: "14px", color: "rgba(255,255,255,0.92)", lineHeight: "1.6", maxWidth: "270px", margin: 0, fontWeight: "500" }}>
+              Sign in to access your GlowGoodly Admin Dashboard, catalog, orders, and analytics.
+            </p>
+          </div>
+
+          {/* Right Form Panel */}
+          <form
+            onSubmit={handleLogin}
+            style={{
+              flex: "1.2 1 360px",
+              padding: "42px 38px",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              gap: "16px",
+              backgroundColor: "#ffffff",
+            }}
+          >
+            <div style={{ textAlign: "center", marginBottom: "8px" }}>
+              <h1 style={{ fontSize: "24px", fontWeight: "800", color: "#0f172a", margin: "0 0 6px 0" }}>
+                Log in to Admin account
+              </h1>
+              <p style={{ fontSize: "13px", color: "#64748b", margin: 0, fontWeight: "500" }}>
+                Authorized GlowGoodly staff access only.
+              </p>
+            </div>
+
+            {user && !isAdmin && (
+              <div style={{ backgroundColor: "#fef2f2", border: "1px solid #fecaca", borderRadius: "8px", padding: "12px", fontSize: "12.5px", color: "#991b1b" }}>
+                <strong>Signed in as:</strong> {user.name || user.email} ({user.role || "Customer"})
+                <p style={{ margin: "4px 0 8px 0", fontSize: "12px", color: "#b91c1c" }}>This account does not have administrative privileges.</p>
+                <button type="button" onClick={() => logout()} style={{ backgroundColor: "#dc2626", color: "#fff", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}>
+                  Sign Out &amp; Switch Account
+                </button>
+              </div>
+            )}
+            {loginError && <div style={{ color: "#e53e3e", backgroundColor: "#fee2e2", padding: "10px", borderRadius: "6px", fontSize: "13px", fontWeight: "600", textAlign: "center" }}>{loginError}</div>}
+
+            <div>
+              <label style={{ fontSize: "12.5px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "6px" }}>Email Address</label>
+              <input type="email" placeholder="you@glowgoodly.com" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} style={{ width: "100%", padding: "11px 14px", border: "1.5px solid #e2e8f0", borderRadius: "8px", fontSize: "14px", backgroundColor: "#f8fafc", outline: "none" }} />
+            </div>
+            <div>
+              <label style={{ fontSize: "12.5px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "6px" }}>Password</label>
+              <div style={{ position: "relative" }}>
+                <input
+                  type={showPassword ? "text" : "password"}
+                  placeholder="Enter your password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  style={{ width: "100%", padding: "11px 40px 11px 14px", border: "1.5px solid #e2e8f0", borderRadius: "8px", fontSize: "14px", backgroundColor: "#f8fafc", outline: "none" }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  style={{ position: "absolute", right: "12px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "#64748b", display: "flex", alignItems: "center" }}
+                  aria-label="Toggle password visibility"
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+            </div>
+
+            {/* Cloudflare Turnstile Human Verification Box */}
+            <div style={{ display: "flex", justifyContent: "center", margin: "4px 0" }}>
+              <CloudflareTurnstile
+                autoTriggerWhenReady={Boolean(email.trim().length >= 4 && password.trim().length >= 4)}
+                onVerify={(token) => { setCaptchaToken(token); setLoginError(""); }}
+                onExpire={() => setCaptchaToken("")}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={!captchaToken || !email.trim() || !password.trim()}
+              style={{
+                background: (!captchaToken || !email.trim() || !password.trim()) ? "#94a3b8" : "linear-gradient(135deg, #6366f1 0%, #5b21b6 100%)",
+                color: "#fff",
+                border: "none",
+                padding: "13px",
+                borderRadius: "8px",
+                fontWeight: "800",
+                cursor: (!captchaToken || !email.trim() || !password.trim()) ? "not-allowed" : "pointer",
+                fontSize: "14px",
+                letterSpacing: "0.4px",
+                transition: "all 0.2s ease",
+                boxShadow: (!captchaToken || !email.trim() || !password.trim()) ? "none" : "0 4px 14px rgba(99, 102, 241, 0.3)",
+              }}
+            >
+              {!captchaToken ? "🔒 Complete Verification to Login" : "Log In"}
+            </button>
+          </form>
+        </div>
       </main>
     );
   }
@@ -4638,7 +5284,7 @@ export default function ValobasaAdminPanel() {
   });
 
   return (
-    <div style={{ display: "flex", height: "100vh", overflow: "hidden", backgroundColor: "#f3f4f6", fontFamily: "'Montserrat', sans-serif" }}>
+    <div className="admin-shell" style={{ display: "flex", height: "100vh", overflow: "hidden", backgroundColor: "#f3f4f6", fontFamily: "'Montserrat', sans-serif" }}>
 
       {/* Modern Montserrat Font Import & Flat Solid UI Styles */}
       <style>{`
@@ -4648,6 +5294,35 @@ export default function ValobasaAdminPanel() {
           text-shadow: none !important;
         }
         .admin-sidebar { font-family: 'Montserrat', sans-serif; }
+        .admin-mobile-menu-btn { display: none; }
+        .admin-mobile-backdrop { display: none; }
+        .orders-desktop-table { display: block; overflow-x: auto; }
+        .orders-mobile-cards { display: none; }
+        @media (max-width: 768px) {
+          .admin-shell { height: auto !important; min-height: 100vh; overflow: visible !important; }
+          .admin-sidebar {
+            position: fixed !important;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            z-index: 9500;
+            transform: translateX(-100%);
+            transition: transform 0.2s ease;
+          }
+          .admin-sidebar.mobile-open { transform: translateX(0); }
+          .admin-mobile-backdrop {
+            display: block;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.5);
+            z-index: 9400;
+          }
+          .admin-mobile-menu-btn { display: inline-flex !important; }
+          .admin-top-header { padding: 10px 12px !important; height: auto !important; flex-wrap: wrap; gap: 8px; }
+          .admin-content-scroll { padding: 12px !important; }
+          .orders-desktop-table { display: none !important; }
+          .orders-mobile-cards { display: flex !important; flex-direction: column; gap: 12px; }
+        }
         .admin-menu-item {
           transition: all 0.2s ease;
           border-left: 4px solid transparent;
@@ -4687,8 +5362,11 @@ export default function ValobasaAdminPanel() {
         }
       `}</style>
 
+      {mobileSidebarOpen && (
+        <div className="admin-mobile-backdrop" onClick={() => setMobileSidebarOpen(false)} />
+      )}
       {/* Dark Sidebar */}
-      <div className="admin-sidebar" style={{ width: "240px", backgroundColor: "#1e1e2d", color: "#a2a3b7", display: "flex", flexDirection: "column", flexShrink: 0 }}>
+      <div className={`admin-sidebar${mobileSidebarOpen ? " mobile-open" : ""}`} style={{ width: "240px", backgroundColor: "#1e1e2d", color: "#a2a3b7", display: "flex", flexDirection: "column", flexShrink: 0 }}>
         <div style={{ padding: "20px", display: "flex", alignItems: "center", gap: "10px", borderBottom: "1px solid #2b2b40" }}>
           <img
             src="/images/logo.png"
@@ -4706,74 +5384,94 @@ export default function ValobasaAdminPanel() {
             <Grid size={18} /><span>Dashboard</span>
           </div>
 
-          <div onClick={() => navigateTo("recent-orders")} className={`admin-menu-item ${(activeTab === "recent-orders" || activeTab === "orders") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "recent-orders" || activeTab === "orders") ? "#fff" : "inherit" }}>
-            <ShoppingCart size={18} /><span>Orders</span>
-          </div>
+          {hasPerm(["orders.view", "orders.update"]) && (
+            <div onClick={() => navigateTo("recent-orders")} className={`admin-menu-item ${(activeTab === "recent-orders" || activeTab === "orders") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "recent-orders" || activeTab === "orders") ? "#fff" : "inherit" }}>
+              <ShoppingCart size={18} /><span>Orders</span>
+            </div>
+          )}
 
-          <div onClick={() => navigateTo("sales-report")} className={`admin-menu-item ${activeTab === "sales-report" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "sales-report" ? "#fff" : "inherit" }}>
-            <FileText size={18} /><span>Sales Report</span>
-          </div>
+          {hasPerm("reports.view") && (
+            <div onClick={() => navigateTo("sales-report")} className={`admin-menu-item ${activeTab === "sales-report" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "sales-report" ? "#fff" : "inherit" }}>
+              <FileText size={18} /><span>Sales Report</span>
+            </div>
+          )}
 
-          <div onClick={() => navigateTo("top-selling")} className={`admin-menu-item ${(activeTab === "top-selling" || activeTab === "top-selling-products") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "top-selling" || activeTab === "top-selling-products") ? "#fff" : "inherit" }}>
-            <TrendingUp size={18} /><span>Top Selling Products</span>
-          </div>
+          {hasPerm("reports.view") && (
+            <div onClick={() => navigateTo("top-selling")} className={`admin-menu-item ${(activeTab === "top-selling" || activeTab === "top-selling-products") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "top-selling" || activeTab === "top-selling-products") ? "#fff" : "inherit" }}>
+              <TrendingUp size={18} /><span>Top Selling Products</span>
+            </div>
+          )}
 
-          <div onClick={() => navigateTo("inventory")} className={`admin-menu-item ${activeTab === "inventory" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "inventory" ? "#fff" : "inherit" }}>
-            <Box size={18} /><span>Inventory</span>
-          </div>
+          {hasPerm("inventory.manage") && (
+            <div onClick={() => navigateTo("inventory")} className={`admin-menu-item ${activeTab === "inventory" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "inventory" ? "#fff" : "inherit" }}>
+              <Box size={18} /><span>Inventory</span>
+            </div>
+          )}
 
           {/* Home Slides Accordion (Drawer default closed) */}
-          <div>
-            <div
-              onClick={() => setHomeSlidesOpen(!homeSlidesOpen)}
-              className={`admin-menu-item ${(activeTab === "home-slides" || activeTab === "home-banner-list" || activeTab === "add-home-banner" || activeTab === "hero-banners") ? "active" : ""}`}
-              style={{ padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", color: (activeTab === "home-slides" || activeTab === "home-banner-list" || activeTab === "add-home-banner" || activeTab === "hero-banners") ? "#fff" : "inherit" }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}><ImageIcon size={18} /><span>Home Slides & Hero</span></div>
-              <ChevronDown size={14} style={{ transform: homeSlidesOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
-            </div>
-            {homeSlidesOpen && (
-              <div style={{ backgroundColor: "#141422", padding: "5px 0" }}>
-                <div onClick={() => navigateTo("hero-banners")} className={`admin-menu-item ${activeTab === "hero-banners" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "hero-banners" ? "#e63b7a" : "inherit", fontWeight: activeTab === "hero-banners" ? "bold" : "normal" }}>🎬 Hero Banner (1920x600)</div>
-                <div onClick={() => navigateTo("home-banner-list")} className={`admin-menu-item ${(activeTab === "home-banner-list" || activeTab === "home-slides") ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: (activeTab === "home-banner-list" || activeTab === "home-slides") ? "#fff" : "inherit" }}>Home Banners List</div>
-                <div onClick={() => navigateTo("add-home-banner")} className={`admin-menu-item ${activeTab === "add-home-banner" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "add-home-banner" ? "#fff" : "inherit" }}>Add Home Banner</div>
+          {hasPerm("banners.manage") && (
+            <div>
+              <div
+                onClick={() => setHomeSlidesOpen(!homeSlidesOpen)}
+                className={`admin-menu-item ${(activeTab === "home-slides" || activeTab === "home-banner-list" || activeTab === "add-home-banner" || activeTab === "hero-banners") ? "active" : ""}`}
+                style={{ padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", color: (activeTab === "home-slides" || activeTab === "home-banner-list" || activeTab === "add-home-banner" || activeTab === "hero-banners") ? "#fff" : "inherit" }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}><ImageIcon size={18} /><span>Home Slides & Hero</span></div>
+                <ChevronDown size={14} style={{ transform: homeSlidesOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
               </div>
-            )}
-          </div>
+              {homeSlidesOpen && (
+                <div style={{ backgroundColor: "#141422", padding: "5px 0" }}>
+                  <div onClick={() => navigateTo("hero-banners")} className={`admin-menu-item ${activeTab === "hero-banners" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "hero-banners" ? "#e63b7a" : "inherit", fontWeight: activeTab === "hero-banners" ? "bold" : "normal" }}>🎬 Hero Banner (1920x600)</div>
+                  <div onClick={() => navigateTo("home-banner-list")} className={`admin-menu-item ${(activeTab === "home-banner-list" || activeTab === "home-slides") ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: (activeTab === "home-banner-list" || activeTab === "home-slides") ? "#fff" : "inherit" }}>Home Banners List</div>
+                  <div onClick={() => navigateTo("add-home-banner")} className={`admin-menu-item ${activeTab === "add-home-banner" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "add-home-banner" ? "#fff" : "inherit" }}>Add Home Banner</div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Socket.io Promo Broadcast Menu Item */}
-          <div onClick={() => navigateTo("socket-promo")} className={`admin-menu-item ${(activeTab === "socket-promo" || activeTab === "socket-live-promo") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "socket-promo" || activeTab === "socket-live-promo") ? "#fff" : "inherit" }}>
-            <Radio size={18} /><span>Socket.io Live Promo</span>
-          </div>
+          {hasPerm("banners.manage") && (
+            <div onClick={() => navigateTo("socket-promo")} className={`admin-menu-item ${(activeTab === "socket-promo" || activeTab === "socket-live-promo") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "socket-promo" || activeTab === "socket-live-promo") ? "#fff" : "inherit" }}>
+              <Radio size={18} /><span>Socket.io Live Promo</span>
+            </div>
+          )}
 
           {/* Menu Management Menu Item */}
-          <div onClick={() => navigateTo("menu-builder")} className={`admin-menu-item ${(activeTab === "menu-builder" || activeTab === "menu-management") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "menu-builder" || activeTab === "menu-management") ? "#fff" : "inherit" }}>
-            <Layers size={18} /><span>Menu Management</span>
-          </div>
+          {hasPerm("banners.manage") && (
+            <div onClick={() => navigateTo("menu-builder")} className={`admin-menu-item ${(activeTab === "menu-builder" || activeTab === "menu-management") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "menu-builder" || activeTab === "menu-management") ? "#fff" : "inherit" }}>
+              <Layers size={18} /><span>Menu Management</span>
+            </div>
+          )}
 
           {/* Seasonal Offer Landing Page Menu Item */}
-          <div onClick={() => navigateTo("seasonal-offer-settings")} className={`admin-menu-item ${(activeTab === "seasonal-offer-settings" || activeTab === "seasonal-offer") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "seasonal-offer-settings" || activeTab === "seasonal-offer") ? "#fff" : "inherit" }}>
-            <Sparkles size={18} color="#e63b7a" /><span>Seasonal Offer Page</span>
-          </div>
+          {hasPerm("banners.manage") && (
+            <div onClick={() => navigateTo("seasonal-offer-settings")} className={`admin-menu-item ${(activeTab === "seasonal-offer-settings" || activeTab === "seasonal-offer") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "seasonal-offer-settings" || activeTab === "seasonal-offer") ? "#fff" : "inherit" }}>
+              <Sparkles size={18} color="#e63b7a" /><span>Seasonal Offer Page</span>
+            </div>
+          )}
 
           {/* Dynamic CMS Pages Builder */}
-          <div onClick={() => navigateTo("cms-pages")} className={`admin-menu-item ${(activeTab === "cms-pages" || activeTab === "dynamic-pages") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "cms-pages" || activeTab === "dynamic-pages") ? "#fff" : "inherit" }}>
-            <FileText size={18} /><span>Dynamic Pages (CMS)</span>
-          </div>
+          {hasPerm("banners.manage") && (
+            <div onClick={() => navigateTo("cms-pages")} className={`admin-menu-item ${(activeTab === "cms-pages" || activeTab === "dynamic-pages") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "cms-pages" || activeTab === "dynamic-pages") ? "#fff" : "inherit" }}>
+              <FileText size={18} /><span>Dynamic Pages (CMS)</span>
+            </div>
+          )}
 
           {/* Customer Messages & Support Tickets */}
-          <div onClick={() => navigateTo("customer-messages")} className={`admin-menu-item ${(activeTab === "customer-messages" || activeTab === "messages") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "customer-messages" || activeTab === "messages") ? "#fff" : "inherit" }}>
-            <MessageSquare size={18} />
-            <span>Customer Messages</span>
-            {contactMessages.filter(m => m.status === "Unread").length > 0 && (
-              <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "10px", fontWeight: "900", padding: "2px 7px", borderRadius: "10px", marginLeft: "auto" }}>
-                {contactMessages.filter(m => m.status === "Unread").length}
-              </span>
-            )}
-          </div>
+          {hasPerm("customers.view") && (
+            <div onClick={() => navigateTo("customer-messages")} className={`admin-menu-item ${(activeTab === "customer-messages" || activeTab === "messages") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "customer-messages" || activeTab === "messages") ? "#fff" : "inherit" }}>
+              <MessageSquare size={18} />
+              <span>Customer Messages</span>
+              {contactMessages.filter(m => m.status === "Unread").length > 0 && (
+                <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "10px", fontWeight: "900", padding: "2px 7px", borderRadius: "10px", marginLeft: "auto" }}>
+                  {contactMessages.filter(m => m.status === "Unread").length}
+                </span>
+              )}
+            </div>
+          )}
 
-          {/* Registered Customers (SuperAdmin Only) */}
-          {user?.role === "SuperAdmin" && (
+          {/* Registered Customers */}
+          {hasPerm("customers.view") && (
             <div onClick={() => navigateTo("customers-list")} className={`admin-menu-item ${activeTab === "customers-list" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "customers-list" ? "#fff" : "inherit" }}>
               <Users size={18} />
               <span>Registered Customers</span>
@@ -4784,85 +5482,105 @@ export default function ValobasaAdminPanel() {
           )}
 
           {/* Categories Accordion (Drawer default closed) */}
-          <div>
-            <div
-              onClick={() => setCategoryOpen(!categoryOpen)}
-              className={`admin-menu-item ${(activeTab === "categories" || activeTab === "category-list" || activeTab === "add-category" || activeTab === "sub-category-list" || activeTab === "add-sub-category") ? "active" : ""}`}
-              style={{ padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", color: (activeTab === "categories" || activeTab === "category-list" || activeTab === "add-category" || activeTab === "sub-category-list" || activeTab === "add-sub-category") ? "#fff" : "inherit" }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}><Layers size={18} /><span>Categories</span></div>
-              <ChevronDown size={14} style={{ transform: categoryOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
-            </div>
-            {categoryOpen && (
-              <div style={{ backgroundColor: "#141422", padding: "5px 0" }}>
-                <div onClick={() => navigateTo("category-list")} className={`admin-menu-item ${(activeTab === "category-list" || activeTab === "categories") ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: (activeTab === "category-list" || activeTab === "categories") ? "#fff" : "inherit" }}>Category List</div>
-                <div onClick={() => navigateTo("add-category")} className={`admin-menu-item ${activeTab === "add-category" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "add-category" ? "#fff" : "inherit" }}>Add A Category</div>
-                <div onClick={() => navigateTo("sub-category-list")} className={`admin-menu-item ${activeTab === "sub-category-list" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "sub-category-list" ? "#fff" : "inherit" }}>Sub Category List</div>
-                <div onClick={() => navigateTo("add-sub-category")} className={`admin-menu-item ${activeTab === "add-sub-category" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "add-sub-category" ? "#fff" : "inherit" }}>Add A Sub Category</div>
+          {hasPerm("categories.manage") && (
+            <div>
+              <div
+                onClick={() => setCategoryOpen(!categoryOpen)}
+                className={`admin-menu-item ${(activeTab === "categories" || activeTab === "category-list" || activeTab === "add-category" || activeTab === "sub-category-list" || activeTab === "add-sub-category") ? "active" : ""}`}
+                style={{ padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", color: (activeTab === "categories" || activeTab === "category-list" || activeTab === "add-category" || activeTab === "sub-category-list" || activeTab === "add-sub-category") ? "#fff" : "inherit" }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}><Layers size={18} /><span>Categories</span></div>
+                <ChevronDown size={14} style={{ transform: categoryOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
               </div>
-            )}
-          </div>
+              {categoryOpen && (
+                <div style={{ backgroundColor: "#141422", padding: "5px 0" }}>
+                  <div onClick={() => navigateTo("category-list")} className={`admin-menu-item ${(activeTab === "category-list" || activeTab === "categories") ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: (activeTab === "category-list" || activeTab === "categories") ? "#fff" : "inherit" }}>Category List</div>
+                  <div onClick={() => navigateTo("add-category")} className={`admin-menu-item ${activeTab === "add-category" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "add-category" ? "#fff" : "inherit" }}>Add A Category</div>
+                  <div onClick={() => navigateTo("sub-category-list")} className={`admin-menu-item ${activeTab === "sub-category-list" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "sub-category-list" ? "#fff" : "inherit" }}>Sub Category List</div>
+                  <div onClick={() => navigateTo("add-sub-category")} className={`admin-menu-item ${activeTab === "add-sub-category" ? "active" : ""}`} style={{ padding: "8px 20px 8px 50px", fontSize: "13px", cursor: "pointer", color: activeTab === "add-sub-category" ? "#fff" : "inherit" }}>Add A Sub Category</div>
+                </div>
+              )}
+            </div>
+          )}
 
-          <div onClick={() => navigateTo("products")} className={`admin-menu-item ${activeTab === "products" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "products" ? "#fff" : "inherit" }}>
-            <Package size={18} /><span>Products</span>
-          </div>
+          {hasPerm(["products.view", "products.create", "products.edit", "products.delete"]) && (
+            <div onClick={() => navigateTo("products")} className={`admin-menu-item ${activeTab === "products" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "products" ? "#fff" : "inherit" }}>
+              <Package size={18} /><span>Products</span>
+            </div>
+          )}
 
           {/* Combo Builder Menu Item */}
-          <div onClick={() => navigateTo("combo-builder")} className={`admin-menu-item ${activeTab === "combo-builder" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "combo-builder" ? "#fff" : "inherit" }}>
-            <Gift size={18} color="#e63b7a" />
-            <span>Combo Builder</span>
-            <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "10px", fontWeight: "900", padding: "1px 6px", borderRadius: "8px", marginLeft: "auto" }}>NEW</span>
-          </div>
+          {hasPerm(["products.view", "products.create", "products.edit"]) && (
+            <div onClick={() => navigateTo("combo-builder")} className={`admin-menu-item ${activeTab === "combo-builder" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "combo-builder" ? "#fff" : "inherit" }}>
+              <Gift size={18} color="#e63b7a" />
+              <span>Combo Builder</span>
+              <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "10px", fontWeight: "900", padding: "1px 6px", borderRadius: "8px", marginLeft: "auto" }}>NEW</span>
+            </div>
+          )}
 
-          <div onClick={() => navigateTo("brands")} className={`admin-menu-item ${activeTab === "brands" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "brands" ? "#fff" : "inherit" }}>
-            <Star size={18} /><span>Brands</span>
-          </div>
+          {hasPerm("categories.manage") && (
+            <div onClick={() => navigateTo("brands")} className={`admin-menu-item ${activeTab === "brands" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "brands" ? "#fff" : "inherit" }}>
+              <Star size={18} /><span>Brands</span>
+            </div>
+          )}
 
-          {/* Unified User Management (SuperAdmin, Manager and Admin) */}
-          {["SuperAdmin", "Manager", "Admin"].includes(user?.role) && (
+          {/* Unified User Management & Permissions */}
+          {hasPerm("users.manage") && (
             <div onClick={() => navigateTo("users-list")} className={`admin-menu-item ${activeTab === "users-list" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "users-list" ? "#fff" : "inherit" }}>
-              <Users size={18} /><span>User Management</span>
+              <Users size={18} /><span>User Management &amp; RBAC</span>
             </div>
           )}
 
           {/* Join Our Team / Careers & Hiring */}
-          <div onClick={() => navigateTo("careers")} className={`admin-menu-item ${activeTab === "careers" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "careers" ? "#fff" : "inherit" }}>
-            <Briefcase size={18} /><span>Careers & Hiring</span>
-          </div>
-
-          <div onClick={() => navigateTo("top-customers")} className={`admin-menu-item ${activeTab === "top-customers" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "top-customers" ? "#fff" : "inherit" }}>
-            <Award size={18} /><span>Top Customers</span>
-          </div>
-
-          <div
-            onClick={() => {
-              navigateTo("live-chat");
-              setLiveChatUnreadCount(0);
-            }}
-            className={`admin-menu-item ${(activeTab === "live-chat" || activeTab === "customer-support") ? "active" : ""}`}
-            style={{ padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", color: (activeTab === "live-chat" || activeTab === "customer-support") ? "#fff" : "inherit" }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <MessageSquare size={18} /><span>Customer Support</span>
+          {hasPerm("settings.manage") && (
+            <div onClick={() => navigateTo("careers")} className={`admin-menu-item ${activeTab === "careers" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "careers" ? "#fff" : "inherit" }}>
+              <Briefcase size={18} /><span>Careers & Hiring</span>
             </div>
-            {liveChatUnreadCount > 0 && (
-              <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "10.5px", fontWeight: "900", padding: "2px 7px", borderRadius: "10px" }}>
-                {liveChatUnreadCount} NEW
-              </span>
-            )}
-          </div>
+          )}
 
-          <div onClick={() => navigateTo("damage-returns")} className={`admin-menu-item ${activeTab === "damage-returns" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "damage-returns" ? "#fff" : "#f87171", fontWeight: "700" }}>
-            <Box size={18} /><span>Damage & Returns</span>
-          </div>
+          {hasPerm("reports.view") && (
+            <div onClick={() => navigateTo("top-customers")} className={`admin-menu-item ${activeTab === "top-customers" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "top-customers" ? "#fff" : "inherit" }}>
+              <Award size={18} /><span>Top Customers</span>
+            </div>
+          )}
 
-          <div onClick={() => navigateTo("offers-coupons")} className={`admin-menu-item ${(activeTab === "offers-coupons" || activeTab === "available-offers") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "offers-coupons" || activeTab === "available-offers") ? "#fff" : "inherit" }}>
-            <Tag size={18} /><span>Available Offers & Codes</span>
-          </div>
+          {hasPerm("customers.view") && (
+            <div
+              onClick={() => {
+                navigateTo("live-chat");
+                setLiveChatUnreadCount(0);
+              }}
+              className={`admin-menu-item ${(activeTab === "live-chat" || activeTab === "customer-support") ? "active" : ""}`}
+              style={{ padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", color: (activeTab === "live-chat" || activeTab === "customer-support") ? "#fff" : "inherit" }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                <MessageSquare size={18} /><span>Customer Support</span>
+              </div>
+              {liveChatUnreadCount > 0 && (
+                <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "10.5px", fontWeight: "900", padding: "2px 7px", borderRadius: "10px" }}>
+                  {liveChatUnreadCount} NEW
+                </span>
+              )}
+            </div>
+          )}
 
-          <div onClick={() => navigateTo("settings")} className={`admin-menu-item ${activeTab === "settings" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "settings" ? "#fff" : "inherit" }}>
-            <Settings size={18} /><span>Settings</span>
-          </div>
+          {hasPerm("inventory.manage") && (
+            <div onClick={() => navigateTo("damage-returns")} className={`admin-menu-item ${activeTab === "damage-returns" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "damage-returns" ? "#fff" : "#f87171", fontWeight: "700" }}>
+              <Box size={18} /><span>Damage & Returns</span>
+            </div>
+          )}
+
+          {hasPerm("settings.manage") && (
+            <div onClick={() => navigateTo("offers-coupons")} className={`admin-menu-item ${(activeTab === "offers-coupons" || activeTab === "available-offers") ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: (activeTab === "offers-coupons" || activeTab === "available-offers") ? "#fff" : "inherit" }}>
+              <Tag size={18} /><span>Available Offers & Codes</span>
+            </div>
+          )}
+
+          {hasPerm("settings.manage") && (
+            <div onClick={() => navigateTo("settings")} className={`admin-menu-item ${activeTab === "settings" ? "active" : ""}`} style={{ padding: "12px 20px", display: "flex", alignItems: "center", gap: "12px", cursor: "pointer", color: activeTab === "settings" ? "#fff" : "inherit" }}>
+              <Settings size={18} /><span>Settings</span>
+            </div>
+          )}
         </div>
 
         <div style={{ padding: "15px 20px", borderTop: "1px solid #2b2b40", display: "flex", gap: "10px" }}>
@@ -4893,8 +5611,17 @@ export default function ValobasaAdminPanel() {
       <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
 
         {/* Top Header */}
-        <div style={{ height: "60px", backgroundColor: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 24px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+        <div className="admin-top-header" style={{ height: "60px", backgroundColor: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 24px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="admin-mobile-menu-btn"
+              onClick={() => setMobileSidebarOpen((v) => !v)}
+              aria-label="Toggle admin menu"
+              style={{ alignItems: "center", justifyContent: "center", backgroundColor: "#1e1e2d", color: "#fff", border: "none", padding: "7px 10px", borderRadius: "6px", cursor: "pointer" }}
+            >
+              <Menu size={18} />
+            </button>
             <button onClick={handleGoBack} style={{ display: "flex", alignItems: "center", gap: "6px", backgroundColor: "#f1f5f9", color: "#1e293b", border: "1px solid #cbd5e1", padding: "6px 14px", borderRadius: "6px", fontWeight: "700", fontSize: "13px", cursor: "pointer" }}>
               <ArrowLeft size={16} /> Back
             </button>
@@ -5013,306 +5740,306 @@ export default function ValobasaAdminPanel() {
               ) : (
                 <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-                <div>
-                  <h2 style={{ fontSize: "20px", fontWeight: "900", color: "#1e293b", margin: 0 }}>
-                    🚀 Promotional Landing Page Builder
-                  </h2>
-                  <p style={{ fontSize: "13.5px", color: "#64748b", margin: "4px 0 0 0" }}>
-                    Upload product media to create and customize dedicated promotional landing pages for advertising campaigns.
-                  </p>
-                </div>
-
-                <div style={{ display: "flex", gap: "10px" }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const pageTitle = prompt("Enter new landing page name (e.g. Valentine Combo Deal):");
-                      if (!pageTitle) return;
-                      const defaultSlug = pageTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-                      const slug = prompt("Enter URL slug (e.g. valentine-combo):", defaultSlug);
-                      if (!slug) return;
-
-                      const newPage = {
-                        slug,
-                        title: pageTitle,
-                        subtitle: "Limited time discount! Order now with fast Cash on Delivery.",
-                        videoUrl: "",
-                        productTitle: pageTitle,
-                        productPrice: "1250",
-                        originalPrice: "1850",
-                        productImages: "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=800&auto=format&fit=crop&q=80",
-                        description: "Our special combo package includes essential premium ingredients for skincare.",
-                        bulletPoints: "100% Authentic Products|Promotes Radiant & Healthy Skin|No Side Effects|Cash on Delivery Nationwide",
-                        insideDhakaShipping: "70",
-                        subAreaShipping: "100",
-                        outsideDhakaShipping: "130",
-                        isActive: true
-                      };
-
-                      setSeasonalOfferForm(newPage);
-                      alert(`Landing page '${pageTitle}' created! Update images, video, and details below and click Save.`);
-                    }}
-                    style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 18px", borderRadius: "8px", fontWeight: "800", fontSize: "13.5px", cursor: "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}
-                  >
-                    ➕ Create New Landing Page
-                  </button>
-
-                  <a
-                    href={seasonalOfferForm.slug === "seasonal-offer" ? "/seasonal-offer" : `/landing/${seasonalOfferForm.slug || "seasonal-offer"}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ background: "#0f172a", color: "#fff", padding: "10px 16px", borderRadius: "8px", textDecoration: "none", fontWeight: "700", fontSize: "13.5px", display: "flex", alignItems: "center", gap: "6px" }}
-                  >
-                    <ExternalLink size={16} />
-                    Live Page Link
-                  </a>
-                </div>
-              </div>
-
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    const payload = {
-                      ...seasonalOfferForm,
-                      productImages: typeof seasonalOfferForm.productImages === "string" ? seasonalOfferForm.productImages.split(",").map((s: string) => s.trim()).filter(Boolean) : seasonalOfferForm.productImages
-                    };
-                    const res = await fetch(`${API_BASE}/settings/seasonal-offer`, {
-                      method: "POST",
-                      headers: {
-                        "Content-Type": "application/json",
-                        Authorization: `Bearer ${token}`
-                      },
-                      body: JSON.stringify(payload)
-                    });
-                    if (res.ok) {
-                      clearAllCache();
-                      triggerGlobalDataSync();
-                      alert("Landing page settings saved and updated successfully!");
-                    } else {
-                      alert("Failed to update landing page!");
-                    }
-                  } catch (err) {
-                    alert("Error saving landing page settings");
-                  }
-                }}
-                style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "18px", backgroundColor: "#f8fafc", padding: "22px", borderRadius: "12px", border: "1px solid #e2e8f0" }}
-              >
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#0f172a" }}>Campaign Main Headline *</label>
-                  <input
-                    type="text"
-                    required
-                    value={seasonalOfferForm.title}
-                    onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, title: e.target.value })}
-                    style={{ width: "100%", padding: "10px 12px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "14px" }}
-                  />
-                </div>
-
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#0f172a" }}>Campaign Subtitle</label>
-                  <input
-                    type="text"
-                    value={seasonalOfferForm.subtitle}
-                    onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, subtitle: e.target.value })}
-                    style={{ width: "100%", padding: "10px 12px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "14px" }}
-                  />
-                </div>
-
-                {/* Video Upload & URL Box with Recommended Size Label */}
-                <div style={{ gridColumn: "1 / -1", background: "#ffffff", padding: "16px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                    <label style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
-                      🎥 Upload Video File or Paste URL
-                    </label>
-                    <span style={{ fontSize: "11.5px", background: "#eff6ff", color: "#2563eb", padding: "3px 8px", borderRadius: "4px", fontWeight: "700" }}>
-                      Recommended: 1600x900 px (Landscape) / 1080x1920 px (Vertical) | Max: 50MB (MP4/WEBM)
-                    </span>
-                  </div>
-
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginTop: "8px" }}>
                     <div>
-                      <span style={{ fontSize: "12px", fontWeight: "600", color: "#64748b", display: "block", marginBottom: "4px" }}>Option 1: Choose video file from device</span>
-                      <input
-                        type="file"
-                        accept="video/*"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            if (file.size > 50 * 1024 * 1024) {
-                              alert("Video file size cannot exceed 50MB.");
-                              return;
-                            }
-                            const reader = new FileReader();
-                            reader.onload = (uploadEvt) => {
-                              if (uploadEvt.target?.result) {
-                                setSeasonalOfferForm({ ...seasonalOfferForm, videoUrl: uploadEvt.target.result as string });
-                                alert("Video uploaded successfully!");
-                              }
-                            };
-                            reader.readAsDataURL(file);
-                          }
-                        }}
-                        style={{ width: "100%", padding: "6px", fontSize: "12px", border: "1px dashed #94a3b8", borderRadius: "6px" }}
-                      />
+                      <h2 style={{ fontSize: "20px", fontWeight: "900", color: "#1e293b", margin: 0 }}>
+                        🚀 Promotional Landing Page Builder
+                      </h2>
+                      <p style={{ fontSize: "13.5px", color: "#64748b", margin: "4px 0 0 0" }}>
+                        Upload product media to create and customize dedicated promotional landing pages for advertising campaigns.
+                      </p>
                     </div>
 
-                    <div>
-                      <span style={{ fontSize: "12px", fontWeight: "600", color: "#64748b", display: "block", marginBottom: "4px" }}>Option 2: Or enter online video / YouTube URL</span>
+                    <div style={{ display: "flex", gap: "10px" }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const pageTitle = prompt("Enter new landing page name (e.g. Valentine Combo Deal):");
+                          if (!pageTitle) return;
+                          const defaultSlug = pageTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+                          const slug = prompt("Enter URL slug (e.g. valentine-combo):", defaultSlug);
+                          if (!slug) return;
+
+                          const newPage = {
+                            slug,
+                            title: pageTitle,
+                            subtitle: "Limited time discount! Order now with fast Cash on Delivery.",
+                            videoUrl: "",
+                            productTitle: pageTitle,
+                            productPrice: "1250",
+                            originalPrice: "1850",
+                            productImages: "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=800&auto=format&fit=crop&q=80",
+                            description: "Our special combo package includes essential premium ingredients for skincare.",
+                            bulletPoints: "100% Authentic Products|Promotes Radiant & Healthy Skin|No Side Effects|Cash on Delivery Nationwide",
+                            insideDhakaShipping: "70",
+                            subAreaShipping: "100",
+                            outsideDhakaShipping: "130",
+                            isActive: true
+                          };
+
+                          setSeasonalOfferForm(newPage);
+                          alert(`Landing page '${pageTitle}' created! Update images, video, and details below and click Save.`);
+                        }}
+                        style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 18px", borderRadius: "8px", fontWeight: "800", fontSize: "13.5px", cursor: "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}
+                      >
+                        ➕ Create New Landing Page
+                      </button>
+
+                      <a
+                        href={seasonalOfferForm.slug === "seasonal-offer" ? "/seasonal-offer" : `/landing/${seasonalOfferForm.slug || "seasonal-offer"}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ background: "#0f172a", color: "#fff", padding: "10px 16px", borderRadius: "8px", textDecoration: "none", fontWeight: "700", fontSize: "13.5px", display: "flex", alignItems: "center", gap: "6px" }}
+                      >
+                        <ExternalLink size={16} />
+                        Live Page Link
+                      </a>
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      try {
+                        const payload = {
+                          ...seasonalOfferForm,
+                          productImages: typeof seasonalOfferForm.productImages === "string" ? seasonalOfferForm.productImages.split(",").map((s: string) => s.trim()).filter(Boolean) : seasonalOfferForm.productImages
+                        };
+                        const res = await fetch(`${API_BASE}/settings/seasonal-offer`, {
+                          method: "POST",
+                          headers: {
+                            "Content-Type": "application/json",
+                            Authorization: `Bearer ${token}`
+                          },
+                          body: JSON.stringify(payload)
+                        });
+                        if (res.ok) {
+                          clearAllCache();
+                          triggerGlobalDataSync();
+                          alert("Landing page settings saved and updated successfully!");
+                        } else {
+                          alert("Failed to update landing page!");
+                        }
+                      } catch (err) {
+                        alert("Error saving landing page settings");
+                      }
+                    }}
+                    style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "18px", backgroundColor: "#f8fafc", padding: "22px", borderRadius: "12px", border: "1px solid #e2e8f0" }}
+                  >
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#0f172a" }}>Campaign Main Headline *</label>
                       <input
                         type="text"
-                        placeholder="https://example.com/video.mp4 or YouTube Embed Link"
-                        value={seasonalOfferForm.videoUrl}
-                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, videoUrl: e.target.value })}
-                        style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Product Image Upload & URL Box with Recommended Size Label */}
-                <div style={{ gridColumn: "1 / -1", background: "#ffffff", padding: "16px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                    <label style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
-                      📷 Upload Product Photos
-                    </label>
-                    <span style={{ fontSize: "11.5px", background: "#f0fdf4", color: "#16a34a", padding: "3px 8px", borderRadius: "4px", fontWeight: "700" }}>
-                      Recommended Size: 800x800 px (Square) | Max: 5MB (JPG/PNG/WEBP)
-                    </span>
-                  </div>
-
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginTop: "8px" }}>
-                    <div>
-                      <span style={{ fontSize: "12px", fontWeight: "600", color: "#64748b", display: "block", marginBottom: "4px" }}>Option 1: Upload image file from device</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            if (file.size > 5 * 1024 * 1024) {
-                              alert("Image size cannot exceed 5MB.");
-                              return;
-                            }
-                            const reader = new FileReader();
-                            reader.onload = (uploadEvt) => {
-                              if (uploadEvt.target?.result) {
-                                setSeasonalOfferForm({ ...seasonalOfferForm, productImages: uploadEvt.target.result as string });
-                                alert("Image uploaded successfully!");
-                              }
-                            };
-                            reader.readAsDataURL(file);
-                          }
-                        }}
-                        style={{ width: "100%", padding: "6px", fontSize: "12px", border: "1px dashed #94a3b8", borderRadius: "6px" }}
+                        required
+                        value={seasonalOfferForm.title}
+                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, title: e.target.value })}
+                        style={{ width: "100%", padding: "10px 12px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "14px" }}
                       />
                     </div>
 
-                    <div>
-                      <span style={{ fontSize: "12px", fontWeight: "600", color: "#64748b", display: "block", marginBottom: "4px" }}>Option 2: Or enter image URL directly</span>
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#0f172a" }}>Campaign Subtitle</label>
                       <input
                         type="text"
-                        value={typeof seasonalOfferForm.productImages === "string" ? seasonalOfferForm.productImages : (Array.isArray(seasonalOfferForm.productImages) ? seasonalOfferForm.productImages.join(", ") : "")}
-                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, productImages: e.target.value })}
-                        style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                        value={seasonalOfferForm.subtitle}
+                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, subtitle: e.target.value })}
+                        style={{ width: "100%", padding: "10px 12px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "14px" }}
                       />
                     </div>
-                  </div>
-                </div>
 
-                <div>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Title *</label>
-                  <input
-                    type="text"
-                    required
-                    value={seasonalOfferForm.productTitle}
-                    onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, productTitle: e.target.value })}
-                    style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
-                  />
-                </div>
+                    {/* Video Upload & URL Box with Recommended Size Label */}
+                    <div style={{ gridColumn: "1 / -1", background: "#ffffff", padding: "16px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                        <label style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                          🎥 Upload Video File or Paste URL
+                        </label>
+                        <span style={{ fontSize: "11.5px", background: "#eff6ff", color: "#2563eb", padding: "3px 8px", borderRadius: "4px", fontWeight: "700" }}>
+                          Recommended: 1600x900 px (Landscape) / 1080x1920 px (Vertical) | Max: 50MB (MP4/WEBM)
+                        </span>
+                      </div>
 
-                <div>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Offer Price (BDT) *</label>
-                  <input
-                    type="number"
-                    required
-                    value={seasonalOfferForm.productPrice}
-                    onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, productPrice: e.target.value })}
-                    style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
-                  />
-                </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginTop: "8px" }}>
+                        <div>
+                          <span style={{ fontSize: "12px", fontWeight: "600", color: "#64748b", display: "block", marginBottom: "4px" }}>Option 1: Choose video file from device</span>
+                          <input
+                            type="file"
+                            accept="video/*"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                if (file.size > 50 * 1024 * 1024) {
+                                  alert("Video file size cannot exceed 50MB.");
+                                  return;
+                                }
+                                const reader = new FileReader();
+                                reader.onload = (uploadEvt) => {
+                                  if (uploadEvt.target?.result) {
+                                    setSeasonalOfferForm({ ...seasonalOfferForm, videoUrl: uploadEvt.target.result as string });
+                                    alert("Video uploaded successfully!");
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                              }
+                            }}
+                            style={{ width: "100%", padding: "6px", fontSize: "12px", border: "1px dashed #94a3b8", borderRadius: "6px" }}
+                          />
+                        </div>
 
-                <div>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Regular / Previous Price (BDT)</label>
-                  <input
-                    type="number"
-                    value={seasonalOfferForm.originalPrice}
-                    onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, originalPrice: e.target.value })}
-                    style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
-                  />
-                </div>
+                        <div>
+                          <span style={{ fontSize: "12px", fontWeight: "600", color: "#64748b", display: "block", marginBottom: "4px" }}>Option 2: Or enter online video / YouTube URL</span>
+                          <input
+                            type="text"
+                            placeholder="https://example.com/video.mp4 or YouTube Embed Link"
+                            value={seasonalOfferForm.videoUrl}
+                            onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, videoUrl: e.target.value })}
+                            style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                          />
+                        </div>
+                      </div>
+                    </div>
 
-                <div>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Inside Dhaka Delivery Charge (BDT)</label>
-                  <input
-                    type="number"
-                    value={seasonalOfferForm.insideDhakaShipping}
-                    onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, insideDhakaShipping: e.target.value })}
-                    style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
-                  />
-                </div>
+                    {/* Product Image Upload & URL Box with Recommended Size Label */}
+                    <div style={{ gridColumn: "1 / -1", background: "#ffffff", padding: "16px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                        <label style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
+                          📷 Upload Product Photos
+                        </label>
+                        <span style={{ fontSize: "11.5px", background: "#f0fdf4", color: "#16a34a", padding: "3px 8px", borderRadius: "4px", fontWeight: "700" }}>
+                          Recommended Size: 800x800 px (Square) | Max: 5MB (JPG/PNG/WEBP)
+                        </span>
+                      </div>
 
-                <div>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Outside Dhaka Delivery Charge (BDT)</label>
-                  <input
-                    type="number"
-                    value={seasonalOfferForm.outsideDhakaShipping}
-                    onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, outsideDhakaShipping: e.target.value })}
-                    style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
-                  />
-                </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginTop: "8px" }}>
+                        <div>
+                          <span style={{ fontSize: "12px", fontWeight: "600", color: "#64748b", display: "block", marginBottom: "4px" }}>Option 1: Upload image file from device</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                if (file.size > 5 * 1024 * 1024) {
+                                  alert("Image size cannot exceed 5MB.");
+                                  return;
+                                }
+                                const reader = new FileReader();
+                                reader.onload = (uploadEvt) => {
+                                  if (uploadEvt.target?.result) {
+                                    setSeasonalOfferForm({ ...seasonalOfferForm, productImages: uploadEvt.target.result as string });
+                                    alert("Image uploaded successfully!");
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                              }
+                            }}
+                            style={{ width: "100%", padding: "6px", fontSize: "12px", border: "1px dashed #94a3b8", borderRadius: "6px" }}
+                          />
+                        </div>
 
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Highlights / Key Features (Separate with pipe '|')</label>
-                  <input
-                    type="text"
-                    value={seasonalOfferForm.bulletPoints}
-                    onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, bulletPoints: e.target.value })}
-                    style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
-                  />
-                </div>
+                        <div>
+                          <span style={{ fontSize: "12px", fontWeight: "600", color: "#64748b", display: "block", marginBottom: "4px" }}>Option 2: Or enter image URL directly</span>
+                          <input
+                            type="text"
+                            value={typeof seasonalOfferForm.productImages === "string" ? seasonalOfferForm.productImages : (Array.isArray(seasonalOfferForm.productImages) ? seasonalOfferForm.productImages.join(", ") : "")}
+                            onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, productImages: e.target.value })}
+                            style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                          />
+                        </div>
+                      </div>
+                    </div>
 
-                <div style={{ gridColumn: "1 / -1" }}>
-                  <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Description</label>
-                  <textarea
-                    rows={3}
-                    value={seasonalOfferForm.description}
-                    onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, description: e.target.value })}
-                    style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
-                  />
-                </div>
+                    <div>
+                      <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Title *</label>
+                      <input
+                        type="text"
+                        required
+                        value={seasonalOfferForm.productTitle}
+                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, productTitle: e.target.value })}
+                        style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                      />
+                    </div>
 
-                <div style={{ gridColumn: "1 / -1", display: "flex", gap: "12px", marginTop: "10px" }}>
-                  <button type="submit" style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "12px 28px", borderRadius: "6px", fontWeight: "800", cursor: "pointer", fontSize: "15px" }}>
-                    Save Landing Page
-                  </button>
+                    <div>
+                      <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Offer Price (BDT) *</label>
+                      <input
+                        type="number"
+                        required
+                        value={seasonalOfferForm.productPrice}
+                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, productPrice: e.target.value })}
+                        style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                      />
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(`${window.location.origin}/seasonal-offer`);
-                      alert("Landing page link copied to clipboard! (Ready for ad campaigns)");
-                    }}
-                    style={{ backgroundColor: "#0f172a", color: "#fff", border: "none", padding: "12px 20px", borderRadius: "6px", fontWeight: "700", cursor: "pointer", fontSize: "14px" }}
-                  >
-                    🔗 Copy Landing Page Link
-                  </button>
+                    <div>
+                      <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Regular / Previous Price (BDT)</label>
+                      <input
+                        type="number"
+                        value={seasonalOfferForm.originalPrice}
+                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, originalPrice: e.target.value })}
+                        style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Inside Dhaka Delivery Charge (BDT)</label>
+                      <input
+                        type="number"
+                        value={seasonalOfferForm.insideDhakaShipping}
+                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, insideDhakaShipping: e.target.value })}
+                        style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Outside Dhaka Delivery Charge (BDT)</label>
+                      <input
+                        type="number"
+                        value={seasonalOfferForm.outsideDhakaShipping}
+                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, outsideDhakaShipping: e.target.value })}
+                        style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                      />
+                    </div>
+
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Highlights / Key Features (Separate with pipe '|')</label>
+                      <input
+                        type="text"
+                        value={seasonalOfferForm.bulletPoints}
+                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, bulletPoints: e.target.value })}
+                        style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                      />
+                    </div>
+
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <label style={{ fontSize: "13.5px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Description</label>
+                      <textarea
+                        rows={3}
+                        value={seasonalOfferForm.description}
+                        onChange={(e) => setSeasonalOfferForm({ ...seasonalOfferForm, description: e.target.value })}
+                        style={{ width: "100%", padding: "10px", borderRadius: "6px", border: "1px solid #cbd5e1" }}
+                      />
+                    </div>
+
+                    <div style={{ gridColumn: "1 / -1", display: "flex", gap: "12px", marginTop: "10px" }}>
+                      <button type="submit" style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "12px 28px", borderRadius: "6px", fontWeight: "800", cursor: "pointer", fontSize: "15px" }}>
+                        Save Landing Page
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(`${window.location.origin}/seasonal-offer`);
+                          alert("Landing page link copied to clipboard! (Ready for ad campaigns)");
+                        }}
+                        style={{ backgroundColor: "#0f172a", color: "#fff", border: "none", padding: "12px 20px", borderRadius: "6px", fontWeight: "700", cursor: "pointer", fontSize: "14px" }}
+                      >
+                        🔗 Copy Landing Page Link
+                      </button>
+                    </div>
+                  </form>
                 </div>
-              </form>
+              )}
             </div>
           )}
-        </div>
-      )}
 
           {/* SOCKET.IO PROMO BROADCAST */}
           {(activeTab === "socket-promo" || activeTab === "socket-live-promo") && (
@@ -6089,12 +6816,21 @@ export default function ValobasaAdminPanel() {
               },
               {
                 id: "Homepage Wide Banner",
-                name: "📢 Homepage Wide Banner (Middle Horizontal Promo)",
+                name: "📢 Homepage Wide Banner (Top Promo under Hero)",
                 desktopSize: "1200 x 300 px (4:1 Ratio)",
                 mobileSize: "750 x 350 px",
                 defaultTitle: "Homepage Wide Banner",
                 defaultLink: "/shop?tab=offers",
-                hint: "Displays right above the Makeup section across full container width."
+                hint: "Displays below the Hero dots across full container width."
+              },
+              {
+                id: "New Arrivals Wide Card",
+                name: "✨ Wide Promo Banner (Below Makeup / Above Limited Time Offers)",
+                desktopSize: "1200 x 260 px (Wide Card)",
+                mobileSize: "750 x 320 px",
+                defaultTitle: "New Arrivals Wide Banner",
+                defaultLink: "/shop?sort=latest",
+                hint: "Displays below Makeup products and directly above the LIMITED TIME OFFERS section."
               },
               {
                 id: "Promo Banner",
@@ -6378,6 +7114,15 @@ export default function ValobasaAdminPanel() {
                 hint: "Card in SHOP BY CONCERN section."
               },
               {
+                id: "Homepage",
+                name: "🏠 Homepage Custom Banner (Shows Below Hero)",
+                desktopSize: "1200 x 340 px (Wide Promo)",
+                mobileSize: "750 x 340 px",
+                defaultTitle: "Special Campaign Banner",
+                defaultLink: "/shop",
+                hint: "Displays on the homepage custom banner strip below Hero Carousel."
+              },
+              {
                 id: "Popup Promo Banner",
                 name: "🔍” Floating / Entry Popup Promo Banner",
                 desktopSize: "800 x 800 px (Square 1:1)",
@@ -6607,7 +7352,8 @@ export default function ValobasaAdminPanel() {
                     {bannerForm.imageUrl && (
                       <div style={{ marginTop: "10px" }}>
                         <div style={{ fontSize: "11px", color: "#64748b", fontWeight: "700", marginBottom: "4px" }}>🖥️ Desktop Preview:</div>
-                        <img src={bannerForm.imageUrl} alt="Desktop Preview" style={{ maxHeight: "120px", maxWidth: "100%", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
+                        <img src={safeImageUrl(bannerForm.imageUrl, "")} alt="Desktop Preview" onLoad={(e) => recordImgDim("add-banner-desktop", e.currentTarget)} style={{ maxHeight: "120px", maxWidth: "100%", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
+                        {renderDimBadge("add-banner-desktop", currentSlot.desktopSize)}
                       </div>
                     )}
                   </div>
@@ -6644,7 +7390,8 @@ export default function ValobasaAdminPanel() {
                     {bannerForm.tabletImageUrl && (
                       <div style={{ marginTop: "10px" }}>
                         <div style={{ fontSize: "11px", color: "#64748b", fontWeight: "700", marginBottom: "4px" }}>📟 Tablet Preview:</div>
-                        <img src={bannerForm.tabletImageUrl} alt="Tablet Preview" style={{ maxHeight: "120px", maxWidth: "100%", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
+                        <img src={safeImageUrl(bannerForm.tabletImageUrl, "")} alt="Tablet Preview" onLoad={(e) => recordImgDim("add-banner-tablet", e.currentTarget)} style={{ maxHeight: "120px", maxWidth: "100%", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
+                        {renderDimBadge("add-banner-tablet", currentSlot.id === "Hero Slides" ? "1024 x 320 px" : currentSlot.id === "Homepage Wide Banner" ? "1024 x 256 px" : currentSlot.id === "New Arrivals Wide Card" ? "1024 x 222 px" : "600 x 600 px")}
                       </div>
                     )}
                   </div>
@@ -6681,7 +7428,8 @@ export default function ValobasaAdminPanel() {
                     {bannerForm.mobileImageUrl && (
                       <div style={{ marginTop: "10px" }}>
                         <div style={{ fontSize: "11px", color: "#64748b", fontWeight: "700", marginBottom: "4px" }}>📱 Mobile Preview:</div>
-                        <img src={bannerForm.mobileImageUrl} alt="Mobile Preview" style={{ maxHeight: "120px", maxWidth: "100%", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
+                        <img src={safeImageUrl(bannerForm.mobileImageUrl, "")} alt="Mobile Preview" onLoad={(e) => recordImgDim("add-banner-mobile", e.currentTarget)} style={{ maxHeight: "120px", maxWidth: "100%", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
+                        {renderDimBadge("add-banner-mobile", currentSlot.mobileSize)}
                       </div>
                     )}
                   </div>
@@ -6730,1024 +7478,928 @@ export default function ValobasaAdminPanel() {
           {/* DYNAMIC HERO BANNER SECTION (1920x600 Video / GIF / Image) - 100% Frontend Persistent */}
           {activeTab === "hero-banners" && renderHeroBannerSection()}
 
-          {/* 0.6 HOME BANNERS & CARD IMAGES MASTER LIST SUB-VIEW */}
+          {/* 0.6 HOME BANNERS & CARD IMAGES MASTER LIST — SECTION-BY-SECTION EXACT HOMEPAGE MIRROR */}
           {(activeTab === "home-banner-list" || activeTab === "home-slides") && (
             <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-
-              {/* ═══════════ CATEGORY & CONCERN QUICK UPLOAD & LINK MANAGER SECTION ═══════════ */}
               {(() => {
-                const CARD_SLOTS = [
-                  { id: "cat-card-cosmetics", label: "Cosmetics", emoji: "✨", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Cosmetics", defaultLink: "/shop?category=cosmetics" },
-                  { id: "cat-card-makeup", label: "Makeup / Cosmetics", emoji: "💄", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Makeup", defaultLink: "/shop?category=makeup" },
-                  { id: "cat-card-skin", label: "Skin Care", emoji: "🌸", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Skin", defaultLink: "/shop?category=skincare" },
-                  { id: "cat-card-hair", label: "Hair Care", emoji: "💇", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Hair", defaultLink: "/shop?category=haircare" },
-                  { id: "cat-card-personal-care", label: "Bath & Body / Personal Care", emoji: "🛁", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Personal Care", defaultLink: "/shop?category=personal-care" },
-                  { id: "cat-card-mom-baby", label: "Mom & Baby", emoji: "👶", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Mom & Baby", defaultLink: "/shop?category=mom-baby" },
-                  { id: "cat-card-fragrance", label: "Fragrance / Perfume", emoji: "🌺", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Fragrance", defaultLink: "/shop?category=fragrance" },
-                  { id: "cat-card-undergarments", label: "Undergarments", emoji: "👗", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Undergarments", defaultLink: "/shop?category=undergarments" },
-                  { id: "cat-card-combo", label: "Combo & Special Offers", emoji: "🎁", section: "🛍️ SHOP BY CATEGORY", canonicalPage: "Category: Combo", defaultLink: "/shop?category=combo" },
-                  { id: "concern-card-acne", label: "Acne Treatment", emoji: "🌿", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Acne", defaultLink: "/shop?category=skincare&sub=Acne%20Treatment" },
-                  { id: "concern-card-anti-aging", label: "Anti Aging", emoji: "✨", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Anti Aging", defaultLink: "/shop?category=skincare&sub=Anti%20Aging" },
-                  { id: "concern-card-dandruff", label: "Dandruff", emoji: "💧", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Dandruff", defaultLink: "/shop?category=haircare&sub=Dandruff" },
-                  { id: "concern-card-dry-skin", label: "Dry Skin", emoji: "🧾", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Dry Skin", defaultLink: "/shop?category=skincare&sub=Dry%20Skin" },
-                  { id: "concern-card-hair-fall", label: "Hair Fall", emoji: "💇‍♀️", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Hair Fall", defaultLink: "/shop?category=haircare&sub=Hair%20Fall" },
-                  { id: "concern-card-oil-control", label: "Oil Control", emoji: "🏃", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Oil Control", defaultLink: "/shop?category=skincare" },
-                  { id: "concern-card-pore-care", label: "Pore Care", emoji: "🧴", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Pore Care", defaultLink: "/shop?category=skincare&sub=Pore%20Care" },
-                  { id: "concern-card-spot-treatment", label: "Spot Treatment", emoji: "🎯", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Spot Treatment", defaultLink: "/shop?category=skincare" },
-                  { id: "concern-card-hair-thinning", label: "Hair Thinning", emoji: "🌾", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Hair Thinning", defaultLink: "/shop?category=haircare" },
-                  { id: "concern-card-sun-burn", label: "Sun Burn", emoji: "☀️", section: "🩺 SHOP BY CONCERN", canonicalPage: "Concern: Sun Burn", defaultLink: "/shop?category=skincare" },
+                const uniqueBanners = dedupeBannersList(banners).filter((b: any) => String(b?.id || "") !== "cat-card-combo");
+
+                const HOMEPAGE_BANNER_SECTIONS = [
+                  {
+                    key: "Hero Slides",
+                    title: "🎬 Hero Carousel Slides (Top Full-Width Slider)",
+                    subtitle: "Main sliding banners at the top of the Homepage (1920x600 px Desktop • 750x750 px Mobile).",
+                    defaultPage: "Hero Slides",
+                    defaultLink: "/shop",
+                    accent: "#e63b7a",
+                    match: (b: any) => {
+                      const p = (b.page || "").toLowerCase().trim();
+                      const id = String(b.id || "").toLowerCase();
+                      return p.includes("hero") || p.includes("slide") || id.startsWith("hero-");
+                    },
+                  },
+                  {
+                    key: "Homepage",
+                    title: "🏠 Homepage Top Wide & Custom Banners",
+                    subtitle: "Wide banner (1200x300 px) and any extra custom banners shown right below the Hero Slider.",
+                    defaultPage: "Homepage Wide Banner",
+                    defaultLink: "/shop",
+                    accent: "#0284c7",
+                    match: (b: any) => {
+                      const p = (b.page || "").toLowerCase().trim();
+                      const id = String(b.id || "").toLowerCase();
+                      return (p === "homepage" || p === "homepage custom" || p === "custom" || p === "homepage wide banner" || p === "wide & promo" || id === "home-wide-banner") && !p.includes("promo banner");
+                    },
+                  },
+                  {
+                    key: "Deals You Cannot Miss",
+                    title: "🔥 Deals You Cannot Miss",
+                    subtitle: "Campaign cards shown directly below New Arrivals & Trending on the Homepage.",
+                    defaultPage: "Deal Card 1",
+                    defaultLink: "/shop?deal=special",
+                    accent: "#dc2626",
+                    match: (b: any) => {
+                      const p = (b.page || "").toLowerCase().trim();
+                      const id = String(b.id || "").toLowerCase();
+                      return p.startsWith("deal card") || p.includes("deal") || id.startsWith("deal-card-");
+                    },
+                  },
+                  {
+                    key: "Top Brands & Offers",
+                    title: "🏷️ Top Brands & Offers",
+                    subtitle: "Featured brand offer cards displayed under TOP BRANDS & OFFERS.",
+                    defaultPage: "Brand Offer 1",
+                    defaultLink: "/shop?brand=Featured",
+                    accent: "#7c3aed",
+                    match: (b: any) => {
+                      const p = (b.page || "").toLowerCase().trim();
+                      const id = String(b.id || "").toLowerCase();
+                      return p.startsWith("brand offer") || p.includes("brand") || id.startsWith("brand-offer-");
+                    },
+                  },
+                  {
+                    key: "New Arrivals Wide Card",
+                    title: "✨ Makeup & Offers Spotlight Wide Banner",
+                    subtitle: "Wide horizontal banner placed below Makeup Products & above Limited Time Offers.",
+                    defaultPage: "New Arrivals Wide Card",
+                    defaultLink: "/shop?sort=latest",
+                    accent: "#db2777",
+                    match: (b: any) => {
+                      const p = (b.page || "").toLowerCase().trim();
+                      const id = String(b.id || "").toLowerCase();
+                      return p === "new arrivals wide card" || id === "home-new-arrivals-wide";
+                    },
+                  },
+                  {
+                    key: "Limited Time Offers",
+                    title: "⚡ Limited Time Offers",
+                    subtitle: "4-column campaign tiles (BOGO, Combo, Offers, Clearance Sale).",
+                    defaultPage: "BOGO",
+                    defaultLink: "/shop?campaign=OFFERS",
+                    accent: "#d97706",
+                    match: (b: any) => {
+                      const p = (b.page || "").toLowerCase().trim();
+                      const id = String(b.id || "").toLowerCase();
+                      return p === "bogo" || p === "combo" || p === "offers" || p === "clearance sale" || p.startsWith("limited") || id.startsWith("limited-");
+                    },
+                  },
+                  {
+                    key: "Category Cards",
+                    title: "🛍️ Shop Beauty Products By Category",
+                    subtitle: "Square category cards shown in the SHOP BEAUTY PRODUCTS BY CATEGORY grid (exact match, no extras).",
+                    defaultPage: "Category: Custom",
+                    defaultLink: "/shop",
+                    accent: "#059669",
+                    match: (b: any) => {
+                      const p = (b.page || "").toLowerCase().trim();
+                      const id = String(b.id || "").toLowerCase();
+                      return p.startsWith("category:") || id.startsWith("cat-card-");
+                    },
+                  },
+                  {
+                    key: "Promo Banner",
+                    title: "🎀 Promotional Banner (Lux Royale)",
+                    subtitle: "Full-width promotional banner placed above Just Arrived.",
+                    defaultPage: "Promo Banner",
+                    defaultLink: "/shop",
+                    accent: "#9333ea",
+                    match: (b: any) => {
+                      const p = (b.page || "").toLowerCase().trim();
+                      const id = String(b.id || "").toLowerCase();
+                      return p === "promo banner" || id === "home-promo-lux-royale";
+                    },
+                  },
+                  {
+                    key: "Shop By Concern Cards",
+                    title: "🌿 Shop By Concern",
+                    subtitle: "Skin & hair concern cards shown at the bottom of the Homepage.",
+                    defaultPage: "Concern: Custom",
+                    defaultLink: "/shop?category=skincare",
+                    accent: "#0d9488",
+                    match: (b: any) => {
+                      const p = (b.page || "").toLowerCase().trim();
+                      const id = String(b.id || "").toLowerCase();
+                      return p.startsWith("concern:") || id.startsWith("concern-card-");
+                    },
+                  },
                 ];
 
-                const handleCardImageUpload = async (slotId: string, slotLabel: string, file: File, canonicalPage?: string, defaultSlotLink?: string) => {
-                  const reader = new FileReader();
-                  reader.onload = async (ev) => {
-                    const dataUrl = ev.target?.result as string;
-                    if (!dataUrl) return;
-                    // Resize to 400x400
-                    const canvas = document.createElement("canvas");
-                    canvas.width = 400; canvas.height = 400;
-                    const ctx = canvas.getContext("2d");
-                    const img = new Image();
-                    img.onload = async () => {
-                      if (ctx) {
-                        const scale = Math.max(400 / img.width, 400 / img.height);
-                        const sw = Math.round(img.width * scale), sh = Math.round(img.height * scale);
-                        ctx.fillStyle = "#ffffff";
-                        ctx.fillRect(0, 0, 400, 400);
-                        ctx.drawImage(img, Math.round((400 - sw) / 2), Math.round((400 - sh) / 2), sw, sh);
-                      }
-                      const resized = canvas.toDataURL("image/jpeg", 0.85);
-                      const pageName = canonicalPage || `Category: ${slotLabel}`;
-                      const slotSlug = slotLabel.toLowerCase().replace(/\s+/g, "-");
-
-                      const existing = banners.find((b: any) => {
-                        if (!b) return false;
-                        const p = (b.page || "").toLowerCase().trim();
-                        const id = (b.id || "").toLowerCase().trim();
-                        return id === slotId.toLowerCase() || p === pageName.toLowerCase() || p === slotId.toLowerCase();
-                      });
-
-                      const targetLink = (cardLinks[slotId] !== undefined ? cardLinks[slotId] : (existing?.linkUrl || defaultSlotLink || `/shop?category=${encodeURIComponent(slotSlug)}`)).trim();
-
-                      const payload = {
-                        id: slotId,
-                        title: slotLabel + " Card",
-                        imageUrl: resized,
-                        mobileImageUrl: resized,
-                        tabletImageUrl: resized,
-                        linkUrl: targetLink,
-                        page: pageName,
-                        isActive: true,
-                        sortOrder: existing?.sortOrder || 99,
-                        bgColor: "#ffffff",
-                        section: slotId.startsWith("cat-") ? "🛍️ Category Cards" : "🌿 Concern Cards",
-                        desktopSize: "400 x 400 px (1:1 Square)",
-                        updatedAt: Date.now()
-                      };
-
-                      // 1. Unmark from deleted IDs
-                      const aliasKeys = [slotId, slotId.replace("cat-card-", "cat-"), pageName, slotLabel];
-                      if (typeof window !== "undefined") {
-                        try {
-                          const stored = localStorage.getItem("gg_deleted_banner_ids");
-                          if (stored) {
-                            const arr: string[] = JSON.parse(stored);
-                            const filtered = arr.filter(x => !aliasKeys.includes(x));
-                            localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(filtered));
-                          }
-                        } catch (e) { }
-                      }
-
-                      // 2. Save directly to frontend localStorage
-                      const currentList = getFrontendHomeBanners();
-                      const updatedList = currentList.filter((b: any) => !aliasKeys.includes(b.id) && !aliasKeys.includes(b.page));
-                      updatedList.push(payload);
-                      saveFrontendHomeBanners(updatedList);
-
-                      // 3. Update banners state
-                      setBanners(mergeBannersWithMaster(updatedList));
-
-                      clearAllCache();
-                      triggerGlobalDataSync();
-                      alert(`✓ "${slotLabel}" image updated!\nHomepage category card will show this new image immediately.`);
-                    };
-                    img.src = dataUrl;
-                  };
-                  reader.readAsDataURL(file);
-                };
-
-                const handleCardImageDelete = async (slotId: string, slotLabel: string, canonicalPage?: string) => {
-                  if (!confirm(`Are you sure you want to remove the picture for "${slotLabel}"?`)) return;
-                  const pageName = canonicalPage || `Category: ${slotLabel}`;
-                  const aliasKeys = [slotId, slotId.replace("cat-card-", "cat-"), pageName, slotLabel];
-
-                  // 1. Mark in deleted IDs
-                  if (typeof window !== "undefined") {
-                    try {
-                      const stored = localStorage.getItem("gg_deleted_banner_ids");
-                      const arr: string[] = stored ? JSON.parse(stored) : [];
-                      aliasKeys.forEach(k => {
-                        if (!arr.includes(k)) arr.push(k);
-                      });
-                      localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(arr));
-                    } catch (_) {}
-                  }
-
-                  // 2. Remove image from stored banners
-                  const currentList = getFrontendHomeBanners();
-                  const updatedList = currentList.filter((b: any) => !aliasKeys.includes(b.id) && !aliasKeys.includes(b.page));
-                  saveFrontendHomeBanners(updatedList);
-                  setBanners(mergeBannersWithMaster(updatedList));
-
-                  clearAllCache();
-                  triggerGlobalDataSync();
-                  alert(`✓ Picture removed for "${slotLabel}"!`);
-                };
-
-                const handleUpdateCardLink = async (slotId: string, slotLabel: string, targetLink: string, defaultSlotLink: string) => {
-                  const linkToSave = (targetLink || defaultSlotLink || "/shop").trim();
-                  setSavingCardLinkId(slotId);
-                  try {
-                    // 1. Save in cardLinks state & localStorage
-                    setCardLinks(prev => {
-                      const updated = { ...prev, [slotId]: linkToSave };
-                      if (typeof window !== "undefined") {
-                        try { localStorage.setItem("gg_card_links", JSON.stringify(updated)); } catch (_) { }
-                      }
-                      return updated;
-                    });
-
-                    // 2. Also update corresponding banner in gg_frontend_home_banners
-                    const currentList = getFrontendHomeBanners();
-                    const idx = currentList.findIndex((b: any) => b.id === slotId || b.page === slotId);
-                    if (idx >= 0) {
-                      currentList[idx] = { ...currentList[idx], linkUrl: linkToSave, updatedAt: Date.now() };
-                      saveFrontendHomeBanners(currentList);
-                      setBanners(mergeBannersWithMaster(currentList));
-                    } else {
-                      const newCard = {
-                        id: slotId,
-                        title: slotLabel + " Card",
-                        imageUrl: "",
-                        linkUrl: linkToSave,
-                        page: slotId,
-                        isActive: true,
-                        sortOrder: 99,
-                        updatedAt: Date.now()
-                      };
-                      currentList.push(newCard);
-                      saveFrontendHomeBanners(currentList);
-                      setBanners(mergeBannersWithMaster(currentList));
-                    }
-
-                    clearAllCache();
-                    triggerGlobalDataSync();
-                    alert(`✓ "${slotLabel}" link saved successfully in frontend!\n\n🔗 URL: ${linkToSave}\nWebsite visitors clicking this card will now go to this link.`);
-                  } catch (err: any) {
-                    alert(`Error saving link in frontend: ${err.message || err}`);
-                  } finally {
-                    setSavingCardLinkId(null);
-                  }
-                };
-
-                const sections = ["🛍️ SHOP BY CATEGORY", "🩺 SHOP BY CONCERN"];
-                return (
-                  <div style={{ backgroundColor: "#fff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #7c3aed" }}>
-                    <div style={{ marginBottom: "20px" }}>
-                      <h2 style={{ fontSize: "18px", fontWeight: "800", color: "#1e293b", margin: "0 0 4px" }}>🖼️ Category & Concern Card Images & Links — Manager</h2>
-                      <p style={{ color: "#64748b", fontSize: "13px", margin: 0 }}>Upload or replace card images and set custom destination links (URLs) for each category and concern card on the homepage.</p>
-                    </div>
-                    {sections.map(sec => (
-                      <div key={sec} style={{ marginBottom: "28px" }}>
-                        <div style={{ fontSize: "13px", fontWeight: "800", color: "#7c3aed", letterSpacing: "1px", marginBottom: "14px", paddingBottom: "8px", borderBottom: "2px solid #ede9fe" }}>{sec}</div>
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))", gap: "16px" }}>
-                          {CARD_SLOTS.filter(s => s.section === sec).map(slot => {
-                            const slotSlug = slot.label.toLowerCase().replace(/\s+/g, "-");
-                            const cleanSlotSlug = slotSlug.replace(/[^a-z0-9]/g, "");
-                            const slotIdClean = slot.id.toLowerCase().replace(/[^a-z0-9]/g, "");
-                            const existing = banners.find((b: any) => {
-                              if (!b) return false;
-                              const p = (b.page || "").toLowerCase().trim();
-                              const id = (b.id || "").toLowerCase().trim();
-                              const s = slot.id.toLowerCase().trim();
-                              const cleanId = id.replace(/[^a-z0-9]/g, "");
-                              const cleanTitle = (b.title || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-                              return p === s || id === s || cleanId === slotIdClean || cleanId === cleanSlotSlug ||
-                                cleanId.includes(slotIdClean) || slotIdClean.includes(cleanId) ||
-                                cleanTitle.includes(cleanSlotSlug) || cleanSlotSlug.includes(cleanTitle);
-                            });
-                            const currentImg = existing?.imageUrl ? safeImageUrl(existing.imageUrl) : "";
-                            const currentLink = cardLinks[slot.id] !== undefined ? cardLinks[slot.id] : (existing?.linkUrl || slot.defaultLink);
-
-                            return (
-                              <div key={slot.id} style={{ border: `1.5px solid ${currentImg ? "#a78bfa" : "#cbd5e1"}`, borderRadius: "10px", overflow: "hidden", backgroundColor: "#ffffff", boxShadow: "0 2px 8px rgba(0,0,0,0.04)", display: "flex", flexDirection: "column" }}>
-                                {/* Image Preview */}
-                                <div style={{ height: "115px", background: currentImg ? `url("${currentImg}") center/cover no-repeat` : "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", borderBottom: "1px solid #f1f5f9" }}>
-                                  {!currentImg && (
-                                    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", color: "#94a3b8" }}>
-                                      <span style={{ fontSize: "32px", marginBottom: "2px" }}>{slot.emoji}</span>
-                                      <span style={{ fontSize: "11px", fontWeight: "700" }}>No Image Set</span>
-                                    </div>
-                                  )}
-                                  {currentImg && (
-                                    <div style={{ position: "absolute", top: "6px", right: "6px", background: "#16a34a", color: "#fff", fontSize: "9.5px", fontWeight: "900", padding: "2px 7px", borderRadius: "8px", boxShadow: "0 1px 4px rgba(0,0,0,0.2)" }}>✓ ACTIVE</div>
-                                  )}
-                                </div>
-
-                                {/* Info & Controls */}
-                                <div style={{ padding: "12px", display: "flex", flexDirection: "column", gap: "10px", flex: 1 }}>
-                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                                    <div style={{ fontSize: "13px", fontWeight: "800", color: "#0f172a" }}>{slot.label}</div>
-                                    <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>400x400px</span>
-                                  </div>
-
-                                  {/* Upload & Delete Action Buttons */}
-                                  <div style={{ display: "flex", gap: "6px" }}>
-                                    <label style={{ flex: 1, backgroundColor: currentImg ? "#7c3aed" : "#e63b7a", color: "#fff", textAlign: "center", padding: "7px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: "800", cursor: "pointer", letterSpacing: "0.3px", display: "inline-block" }}>
-                                      {currentImg ? "🔄 Replace" : "📤 Upload"}
-                                      <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => {
-                                        const f = e.target.files?.[0];
-                                        if (f) handleCardImageUpload(slot.id, slot.label, f, slot.canonicalPage, slot.defaultLink);
-                                        e.target.value = "";
-                                      }} />
-                                    </label>
-                                    {currentImg && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleCardImageDelete(slot.id, slot.label, slot.canonicalPage)}
-                                        style={{ backgroundColor: "#fee2e2", color: "#b91c1c", border: "1px solid #fca5a5", padding: "7px 10px", borderRadius: "6px", fontSize: "11px", fontWeight: "800", cursor: "pointer" }}
-                                        title="Delete this image"
-                                      >
-                                        🗑️
-                                      </button>
-                                    )}
-                                  </div>
-
-                                  {/* Link Edit Section */}
-                                  <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "8px" }}>
-                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                                      <label style={{ fontSize: "11px", fontWeight: "800", color: "#334155" }}>
-                                        🔗 Target Link (URL):
-                                      </label>
-                                      {existing?.linkUrl && existing.linkUrl !== slot.defaultLink && (
-                                        <span style={{ fontSize: "9px", backgroundColor: "#e0f2fe", color: "#0369a1", padding: "1px 5px", borderRadius: "4px", fontWeight: "800" }}>Custom Link</span>
-                                      )}
-                                    </div>
-                                    <div style={{ display: "flex", gap: "4px" }}>
-                                      <input
-                                        type="text"
-                                        value={currentLink}
-                                        onChange={(e) => setCardLinks(prev => ({ ...prev, [slot.id]: e.target.value }))}
-                                        placeholder={slot.defaultLink}
-                                        style={{ flex: 1, minWidth: 0, padding: "6px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11.5px", color: "#0f172a", backgroundColor: "#f8fafc" }}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => handleUpdateCardLink(slot.id, slot.label, currentLink, slot.defaultLink)}
-                                        disabled={savingCardLinkId === slot.id}
-                                        style={{ padding: "6px 10px", backgroundColor: "#0284c7", color: "#ffffff", border: "none", borderRadius: "6px", fontSize: "11px", fontWeight: "800", cursor: "pointer", whiteSpace: "nowrap" }}
-                                      >
-                                        {savingCardLinkId === slot.id ? "⏳" : "💾 Save Link"}
-                                      </button>
-                                    </div>
-                                    <div style={{ fontSize: "9.5px", color: "#94a3b8", marginTop: "3px" }}>Default: {slot.defaultLink}</div>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
-
-              <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-                  <div>
-                    <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>Home Banners & Card Images Master List</h2>
-                    <p style={{ color: "#64748b", fontSize: "13px", margin: "2px 0 0 0" }}>View, edit, and replace all banner images, category cards, and concern cards displayed on the homepage with live preview & link options.</p>
-                  </div>
-                  <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-                    {banners.length > 0 && (
-                      <button
-                        onClick={handleDeleteAllBanners}
-                        style={{ backgroundColor: "#fee2e2", color: "#b91c1c", border: "1px solid #fca5a5", padding: "10px 16px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", cursor: "pointer" }}
-                      >
-                        🗑️ Delete All Banners
-                      </button>
-                    )}
-                    <button
-                      onClick={() => {
-                        setBannerForm({
-                          id: "",
-                          title: "",
-                          imageUrl: "",
-                          mobileImageUrl: "",
-                          tabletImageUrl: "",
-                          linkUrl: "/shop",
-                          bgColor: "#1a1a2e",
-                          page: "Hero Slides",
-                          isActive: true,
-                          sortOrder: String(banners.length + 1)
-                        });
-                        setEditingBannerModal(true);
-                      }}
-                      style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 18px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", cursor: "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}
-                    >
-                      + Add New Banner Slide
-                    </button>
-                    <button
-                      onClick={() => navigateTo("add-home-banner")}
-                      style={{ backgroundColor: "#f8fafc", color: "#334155", border: "1px solid #cbd5e1", padding: "10px 16px", borderRadius: "8px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
-                    >
-                      Full Page Creator →
-                    </button>
-                  </div>
-                </div>
-
-                {/* Banner Category Filter Tabs */}
-                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "20px", borderBottom: "1px solid #e2e8f0", paddingBottom: "12px" }}>
-                  {[
-                    { label: "All", key: "All" },
-                    { label: "🎬 Hero Slides", key: "Hero Slides" },
-                    { label: "📢 Wide & Promo", key: "Wide & Promo" },
-                    { label: "🔥 Deals You Cannot Miss", key: "Deals You Cannot Miss" },
-                    { label: "🏷️ Top Brands & Offers", key: "Top Brands & Offers" },
-                    { label: "⚡ Limited Time Offers", key: "Limited Time Offers" },
-                    { label: "🛍️ Category Cards", key: "Category Cards" },
-                    { label: "🌿 Shop By Concern Cards", key: "Shop By Concern Cards" }
-                  ].map((tab) => (
-                    <button
-                      key={tab.key}
-                      onClick={() => setBannerCategoryFilter(tab.key)}
-                      style={{
-                        padding: "6px 14px",
-                        borderRadius: "20px",
-                        fontSize: "12px",
-                        fontWeight: "800",
-                        border: "none",
-                        cursor: "pointer",
-                        backgroundColor: bannerCategoryFilter === tab.key ? "#e63b7a" : "#f1f5f9",
-                        color: bannerCategoryFilter === tab.key ? "#ffffff" : "#475569",
-                        transition: "all 0.15s ease"
-                      }}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Banners Grid */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
-                  {(() => {
-                    // Deduplicate banners by unique ID
-                    const uniqueMap = new Map();
-                    banners.forEach((b: any) => {
-                      if (b && b.id) uniqueMap.set(b.id, b);
-                    });
-                    const uniqueBanners = Array.from(uniqueMap.values());
-
-                    const filteredList = uniqueBanners.filter((b: any) => {
-                      const p = (b.page || "").toLowerCase();
-                      const t = (b.title || "").toLowerCase();
-                      const id = (b.id || "").toLowerCase();
-                      if (bannerCategoryFilter === "All") {
-                        // Hide category and concern cards from "All" grid to prevent 2-3x duplicate rendering
-                        // (They are already prominently featured in the top Quick Manager above)
-                        const isCatCard = p.includes("category") || t.includes("category") || id.startsWith("cat-") || id.startsWith("catcard");
-                        const isConcernCard = p.includes("concern") || t.includes("concern") || id.startsWith("concern");
-                        if (isCatCard || isConcernCard) return false;
+                // Catch any custom uncategorized banners without hiding them
+                const matchedIds = new Set<string>();
+                const groupedSections = HOMEPAGE_BANNER_SECTIONS.map((sec) => {
+                  const items = uniqueBanners
+                    .filter((b: any) => {
+                      if (matchedIds.has(b.id)) return false;
+                      if (sec.match(b)) {
+                        matchedIds.add(b.id);
                         return true;
                       }
-                      if (bannerCategoryFilter === "Hero Slides") {
-                        return p.includes("hero") || t.includes("hero") || p.includes("slide") || id.includes("hero");
-                      }
-                      if (bannerCategoryFilter === "Wide & Promo") {
-                        return p.includes("wide") || p.includes("promo") || id.includes("wide") || id.includes("promo") || t.includes("wide") || t.includes("promo");
-                      }
-                      if (bannerCategoryFilter === "Deals You Cannot Miss") {
-                        return p.includes("deal") || t.includes("deal") || id.startsWith("deal-");
-                      }
-                      if (bannerCategoryFilter === "Top Brands & Offers") {
-                        return p.includes("brand") || t.includes("brand") || id.startsWith("brand-");
-                      }
-                      if (bannerCategoryFilter === "Limited Time Offers") {
-                        return p.includes("limited") || t.includes("limited") || p.includes("bogo") || p.includes("combo") || p.includes("offers") || p.includes("clearance") || t.includes("bogo") || t.includes("combo") || t.includes("offers") || t.includes("clearance") || id.startsWith("limited-") || id.startsWith("lto-");
-                      }
-                      if (bannerCategoryFilter === "Category Cards") {
-                        return p.includes("category") || t.includes("category") || id.startsWith("cat-") || id.startsWith("catcard");
-                      }
-                      if (bannerCategoryFilter === "Shop By Concern Cards") {
-                        return p.includes("concern") || t.includes("concern") || id.startsWith("concern");
-                      }
-                      return true;
-                    });
+                      return false;
+                    })
+                    .sort((a: any, b: any) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+                  return { ...sec, items };
+                });
 
-                    if (filteredList.length === 0) {
-                      return <div style={{ padding: "30px", textAlign: "center", color: "#94a3b8", gridColumn: "1 / -1" }}>No banners found for this filter. Click '+ Add New Banner Slide' to create one.</div>;
-                    }
+                const uncategorized = uniqueBanners.filter((b: any) => !matchedIds.has(b.id));
+                if (uncategorized.length > 0) {
+                  groupedSections.push({
+                    key: "Other",
+                    title: "📦 Other Custom Banners",
+                    subtitle: "Custom page placements outside standard Homepage sections.",
+                    defaultPage: "Homepage",
+                    defaultLink: "/shop",
+                    accent: "#475569",
+                    match: () => true,
+                    items: uncategorized,
+                  });
+                }
 
-                    return filteredList.map((b: any, idx: number) => {
-                      const isHero = b.page === "Hero Slides" || b.title?.includes("Hero") || (b.id && b.id.startsWith("hero-slide-"));
-                      const bannerImgSrc = safeImageUrl(b.imageUrl);
+                const visibleSections =
+                  bannerCategoryFilter === "All"
+                    ? groupedSections
+                    : groupedSections.filter((s) => s.key === bannerCategoryFilter);
 
-                      return (
-                        <div key={b.id ? `${b.id}-${idx}` : idx} style={{ border: "1px solid #e2e8f0", borderRadius: "10px", overflow: "hidden", backgroundColor: "#ffffff", boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}>
-                          <div style={{ height: "140px", width: "100%", backgroundColor: "#f1f5f9", overflow: "hidden", position: "relative" }}>
-                            {bannerImgSrc && bannerImgSrc.trim() ? (
-                              <img
-                                src={bannerImgSrc}
-                                alt={b.title || "Banner"}
-                                onLoad={(e) => {
-                                  const img = e.currentTarget;
-                                  if (img.naturalWidth && img.naturalHeight) {
-                                    setLoadedDimensions(prev => ({
-                                      ...prev,
-                                      [b.id]: { width: img.naturalWidth, height: img.naturalHeight }
-                                    }));
+                return (
+                  <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "12px", boxShadow: "0 2px 10px rgba(0,0,0,0.05)", borderTop: "4px solid #e63b7a" }}>
+                    {/* Master Header */}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", flexWrap: "wrap", gap: "12px" }}>
+                      <div>
+                        <h2 style={{ fontSize: "20px", fontWeight: "800", color: "#1e293b", margin: 0 }}>
+                          Home Banners List (Homepage Section-by-Section Sync)
+                        </h2>
+                        <p style={{ color: "#64748b", fontSize: "13px", margin: "4px 0 0 0" }}>
+                          Exact Homepage section layout — zero extra cards. Add, replace picture, change link, reorder, enable/disable, or delete synced directly with Homepage. Total active items: <strong>{uniqueBanners.length}</strong>.
+                        </p>
+                      </div>
+                      <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                        {uniqueBanners.length > 0 && (
+                          <button
+                            onClick={handleDeleteAllBanners}
+                            style={{ backgroundColor: "#fee2e2", color: "#b91c1c", border: "1px solid #fca5a5", padding: "9px 14px", borderRadius: "8px", fontWeight: "800", fontSize: "12.5px", cursor: "pointer" }}
+                          >
+                            🗑️ Delete All Banners
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            setBannerForm({
+                              id: "",
+                              title: "",
+                              imageUrl: "",
+                              mobileImageUrl: "",
+                              tabletImageUrl: "",
+                              linkUrl: "/shop",
+                              bgColor: "#1a1a2e",
+                              page: "Hero Slides",
+                              isActive: true,
+                              sortOrder: String(uniqueBanners.length + 1),
+                            });
+                            setEditingBannerModal(true);
+                          }}
+                          style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 18px", borderRadius: "8px", fontWeight: "800", fontSize: "13px", cursor: "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}
+                        >
+                          + Add New Banner
+                        </button>
+                        <button
+                          onClick={() => navigateTo("add-home-banner")}
+                          style={{ backgroundColor: "#f8fafc", color: "#334155", border: "1px solid #cbd5e1", padding: "9px 14px", borderRadius: "8px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
+                        >
+                          Full Page Creator →
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Section Filter Pills + Preview Mode Toggle */}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap", marginBottom: "22px", borderBottom: "1px solid #e2e8f0", paddingBottom: "14px" }}>
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          onClick={() => setBannerCategoryFilter("All")}
+                          style={{
+                            padding: "6px 14px",
+                            borderRadius: "20px",
+                            fontSize: "12px",
+                            fontWeight: "800",
+                            border: "none",
+                            cursor: "pointer",
+                            backgroundColor: bannerCategoryFilter === "All" ? "#e63b7a" : "#f1f5f9",
+                            color: bannerCategoryFilter === "All" ? "#ffffff" : "#475569",
+                          }}
+                        >
+                          All Sections ({uniqueBanners.length})
+                        </button>
+                        {groupedSections.map((sec) => (
+                          <button
+                            key={sec.key}
+                            type="button"
+                            onClick={() => setBannerCategoryFilter(sec.key)}
+                            style={{
+                              padding: "6px 14px",
+                              borderRadius: "20px",
+                              fontSize: "12px",
+                              fontWeight: "800",
+                              border: "none",
+                              cursor: "pointer",
+                              backgroundColor: bannerCategoryFilter === sec.key ? "#e63b7a" : "#f1f5f9",
+                              color: bannerCategoryFilter === sec.key ? "#ffffff" : "#475569",
+                            }}
+                          >
+                            {sec.title.split(" (")[0]} ({sec.items.length})
+                          </button>
+                        ))}
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", backgroundColor: "#f8fafc", padding: "4px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+                        <button
+                          type="button"
+                          onClick={() => setBannerPreviewMode("desktop")}
+                          style={{ padding: "5px 10px", borderRadius: "6px", border: "none", fontSize: "11px", fontWeight: "800", cursor: "pointer", backgroundColor: bannerPreviewMode === "desktop" ? "#0f172a" : "transparent", color: bannerPreviewMode === "desktop" ? "#ffffff" : "#475569" }}
+                        >
+                          🖥️ Desktop
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBannerPreviewMode("mobile")}
+                          style={{ padding: "5px 10px", borderRadius: "6px", border: "none", fontSize: "11px", fontWeight: "800", cursor: "pointer", backgroundColor: bannerPreviewMode === "mobile" ? "#0f172a" : "transparent", color: bannerPreviewMode === "mobile" ? "#ffffff" : "#475569" }}
+                        >
+                          📱 Mobile
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Section-by-Section Rendering */}
+                    <div style={{ display: "flex", flexDirection: "column", gap: "28px" }}>
+                      {visibleSections.map((sec) => (
+                        <section
+                          key={sec.key}
+                          data-banner-section={sec.key}
+                          style={{
+                            border: "1.5px solid #e2e8f0",
+                            borderLeft: `5px solid ${sec.accent}`,
+                            borderRadius: "12px",
+                            padding: "18px",
+                            backgroundColor: "#fafbfc",
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px", paddingBottom: "10px", borderBottom: "1px solid #e2e8f0" }}>
+                            <div>
+                              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                <h3 style={{ margin: 0, fontSize: "15.5px", fontWeight: "800", color: "#0f172a" }}>{sec.title}</h3>
+                                <span style={{ fontSize: "11px", fontWeight: "800", backgroundColor: "#e2e8f0", color: "#1e293b", padding: "2px 8px", borderRadius: "12px" }}>
+                                  {sec.items.length} {sec.items.length === 1 ? "Card" : "Cards"}
+                                </span>
+                              </div>
+                              <p style={{ margin: "3px 0 0 0", fontSize: "12px", color: "#64748b" }}>{sec.subtitle}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBannerForm({
+                                  id: "",
+                                  title: "",
+                                  imageUrl: "",
+                                  mobileImageUrl: "",
+                                  tabletImageUrl: "",
+                                  linkUrl: sec.defaultLink,
+                                  bgColor: "#ffffff",
+                                  page: sec.defaultPage,
+                                  isActive: true,
+                                  sortOrder: String((sec.items[sec.items.length - 1]?.sortOrder || uniqueBanners.length) + 1),
+                                });
+                                setEditingBannerModal(true);
+                              }}
+                              style={{ backgroundColor: sec.accent, color: "#ffffff", border: "none", padding: "7px 14px", borderRadius: "8px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}
+                            >
+                              + Add to Section
+                            </button>
+                          </div>
+
+                          {sec.items.length === 0 ? (
+                            <div style={{ padding: "24px", textAlign: "center", color: "#94a3b8", backgroundColor: "#ffffff", borderRadius: "10px", border: "1px dashed #cbd5e1", fontSize: "13px" }}>
+                              No banners currently in <strong>{sec.title}</strong>. Click &ldquo;+ Add to Section&rdquo; above to add one.
+                            </div>
+                          ) : (
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(290px, 1fr))", gap: "16px" }}>
+                              {sec.items.map((b: any, idx: number) => {
+                                const rawPreviewUrl = bannerPreviewMode === "mobile" ? (b.mobileImageUrl || b.imageUrl || b.mediaUrl) : (b.imageUrl || b.mediaUrl);
+                                const bannerImgSrc = safeImageUrl(rawPreviewUrl, "");
+                                const isActive = b.isActive !== false;
+                                const inlineLinkVal = cardLinks[b.id] !== undefined ? cardLinks[b.id] : (b.linkUrl || "/shop");
+
+                                return (
+                                  <div key={b.id} data-banner-card-id={b.id} style={{ border: `1.5px solid ${isActive ? "#cbd5e1" : "#fca5a5"}`, borderRadius: "10px", overflow: "hidden", backgroundColor: "#ffffff", boxShadow: "0 2px 8px rgba(0,0,0,0.03)", opacity: isActive ? 1 : 0.72, display: "flex", flexDirection: "column" }}>
+                                    <div style={{ height: bannerPreviewMode === "mobile" ? "155px" : "135px", width: "100%", backgroundColor: b.bgColor || "#f1f5f9", overflow: "hidden", position: "relative", display: "flex", justifyContent: "center", alignItems: "center" }}>
+                                      {bannerImgSrc && bannerImgSrc.trim() ? (
+                                        <img
+                                          src={bannerImgSrc}
+                                          alt={b.title || "Banner"}
+                                          onLoad={(e) => {
+                                            const img = e.currentTarget;
+                                            if (img.naturalWidth && img.naturalHeight) {
+                                              setLoadedDimensions((prev) => ({
+                                                ...prev,
+                                                [b.id]: { width: img.naturalWidth, height: img.naturalHeight },
+                                              }));
+                                            }
+                                          }}
+                                          style={{ width: bannerPreviewMode === "mobile" ? "155px" : "100%", height: "100%", objectFit: "cover", borderRadius: bannerPreviewMode === "mobile" ? "10px" : "0" }}
+                                        />
+                                      ) : (
+                                        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#64748b", fontSize: "12px", fontWeight: "700" }}>
+                                          <span style={{ fontSize: "24px", marginBottom: "4px" }}>🖼️</span>
+                                          Default / Pastel Card (No Custom Image)
+                                        </div>
+                                      )}
+                                      <span style={{ position: "absolute", top: "8px", left: "8px", backgroundColor: "rgba(15,23,42,0.88)", color: "#fff", padding: "3px 8px", borderRadius: "6px", fontSize: "10px", fontWeight: "800" }}>
+                                        {b.page || sec.defaultPage} • #{b.sortOrder ?? idx + 1}
+                                      </span>
+                                      <span style={{ position: "absolute", top: "8px", right: "8px", backgroundColor: isActive ? "#16a34a" : "#dc2626", color: "#fff", padding: "3px 8px", borderRadius: "6px", fontSize: "10px", fontWeight: "900" }}>
+                                        {isActive ? "ACTIVE" : "DISABLED"}
+                                      </span>
+                                    </div>
+
+                                    <div style={{ padding: "12px", display: "flex", flexDirection: "column", gap: "8px", flex: 1 }}>
+                                      <h4 style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a", margin: 0 }}>{b.title}</h4>
+
+                                      {/* Recommended vs Actual Size */}
+                                      <div style={{ backgroundColor: "#f8fafc", padding: "7px 9px", borderRadius: "8px", border: "1px solid #e2e8f0", fontSize: "11px", display: "flex", flexDirection: "column", gap: "3px" }}>
+                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                          <span style={{ color: "#475569", fontWeight: "700" }}>📐 Recommended:</span>
+                                          <span style={{ color: "#0284c7", fontWeight: "800" }}>{b.desktopSize || getRecommendedSizeForBanner(b)}</span>
+                                        </div>
+                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                          <span style={{ color: "#475569", fontWeight: "700" }}>🖼️ Actual:</span>
+                                          <span style={{ color: loadedDimensions[b.id] ? "#166534" : "#64748b", fontWeight: "800" }}>
+                                            {loadedDimensions[b.id] ? `${loadedDimensions[b.id].width} × ${loadedDimensions[b.id].height} px` : (bannerImgSrc ? "Loading..." : "No image")}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      {/* Quick Redirect Link Editor */}
+                                      <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                                        <input
+                                          type="text"
+                                          value={inlineLinkVal}
+                                          onChange={(e) => setCardLinks((prev) => ({ ...prev, [b.id]: e.target.value }))}
+                                          placeholder="/shop"
+                                          style={{ flex: 1, minWidth: 0, padding: "5px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11.5px", color: "#0f172a", backgroundColor: "#f8fafc" }}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            const linkToSave = (inlineLinkVal || "/shop").trim();
+                                            setSavingCardLinkId(b.id);
+                                            try {
+                                              const res = await fetch(`${API_BASE}/admin/banners/${encodeURIComponent(b.id)}`, {
+                                                method: "PATCH",
+                                                headers: { "Content-Type": "application/json", ...getAuthHeader() },
+                                                body: JSON.stringify({ linkUrl: linkToSave }),
+                                              });
+                                              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                                              await fetchAdminBanners(true);
+                                              clearAllCache();
+                                              triggerGlobalDataSync();
+                                              alert(`✓ Link updated for "${b.title}"!\n🔗 URL: ${linkToSave}`);
+                                            } catch (err: any) {
+                                              alert(`Failed updating link: ${err?.message || err}`);
+                                            } finally {
+                                              setSavingCardLinkId(null);
+                                            }
+                                          }}
+                                          disabled={savingCardLinkId === b.id}
+                                          style={{ padding: "5px 9px", backgroundColor: "#0284c7", color: "#fff", border: "none", borderRadius: "6px", fontSize: "11px", fontWeight: "800", cursor: "pointer", whiteSpace: "nowrap" }}
+                                        >
+                                          {savingCardLinkId === b.id ? "⏳" : "💾 Link"}
+                                        </button>
+                                      </div>
+
+                                      {/* Card Controls */}
+                                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "8px", borderTop: "1px solid #f1f5f9", gap: "5px", flexWrap: "wrap" }}>
+                                        <div style={{ display: "flex", gap: "5px", flexWrap: "wrap" }}>
+                                          <label style={{ backgroundColor: "#fdf2f8", color: "#be185d", border: "1px solid #fbcfe8", padding: "5px 9px", borderRadius: "6px", fontWeight: "800", fontSize: "11px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                                            📷 Change Picture
+                                            <input
+                                              type="file"
+                                              accept="image/*,video/mp4,video/webm"
+                                              style={{ display: "none" }}
+                                              onChange={async (e) => {
+                                                const file = e.target.files?.[0];
+                                                if (!file) return;
+                                                const slotType = b.page || b.id || "square";
+                                                const uploadedUrl = await uploadBannerMediaToBackend(file, slotType);
+                                                if (uploadedUrl) {
+                                                  const res = await fetch(`${API_BASE}/admin/banners/${encodeURIComponent(b.id)}`, {
+                                                    method: "PUT",
+                                                    headers: { "Content-Type": "application/json", ...getAuthHeader() },
+                                                    body: JSON.stringify({
+                                                      imageUrl: uploadedUrl,
+                                                      mobileImageUrl: uploadedUrl,
+                                                      tabletImageUrl: uploadedUrl,
+                                                    }),
+                                                  });
+                                                  if (res.ok) {
+                                                    await fetchAdminBanners(true);
+                                                    clearAllCache();
+                                                    triggerGlobalDataSync();
+                                                    alert(`✓ Picture updated & synced for "${b.title}"!`);
+                                                  } else {
+                                                    alert("⚠️ Failed saving updated image to backend.");
+                                                  }
+                                                } else {
+                                                  alert("⚠️ Could not upload selected image.");
+                                                }
+                                                e.target.value = "";
+                                              }}
+                                            />
+                                          </label>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleToggleBannerActive(b)}
+                                            style={{
+                                              backgroundColor: isActive ? "#fef3c7" : "#dcfce7",
+                                              color: isActive ? "#92400e" : "#166534",
+                                              border: "none",
+                                              padding: "5px 9px",
+                                              borderRadius: "6px",
+                                              fontWeight: "800",
+                                              fontSize: "11px",
+                                              cursor: "pointer",
+                                            }}
+                                          >
+                                            {isActive ? "⏸️ Hide" : "▶️ Show"}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={idx === 0}
+                                            onClick={() => handleReorderBanner(b, "up", sec.items)}
+                                            title="Move Earlier in Section"
+                                            style={{ backgroundColor: "#f1f5f9", color: idx === 0 ? "#cbd5e1" : "#334155", border: "1px solid #cbd5e1", padding: "5px 7px", borderRadius: "6px", fontWeight: "800", fontSize: "11px", cursor: idx === 0 ? "not-allowed" : "pointer" }}
+                                          >
+                                            ⬆️
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={idx === sec.items.length - 1}
+                                            onClick={() => handleReorderBanner(b, "down", sec.items)}
+                                            title="Move Later in Section"
+                                            style={{ backgroundColor: "#f1f5f9", color: idx === sec.items.length - 1 ? "#cbd5e1" : "#334155", border: "1px solid #cbd5e1", padding: "5px 7px", borderRadius: "6px", fontWeight: "800", fontSize: "11px", cursor: idx === sec.items.length - 1 ? "not-allowed" : "pointer" }}
+                                          >
+                                            ⬇️
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setBannerForm({
+                                                id: b.id,
+                                                title: b.title,
+                                                imageUrl: b.imageUrl || "",
+                                                mobileImageUrl: b.mobileImageUrl || b.imageUrl || "",
+                                                tabletImageUrl: b.tabletImageUrl || b.imageUrl || "",
+                                                linkUrl: b.linkUrl || "/",
+                                                bgColor: b.bgColor || "#1a1a2e",
+                                                page: b.page || sec.defaultPage,
+                                                isActive: b.isActive ?? true,
+                                                sortOrder: String(b.sortOrder ?? "1"),
+                                              });
+                                              setEditingBannerModal(true);
+                                            }}
+                                            style={{ backgroundColor: "#eff6ff", color: "#2563eb", border: "none", padding: "5px 9px", borderRadius: "6px", fontWeight: "800", fontSize: "11px", cursor: "pointer" }}
+                                          >
+                                            ✏️ Edit
+                                          </button>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteBanner(b.id)}
+                                          style={{ backgroundColor: "#fee2e2", color: "#991b1b", border: "none", padding: "5px 9px", borderRadius: "6px", fontWeight: "800", fontSize: "11px", cursor: "pointer" }}
+                                        >
+                                          🗑️ Delete
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </section>
+                      ))}
+                    </div>
+
+                    {/* Interactive Banner Edit / Upload Modal Popup */}
+                    {editingBannerModal && (
+                      <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.65)", zIndex: 99999, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
+                        <div style={{ backgroundColor: "#ffffff", padding: "28px", borderRadius: "14px", width: "100%", maxWidth: "600px", boxShadow: "0 20px 50px rgba(0,0,0,0.2)", position: "relative", maxHeight: "90vh", overflowY: "auto" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #cbd5e1", paddingBottom: "12px", marginBottom: "18px" }}>
+                            <h3 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>{bannerForm.id ? "Edit Banner Slide" : "Upload & Create New Banner"}</h3>
+                            <button onClick={() => setEditingBannerModal(false)} style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b" }}>✕</button>
+                          </div>
+
+                          <form onSubmit={async (e) => {
+                            await handleSaveBanner(e);
+                            setEditingBannerModal(false);
+                          }} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+
+                            {/* Replace Slot Selector */}
+                            <div style={{ backgroundColor: "#eff6ff", padding: "12px", borderRadius: "8px", border: "1px solid #bfdbfe" }}>
+                              <label style={{ display: "block", fontSize: "12px", fontWeight: "800", color: "#1e40af", marginBottom: "4px" }}>
+                                🔄 REPLACE EXISTING BANNER (OVERWRITE SLOT)
+                              </label>
+                              <select
+                                value={bannerForm.id || ""}
+                                onChange={(e) => {
+                                  const selectedId = e.target.value;
+                                  if (!selectedId) {
+                                    setBannerForm({ id: "", title: "", imageUrl: "", mobileImageUrl: "", tabletImageUrl: "", linkUrl: "/", bgColor: "#1a1a2e", page: "Hero Slides", isActive: true, sortOrder: String(banners.length + 1) });
+                                  } else {
+                                    const target = banners.find((b: any) => b.id === selectedId);
+                                    if (target) {
+                                      setBannerForm({
+                                        id: target.id,
+                                        title: target.title,
+                                        imageUrl: target.imageUrl,
+                                        mobileImageUrl: target.mobileImageUrl || target.imageUrl,
+                                        tabletImageUrl: target.tabletImageUrl || target.imageUrl,
+                                        linkUrl: target.linkUrl || "/",
+                                        bgColor: target.bgColor || "#1a1a2e",
+                                        page: target.page || "Hero Slides",
+                                        isActive: target.isActive ?? true,
+                                        sortOrder: String(target.sortOrder || "1")
+                                      });
+                                    }
                                   }
                                 }}
-                                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                                style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #93c5fd", fontSize: "13px", fontWeight: "700", color: "#1e3a8a", backgroundColor: "#ffffff" }}
+                              >
+                                <option value="">+ Create New Banner Slide</option>
+                                {banners.map((b: any, idx: number) => (
+                                  <option key={b.id || idx} value={b.id}>
+                                    🎯 Overwrite & Replace: {b.title} ({b.page || "Hero Slides"})
+                                  </option>
+                                ))}
+                              </select>
+                              <p style={{ margin: "4px 0 0 0", fontSize: "11px", color: "#3b82f6", fontWeight: "600" }}>
+                                Selecting an existing banner overwrites it directly in database, removing the old image.
+                              </p>
+                            </div>
+
+                            <div>
+                              <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "4px" }}>Banner Title *</label>
+                              <input
+                                type="text"
+                                required
+                                value={bannerForm.title}
+                                onChange={(e) => setBannerForm({ ...bannerForm, title: e.target.value })}
+                                style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px" }}
+                                placeholder="e.g. Hero Slide 1 - Nirvana Collection"
                               />
-                            ) : (
-                              <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#94a3b8", fontSize: "12px", fontWeight: "700" }}>
-                                <span style={{ fontSize: "24px", marginBottom: "4px" }}>🖼️</span>
-                                No Image Uploaded
+                            </div>
+
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+                              <div>
+                                <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "4px" }}>Target Page</label>
+                                <select
+                                  value={bannerForm.page}
+                                  onChange={(e) => {
+                                    const newPage = e.target.value;
+                                    setBannerForm(prev => ({ ...prev, page: newPage }));
+                                    if (bannerForm.imageUrl) {
+                                      handleDesktopImageUpload(bannerForm.imageUrl, newPage);
+                                    }
+                                  }}
+                                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px" }}
+                                >
+                                  <option value="Hero Slides">🎬 Hero Slides Carousel (1920x600 px / 750x750 px)</option>
+                                  <option value="Homepage">🏠 Custom Homepage Banner (Shows Below Hero)</option>
+                                  <option value="Homepage Wide Banner">🖼️ Homepage Wide Banner (1200x300 px)</option>
+                                  <option value="New Arrivals Wide Card">✨ New Arrivals Wide Card (1200x260 px)</option>
+                                  <option value="Deal Card 1">💥 Deal Card 1 (Square 1:1)</option>
+                                  <option value="Deal Card 2">💥 Deal Card 2 (Square 1:1)</option>
+                                  <option value="Deal Card 3">💥 Deal Card 3 (Square 1:1)</option>
+                                  <option value="Deal Card 4">💥 Deal Card 4 (Square 1:1)</option>
+                                  <option value="Brand Offer 1">🏷️ Brand Offer 1 - The Ordinary (Square 1:1)</option>
+                                  <option value="Brand Offer 2">🏷️ Brand Offer 2 - Skin Cafe (Square 1:1)</option>
+                                  <option value="Brand Offer 5">🏷️ Brand Offer 5 - Treasure of Glow (Square 1:1)</option>
+                                  <option value="Brand Offer 6">🏷️ Brand Offer 6 - Trimmer Offer (Square 1:1)</option>
+                                  <option value="BOGO">🔥 BOGO Campaign Banner</option>
+                                  <option value="COMBO">🔥 COMBO Campaign Banner</option>
+                                  <option value="OFFERS">🔥 OFFERS Campaign Banner</option>
+                                  <option value="Clearance SALE">🔥 Clearance SALE Banner</option>
+                                  <option value="Promo Banner">🎀 Promo Banner (Lux Royale)</option>
+                                  {/* Main Category Cards */}
+                                  <option value="Category: Cosmetics">🛍️ Category: Cosmetics (400x400 px)</option>
+                                  <option value="Category: Makeup">🛍️ Category: Makeup (400x400 px)</option>
+                                  <option value="Category: Skin">🛍️ Category: Skin (400x400 px)</option>
+                                  <option value="Category: Hair">🛍️ Category: Hair (400x400 px)</option>
+                                  <option value="Category: Personal Care">🛍️ Category: Personal Care (400x400 px)</option>
+                                  <option value="Category: Mom & Baby">🛍️ Category: Mom & Baby (400x400 px)</option>
+                                  <option value="Category: Fragrance">🛍️ Category: Fragrance (400x400 px)</option>
+                                  <option value="Category: Undergarments">🛍️ Category: Undergarments (400x400 px)</option>
+                                  <option value="Category: Custom">🛍️ Category: Custom Category Card (400x400 px)</option>
+                                  {/* Shop By Concern Cards */}
+                                  <option value="Concern: Acne">🌿 Concern: Acne Treatment (400x400 px)</option>
+                                  <option value="Concern: Anti Aging">🌿 Concern: Anti Aging Treatment (400x400 px)</option>
+                                  <option value="Concern: Dandruff">🌿 Concern: Dandruff Solution (400x400 px)</option>
+                                  <option value="Concern: Dry Skin">🌿 Concern: Dry Skin Treatment (400x400 px)</option>
+                                  <option value="Concern: Hair Fall">🌿 Concern: Hair Fall Treatment (400x400 px)</option>
+                                  <option value="Concern: Oil Control">🌿 Concern: Oil Control Treatment (400x400 px)</option>
+                                  <option value="Concern: Pore Care">🌿 Concern: Pore Care (400x400 px)</option>
+                                  <option value="Concern: Spot Treatment">🌿 Concern: Spot Treatment (400x400 px)</option>
+                                  <option value="Concern: Hair Thinning">🌿 Concern: Hair Thinning Solution (400x400 px)</option>
+                                  <option value="Concern: Sun Burn">🌿 Concern: Sun Burn Treatment (400x400 px)</option>
+                                  <option value="Concern: Custom">🌿 Concern: Custom Concern Card (400x400 px)</option>
+                                </select>
                               </div>
-                            )}
-                            <span style={{ position: "absolute", top: "10px", left: "10px", backgroundColor: "#0f172a", color: "#fff", padding: "3px 8px", borderRadius: "6px", fontSize: "10px", fontWeight: "800" }}>
-                              {b.page || "Homepage"}
-                            </span>
-                          </div>
-                          <div style={{ padding: "14px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "6px" }}>
-                              <h4 style={{ fontSize: "14px", fontWeight: "800", color: "#0f172a", margin: 0 }}>{b.title}</h4>
-                              {b.section && (
-                                <span style={{ fontSize: "10px", backgroundColor: "#f1f5f9", color: "#475569", padding: "2px 6px", borderRadius: "4px", fontWeight: "800", whiteSpace: "nowrap" }}>
-                                  {b.section}
+                              <div>
+                                <label style={{ display: "block", fontSize: "12.5px", fontWeight: "800", color: "#0f172a", marginBottom: "4px" }}>
+                                  🔗 BANNER CLICK REDIRECT LINK URL *
+                                </label>
+                                <input
+                                  type="text"
+                                  required
+                                  value={bannerForm.linkUrl}
+                                  onChange={(e) => setBannerForm({ ...bannerForm, linkUrl: e.target.value })}
+                                  style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", fontWeight: "600", color: "#2563eb" }}
+                                  placeholder="/shop?category=skincare"
+                                />
+                                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
+                                  <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>Quick Link Presets:</span>
+                                  {[
+                                    { label: "Shop All", url: "/shop" },
+                                    { label: "Skincare", url: "/shop?category=skincare" },
+                                    { label: "Makeup", url: "/shop?category=makeup" },
+                                    { label: "K-Beauty", url: "/shop?category=k-beauty" },
+                                    { label: "Offers", url: "/shop?tab=offers" }
+                                  ].map((preset) => (
+                                    <button
+                                      key={preset.url}
+                                      type="button"
+                                      onClick={() => setBannerForm({ ...bannerForm, linkUrl: preset.url })}
+                                      style={{ padding: "2px 6px", borderRadius: "4px", border: "1px solid #cbd5e1", backgroundColor: "#f1f5f9", fontSize: "10px", fontWeight: "700", cursor: "pointer", color: "#334155" }}
+                                    >
+                                      {preset.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Desktop Image Section with Auto-Resize for Mobile & Tablet */}
+                            <div style={{ backgroundColor: "#f8fafc", padding: "14px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                                <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>🖥️ DESKTOP BANNER IMAGE *</label>
+                                <span style={{ fontSize: "11px", backgroundColor: "#e0f2fe", color: "#0369a1", padding: "3px 8px", borderRadius: "4px", fontWeight: "800" }}>
+                                  {bannerForm.page === "Hero Slides" ? "🎯 1920 x 600 px" :
+                                    bannerForm.page === "Homepage Wide Banner" ? "🎯 1200 x 300 px" :
+                                      bannerForm.page === "New Arrivals Wide Card" ? "🎯 1200 x 260 px" :
+                                        bannerForm.page?.startsWith("Category:") || bannerForm.page?.startsWith("Concern:") ? "🎯 400 x 400 px" :
+                                          "🎯 600 x 600 px"}
                                 </span>
+                              </div>
+
+                              <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
+                                <input
+                                  type="text"
+                                  value={bannerForm.imageUrl}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setBannerForm(prev => ({ ...prev, imageUrl: val }));
+                                    if (val && (val.startsWith("data:image/") || val.startsWith("http://") || val.startsWith("https://"))) {
+                                      clearTimeout((window as any)._editBannerTimer);
+                                      (window as any)._editBannerTimer = setTimeout(() => {
+                                        handleDesktopImageUpload(val, bannerForm.page);
+                                      }, 300);
+                                    }
+                                  }}
+                                  onPaste={(e) => {
+                                    const items = e.clipboardData?.items;
+                                    if (items) {
+                                      for (let i = 0; i < items.length; i++) {
+                                        if (items[i].type.indexOf("image") !== -1) {
+                                          const file = items[i].getAsFile();
+                                          if (file) {
+                                            e.preventDefault();
+                                            handleDesktopImageUpload(file, bannerForm.page);
+                                            return;
+                                          }
+                                        }
+                                      }
+                                    }
+                                    const text = e.clipboardData?.getData("text") || "";
+                                    if (text && (text.startsWith("data:image/") || text.startsWith("http://") || text.startsWith("https://"))) {
+                                      setBannerForm(prev => ({ ...prev, imageUrl: text }));
+                                      setTimeout(() => {
+                                        handleDesktopImageUpload(text, bannerForm.page);
+                                      }, 50);
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    if (bannerForm.imageUrl && (bannerForm.imageUrl.startsWith("data:image/") || bannerForm.imageUrl.startsWith("http://") || bannerForm.imageUrl.startsWith("https://"))) {
+                                      if (!bannerForm.mobileImageUrl || bannerForm.imageUrl.length > 250000) {
+                                        handleDesktopImageUpload(bannerForm.imageUrl, bannerForm.page);
+                                      }
+                                    }
+                                  }}
+                                  style={{ flex: 1, padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                                  placeholder="Paste Image URL or upload file (Auto-resizes instantly)..."
+                                />
+                                {bannerForm.imageUrl && (
+                                  <button
+                                    type="button"
+                                    disabled={isResizingBanner}
+                                    onClick={() => handleDesktopImageUpload(bannerForm.imageUrl, bannerForm.page)}
+                                    style={{ backgroundColor: "#0284c7", color: "#ffffff", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "11px", fontWeight: "700", cursor: "pointer", whiteSpace: "nowrap" }}
+                                  >
+                                    ⚡ Auto-Generate Mobile & Tab
+                                  </button>
+                                )}
+                              </div>
+
+                              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  disabled={isResizingBanner}
+                                  onChange={async (e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                      await handleDesktopImageUpload(file, bannerForm.page);
+                                    }
+                                  }}
+                                  style={{ fontSize: "11px" }}
+                                />
+                                {isResizingBanner && (
+                                  <span style={{ fontSize: "11px", color: "#0284c7", fontWeight: "700" }}>⏳ Resizing for mobile & tab...</span>
+                                )}
+                              </div>
+
+                              {autoResizeStatus && (
+                                <div style={{ margin: "6px 0", padding: "6px 10px", borderRadius: "6px", backgroundColor: "#f0fdf4", border: "1px solid #86efac", color: "#166534", fontSize: "11.5px", fontWeight: "700" }}>
+                                  {autoResizeStatus}
+                                </div>
+                              )}
+
+                              <p style={{ margin: "4px 0 0 0", fontSize: "10.5px", color: "#64748b" }}>
+                                💡 <strong>Smart Auto-Resize:</strong> Desktop image upload dile mobile and tab er size auto create hoye nicher box gulo fill hoye jabe.
+                              </p>
+
+                              {bannerForm.imageUrl && (
+                                <div style={{ marginTop: "8px" }}>
+                                  <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>🖥️ Desktop Preview:</span>
+                                  <img src={safeImageUrl(bannerForm.imageUrl, "")} alt="Desktop Banner" onLoad={(e) => recordImgDim("edit-banner-desktop", e.currentTarget)} style={{ maxHeight: "75px", maxWidth: "100%", marginTop: "4px", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
+                                  {renderDimBadge("edit-banner-desktop", bannerForm.page === "Hero Slides" ? "1920 × 600 px" : bannerForm.page === "Homepage Wide Banner" ? "1200 × 300 px" : bannerForm.page === "New Arrivals Wide Card" ? "1200 × 260 px" : bannerForm.page?.startsWith("Category:") || bannerForm.page?.startsWith("Concern:") ? "400 × 400 px" : "600 × 600 px")}
+                                </div>
                               )}
                             </div>
 
-                            {/* Prominent Exact Dimensions Box Under Image */}
-                            <div style={{ backgroundColor: "#f8fafc", padding: "8px 10px", borderRadius: "8px", border: "1px solid #e2e8f0", fontSize: "11px", display: "flex", flexDirection: "column", gap: "4px", margin: "2px 0" }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                                <span style={{ color: "#475569", fontWeight: "700" }}>📐 Recommended Size:</span>
-                                <span style={{ color: "#0284c7", fontWeight: "800", backgroundColor: "#e0f2fe", padding: "2px 6px", borderRadius: "4px" }}>
-                                  {b.desktopSize || getRecommendedSizeForBanner(b)}
+                            {/* Tablet Image Section */}
+                            <div style={{ backgroundColor: "#f8fafc", padding: "14px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                                <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>📟 TABLET BANNER IMAGE</label>
+                                <span style={{ fontSize: "11px", backgroundColor: "#f3e8ff", color: "#7e22ce", padding: "3px 8px", borderRadius: "4px", fontWeight: "800" }}>
+                                  {bannerForm.page === "Hero Slides" ? "🎯 1024 x 320 px" :
+                                    bannerForm.page === "Homepage Wide Banner" ? "🎯 1024 x 256 px" :
+                                      bannerForm.page === "New Arrivals Wide Card" ? "🎯 1024 x 222 px" :
+                                        "🎯 600 x 600 px"} (Auto)
                                 </span>
                               </div>
-                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                                <span style={{ color: "#475569", fontWeight: "700" }}>🖼️ Actual Image Size:</span>
-                                <span style={{
-                                  color: loadedDimensions[b.id] ? "#166534" : "#64748b",
-                                  fontWeight: "800",
-                                  backgroundColor: loadedDimensions[b.id] ? "#dcfce7" : "#f1f5f9",
-                                  padding: "2px 6px",
-                                  borderRadius: "4px"
-                                }}>
-                                  {loadedDimensions[b.id] ? `${loadedDimensions[b.id].width} × ${loadedDimensions[b.id].height} px` : (bannerImgSrc ? "Detecting size..." : "No image uploaded")}
+                              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                                <input
+                                  type="text"
+                                  value={bannerForm.tabletImageUrl}
+                                  onChange={(e) => setBannerForm({ ...bannerForm, tabletImageUrl: e.target.value })}
+                                  style={{ flex: 1, padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                                  placeholder="Auto-generated from desktop, or paste custom Tablet Image URL..."
+                                />
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={async (e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                      const compressed = await compressImage(file, 1024, 450);
+                                      if (compressed) setBannerForm(prev => ({ ...prev, tabletImageUrl: compressed }));
+                                    }
+                                  }}
+                                  style={{ fontSize: "11px" }}
+                                />
+                              </div>
+                              {bannerForm.tabletImageUrl && (
+                                <div style={{ marginTop: "8px" }}>
+                                  <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>📟 Tablet Preview:</span>
+                                  <img src={bannerForm.tabletImageUrl} alt="Tablet Banner" onLoad={(e) => recordImgDim("edit-banner-tablet", e.currentTarget)} style={{ maxHeight: "75px", maxWidth: "100%", marginTop: "4px", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
+                                  {renderDimBadge("edit-banner-tablet", bannerForm.page === "Hero Slides" ? "1024 × 320 px" : bannerForm.page === "Homepage Wide Banner" ? "1024 × 256 px" : bannerForm.page === "New Arrivals Wide Card" ? "1024 × 222 px" : "600 × 600 px")}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Mobile Image Section */}
+                            <div style={{ backgroundColor: "#f8fafc", padding: "14px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                                <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>📱 MOBILE BANNER IMAGE</label>
+                                <span style={{ fontSize: "11px", backgroundColor: "#fef3c7", color: "#b45309", padding: "3px 8px", borderRadius: "4px", fontWeight: "800" }}>
+                                  {bannerForm.page === "Hero Slides" ? "🎯 750 x 750 px (Square 1:1)" :
+                                    bannerForm.page === "Homepage Wide Banner" ? "🎯 750 x 350 px" :
+                                      bannerForm.page === "New Arrivals Wide Card" ? "🎯 750 x 320 px" :
+                                        "🎯 500 x 500 px"} (Auto)
                                 </span>
                               </div>
+                              <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                                <input
+                                  type="text"
+                                  value={bannerForm.mobileImageUrl}
+                                  onChange={(e) => setBannerForm({ ...bannerForm, mobileImageUrl: e.target.value })}
+                                  style={{ flex: 1, padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                                  placeholder="Auto-generated from desktop, or paste custom Mobile Image URL..."
+                                />
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={async (e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                      const uploadedUrl = await uploadBannerMediaToBackend(file, `${bannerForm.page || "banner"}-mob`);
+                                      if (uploadedUrl) setBannerForm(prev => ({ ...prev, mobileImageUrl: uploadedUrl }));
+                                    }
+                                  }}
+                                  style={{ fontSize: "11px" }}
+                                />
+                              </div>
+                              {bannerForm.mobileImageUrl && (
+                                <div style={{ marginTop: "8px" }}>
+                                  <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>📱 Mobile Preview:</span>
+                                  <img src={safeImageUrl(bannerForm.mobileImageUrl, "")} alt="Mobile Banner" onLoad={(e) => recordImgDim("edit-banner-mobile", e.currentTarget)} style={{ maxHeight: "75px", maxWidth: "100%", marginTop: "4px", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
+                                  {renderDimBadge("edit-banner-mobile", bannerForm.page === "Hero Slides" ? "750 × 750 px" : bannerForm.page === "Homepage Wide Banner" ? "750 × 350 px" : bannerForm.page === "New Arrivals Wide Card" ? "750 × 320 px" : "500 × 500 px")}
+                                </div>
+                              )}
                             </div>
 
-                            <div style={{ fontSize: "12px", color: "#2563eb", fontWeight: "700", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
-                              🔗 Redirect Link: {b.linkUrl || "/shop"}
-                            </div>
-
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "10px", paddingTop: "10px", borderTop: "1px solid #f1f5f9", gap: "6px", flexWrap: "wrap" }}>
-                              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                                <label style={{ backgroundColor: "#fdf2f8", color: "#be185d", border: "1px solid #fbcfe8", padding: "6px 10px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                                  📷 Change Picture
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", backgroundColor: "#f8fafc", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+                              <div>
+                                <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#334155", marginBottom: "4px" }}>Sort Order</label>
+                                <input
+                                  type="number"
+                                  value={bannerForm.sortOrder}
+                                  onChange={(e) => setBannerForm({ ...bannerForm, sortOrder: e.target.value })}
+                                  style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
+                                />
+                              </div>
+                              <div style={{ display: "flex", alignItems: "center", paddingTop: "18px" }}>
+                                <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "13px", fontWeight: "800", color: bannerForm.isActive ? "#166534" : "#991b1b" }}>
                                   <input
-                                    type="file"
-                                    accept="image/*,video/mp4,video/webm"
-                                    style={{ display: "none" }}
-                                    onChange={async (e) => {
-                                      const file = e.target.files?.[0];
-                                      if (!file) return;
-
-                                      const isHeroSlide = b.page === "Hero Slides" || (b.id && b.id.startsWith("hero-slide-"));
-                                      const isWideBanner = b.page === "Homepage Wide Banner" || (b.id && b.id.includes("wide"));
-                                      const isPromoBanner = b.page === "Promo Banner" || (b.id && b.id.includes("promo"));
-                                      const targetW = isHeroSlide ? 1920 : isWideBanner ? 1200 : isPromoBanner ? 1200 : 600;
-                                      const targetH = isHeroSlide ? 600 : isWideBanner ? 300 : isPromoBanner ? 140 : 600;
-
-                                      const slotType = isHeroSlide ? "hero" : (b.page || b.id || "square");
-                                      const compressed = await compressBannerImage(file, slotType);
-                                      if (compressed) {
-                                        // 1. Unmark from deleted IDs
-                                        if (typeof window !== "undefined") {
-                                          try {
-                                            const stored = localStorage.getItem("gg_deleted_banner_ids");
-                                            if (stored) {
-                                              const arr: string[] = JSON.parse(stored);
-                                              localStorage.setItem("gg_deleted_banner_ids", JSON.stringify(arr.filter(x => x !== b.id && x !== b.page && x !== b.title)));
-                                            }
-                                          } catch (_) { }
-                                        }
-
-                                        // 2. If it is a Hero slide, also update hero store
-                                        if (isHeroSlide) {
-                                          const heroList = getFrontendHeroBanners();
-                                          const heroIdx = heroList.findIndex((h: any) => h.id === b.id);
-                                          const updatedHero = {
-                                            ...(heroIdx >= 0 ? heroList[heroIdx] : b),
-                                            id: b.id,
-                                            title: b.title,
-                                            mediaUrl: compressed,
-                                            imageUrl: compressed,
-                                            mobileImageUrl: compressed,
-                                            tabletImageUrl: compressed,
-                                            updatedAt: Date.now()
-                                          };
-                                          const newHeroList = heroList.filter((h: any) => h.id !== b.id);
-                                          newHeroList.push(updatedHero);
-                                          saveFrontendHeroBanners(newHeroList);
-                                          setHeroBanners(newHeroList);
-                                        }
-
-                                        // 3. Save directly into frontend home banners store (filter ONLY item.id !== b.id)
-                                        const currentList = getFrontendHomeBanners();
-                                        const updatedBanner = {
-                                          ...b,
-                                          id: b.id,
-                                          page: b.page || "Homepage",
-                                          title: b.title,
-                                          imageUrl: compressed,
-                                          mobileImageUrl: compressed,
-                                          tabletImageUrl: compressed,
-                                          updatedAt: Date.now()
-                                        };
-                                        const updatedList = currentList.filter((item: any) => item.id !== b.id);
-                                        updatedList.push(updatedBanner);
-                                        saveFrontendHomeBanners(updatedList);
-                                        setBanners(mergeBannersWithMaster(updatedList));
-
-                                        const testImg = new Image();
-                                        testImg.onload = () => {
-                                          if (testImg.naturalWidth && testImg.naturalHeight) {
-                                            setLoadedDimensions(prev => ({
-                                              ...prev,
-                                              [b.id]: { width: testImg.naturalWidth, height: testImg.naturalHeight }
-                                            }));
-                                          }
-                                        };
-                                        testImg.src = compressed;
-
-                                        clearAllCache();
-                                        triggerGlobalDataSync();
-                                        alert(`✓ Picture changed for "${b.title}" in frontend!\nHomepage will show the new image immediately.`);
-                                      } else {
-                                        alert("⚠️ Could not process selected image. Please try a different image.");
-                                      }
-                                      e.target.value = "";
-                                    }}
+                                    type="checkbox"
+                                    checked={bannerForm.isActive}
+                                    onChange={(e) => setBannerForm({ ...bannerForm, isActive: e.target.checked })}
+                                    style={{ width: "18px", height: "18px", accentColor: "#e63b7a" }}
                                   />
+                                  {bannerForm.isActive ? "🟢 Active (Visible)" : "🔴 Disabled (Hidden)"}
                                 </label>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const newL = prompt(`Enter new destination URL / link for "${b.title}":`, b.linkUrl || "/shop");
-                                    if (newL !== null && newL.trim() && newL.trim() !== b.linkUrl) {
-                                      const updatedUrl = newL.trim();
-
-                                      // 1. Save in cardLinks state & localStorage
-                                      setCardLinks(prev => {
-                                        const updated = { ...prev, [b.id]: updatedUrl };
-                                        if (typeof window !== "undefined") {
-                                          try { localStorage.setItem("gg_card_links", JSON.stringify(updated)); } catch (_) { }
-                                        }
-                                        return updated;
-                                      });
-
-                                      // 2. If Hero slide, update hero store
-                                      if (b.page === "Hero Slides" || (b.id && b.id.startsWith("hero-slide-"))) {
-                                        const heroList = getFrontendHeroBanners();
-                                        const updatedHero = heroList.map((h: any) => h.id === b.id ? { ...h, ctaLink: updatedUrl, linkUrl: updatedUrl, updatedAt: Date.now() } : h);
-                                        saveFrontendHeroBanners(updatedHero);
-                                        setHeroBanners(updatedHero);
-                                      }
-
-                                      // 3. Update home banners store
-                                      const currentList = getFrontendHomeBanners();
-                                      const updatedBanner = {
-                                        ...b,
-                                        id: b.id,
-                                        linkUrl: updatedUrl,
-                                        updatedAt: Date.now()
-                                      };
-                                      const updatedList = currentList.filter((item: any) => item.id !== b.id);
-                                      updatedList.push(updatedBanner);
-                                      saveFrontendHomeBanners(updatedList);
-                                      setBanners(mergeBannersWithMaster(updatedList));
-
-                                      clearAllCache();
-                                      triggerGlobalDataSync();
-                                      alert(`✓ Link updated for "${b.title}" in frontend!\n🔗 New URL: ${updatedUrl}`);
-                                    }
-                                  }}
-                                  style={{ backgroundColor: "#f0fdf4", color: "#166534", border: "1px solid #bbf7d0", padding: "6px 10px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer" }}
-                                >
-                                  🔗 Change Link
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setBannerForm({
-                                      id: b.id,
-                                      title: b.title,
-                                      imageUrl: b.imageUrl,
-                                      mobileImageUrl: b.mobileImageUrl || b.imageUrl,
-                                      tabletImageUrl: b.tabletImageUrl || b.imageUrl,
-                                      linkUrl: b.linkUrl || "/",
-                                      bgColor: b.bgColor || "#1a1a2e",
-                                      page: b.page || "Hero Slides",
-                                      isActive: b.isActive ?? true,
-                                      sortOrder: String(b.sortOrder || "1")
-                                    });
-                                    setEditingBannerModal(true);
-                                  }}
-                                  style={{ backgroundColor: "#eff6ff", color: "#2563eb", border: "none", padding: "6px 12px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer" }}
-                                >
-                                  ✏️ Edit Slide
-                                </button>
                               </div>
-                              <button
-                                onClick={() => handleDeleteBanner(b.id)}
-                                style={{ backgroundColor: "#fee2e2", color: "#991b1b", border: "none", padding: "6px 12px", borderRadius: "6px", fontWeight: "800", fontSize: "12px", cursor: "pointer" }}
-                              >
-                                🗑️ Delete
-                              </button>
                             </div>
-                          </div>
-                        </div>
-                      );
-                    });
-                  })()}
-                </div>
 
-                {/* Interactive Banner Edit / Upload Modal Popup */}
-                {editingBannerModal && (
-                  <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.65)", zIndex: 99999, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px" }}>
-                    <div style={{ backgroundColor: "#ffffff", padding: "28px", borderRadius: "14px", width: "100%", maxWidth: "600px", boxShadow: "0 20px 50px rgba(0,0,0,0.2)", position: "relative", maxHeight: "90vh", overflowY: "auto" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #cbd5e1", paddingBottom: "12px", marginBottom: "18px" }}>
-                        <h3 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>{bannerForm.id ? "Edit Banner Slide" : "Upload & Create New Banner"}</h3>
-                        <button onClick={() => setEditingBannerModal(false)} style={{ background: "none", border: "none", fontSize: "18px", cursor: "pointer", color: "#64748b" }}>✕</button>
-                      </div>
-
-                      <form onSubmit={async (e) => {
-                        await handleSaveBanner(e);
-                        setEditingBannerModal(false);
-                      }} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-
-                        {/* Replace Slot Selector */}
-                        <div style={{ backgroundColor: "#eff6ff", padding: "12px", borderRadius: "8px", border: "1px solid #bfdbfe" }}>
-                          <label style={{ display: "block", fontSize: "12px", fontWeight: "800", color: "#1e40af", marginBottom: "4px" }}>
-                            🔄 REPLACE EXISTING BANNER (OVERWRITE SLOT)
-                          </label>
-                          <select
-                            value={bannerForm.id || ""}
-                            onChange={(e) => {
-                              const selectedId = e.target.value;
-                              if (!selectedId) {
-                                setBannerForm({ id: "", title: "", imageUrl: "", mobileImageUrl: "", tabletImageUrl: "", linkUrl: "/", bgColor: "#1a1a2e", page: "Hero Slides", isActive: true, sortOrder: String(banners.length + 1) });
-                              } else {
-                                const target = banners.find((b: any) => b.id === selectedId);
-                                if (target) {
-                                  setBannerForm({
-                                    id: target.id,
-                                    title: target.title,
-                                    imageUrl: target.imageUrl,
-                                    mobileImageUrl: target.mobileImageUrl || target.imageUrl,
-                                    tabletImageUrl: target.tabletImageUrl || target.imageUrl,
-                                    linkUrl: target.linkUrl || "/",
-                                    bgColor: target.bgColor || "#1a1a2e",
-                                    page: target.page || "Hero Slides",
-                                    isActive: target.isActive ?? true,
-                                    sortOrder: String(target.sortOrder || "1")
-                                  });
-                                }
-                              }
-                            }}
-                            style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #93c5fd", fontSize: "13px", fontWeight: "700", color: "#1e3a8a", backgroundColor: "#ffffff" }}
-                          >
-                            <option value="">+ Create New Banner Slide</option>
-                            {banners.map((b: any, idx: number) => (
-                              <option key={b.id || idx} value={b.id}>
-                                🎯 Overwrite & Replace: {b.title} ({b.page || "Hero Slides"})
-                              </option>
-                            ))}
-                          </select>
-                          <p style={{ margin: "4px 0 0 0", fontSize: "11px", color: "#3b82f6", fontWeight: "600" }}>
-                            Selecting an existing banner overwrites it directly in database, removing the old image.
-                          </p>
-                        </div>
-
-                        <div>
-                          <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "4px" }}>Banner Title *</label>
-                          <input
-                            type="text"
-                            required
-                            value={bannerForm.title}
-                            onChange={(e) => setBannerForm({ ...bannerForm, title: e.target.value })}
-                            style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px" }}
-                            placeholder="e.g. Hero Slide 1 - Nirvana Collection"
-                          />
-                        </div>
-
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
-                          <div>
-                            <label style={{ display: "block", fontSize: "12.5px", fontWeight: "700", color: "#334155", marginBottom: "4px" }}>Target Page</label>
-                            <select
-                              value={bannerForm.page}
-                              onChange={(e) => {
-                                const newPage = e.target.value;
-                                setBannerForm(prev => ({ ...prev, page: newPage }));
-                                if (bannerForm.imageUrl) {
-                                  handleDesktopImageUpload(bannerForm.imageUrl, newPage);
-                                }
-                              }}
-                              style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px" }}
-                            >
-                              <option value="Hero Slides">🎬 Hero Slides Carousel (1400x380 px / 600x600 px)</option>
-                              <option value="Homepage Wide Banner">🖼️ Homepage Wide Banner (1200x300 px)</option>
-                              <option value="Deal Card 1">💥 Deal Card 1 (Square 1:1)</option>
-                              <option value="Deal Card 2">💥 Deal Card 2 (Square 1:1)</option>
-                              <option value="Deal Card 3">💥 Deal Card 3 (Square 1:1)</option>
-                              <option value="Deal Card 4">💥 Deal Card 4 (Square 1:1)</option>
-                              <option value="Brand Offer 1">🏷️ Brand Offer 1 - The Ordinary (Square 1:1)</option>
-                              <option value="Brand Offer 2">🏷️ Brand Offer 2 - Skin Cafe (Square 1:1)</option>
-                              <option value="Brand Offer 5">🏷️ Brand Offer 5 - Treasure of Glow (Square 1:1)</option>
-                              <option value="Brand Offer 6">🏷️ Brand Offer 6 - Trimmer Offer (Square 1:1)</option>
-                              <option value="BOGO">🔥 BOGO Campaign Banner</option>
-                              <option value="COMBO">🔥 COMBO Campaign Banner</option>
-                              <option value="OFFERS">🔥 OFFERS Campaign Banner</option>
-                              <option value="Clearance SALE">🔥 Clearance SALE Banner</option>
-                              {/* Main Category Cards */}
-                              <option value="Category: Makeup">🛍️ Category: Makeup (400x400 px)</option>
-                              <option value="Category: Skin">🛍️ Category: Skin (400x400 px)</option>
-                              <option value="Category: Hair">🛍️ Category: Hair (400x400 px)</option>
-                              <option value="Category: Personal Care">🛍️ Category: Personal Care (400x400 px)</option>
-                              <option value="Category: Mom & Baby">🛍️ Category: Mom & Baby (400x400 px)</option>
-                              <option value="Category: Fragrance">🛍️ Category: Fragrance (400x400 px)</option>
-                              <option value="Category: Undergarments">🛍️ Category: Undergarments (400x400 px)</option>
-                              <option value="Category: Combo">🛍️ Category: Combo (400x400 px)</option>
-                              {/* Shop By Concern Cards */}
-                              <option value="Concern: Acne">🌿 Concern: Acne Treatment (400x400 px)</option>
-                              <option value="Concern: Anti Aging">🌿 Concern: Anti Aging Treatment (400x400 px)</option>
-                              <option value="Concern: Dandruff">🌿 Concern: Dandruff Solution (400x400 px)</option>
-                              <option value="Concern: Dry Skin">🌿 Concern: Dry Skin Treatment (400x400 px)</option>
-                              <option value="Concern: Hair Fall">🌿 Concern: Hair Fall Treatment (400x400 px)</option>
-                              <option value="Concern: Oil Control">🌿 Concern: Oil Control Treatment (400x400 px)</option>
-                              <option value="Concern: Pore Care">🌿 Concern: Pore Care (400x400 px)</option>
-                              <option value="Concern: Spot Treatment">🌿 Concern: Spot Treatment (400x400 px)</option>
-                              <option value="Concern: Hair Thinning">🌿 Concern: Hair Thinning Solution (400x400 px)</option>
-                              <option value="Concern: Sun Burn">🌿 Concern: Sun Burn Treatment (400x400 px)</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label style={{ display: "block", fontSize: "12.5px", fontWeight: "800", color: "#0f172a", marginBottom: "4px" }}>
-                              🔗 BANNER CLICK REDIRECT LINK URL *
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              value={bannerForm.linkUrl}
-                              onChange={(e) => setBannerForm({ ...bannerForm, linkUrl: e.target.value })}
-                              style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", fontWeight: "600", color: "#2563eb" }}
-                              placeholder="/shop?category=skincare"
-                            />
-                            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
-                              <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>Quick Link Presets:</span>
-                              {[
-                                { label: "Shop All", url: "/shop" },
-                                { label: "Skincare", url: "/shop?category=skincare" },
-                                { label: "Makeup", url: "/shop?category=makeup" },
-                                { label: "K-Beauty", url: "/shop?category=k-beauty" },
-                                { label: "Offers", url: "/shop?tab=offers" }
-                              ].map((preset) => (
-                                <button
-                                  key={preset.url}
-                                  type="button"
-                                  onClick={() => setBannerForm({ ...bannerForm, linkUrl: preset.url })}
-                                  style={{ padding: "2px 6px", borderRadius: "4px", border: "1px solid #cbd5e1", backgroundColor: "#f1f5f9", fontSize: "10px", fontWeight: "700", cursor: "pointer", color: "#334155" }}
-                                >
-                                  {preset.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Desktop Image Section with Auto-Resize for Mobile & Tablet */}
-                        <div style={{ backgroundColor: "#f8fafc", padding: "14px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                            <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>🖥️ DESKTOP BANNER IMAGE *</label>
-                            <span style={{ fontSize: "11px", backgroundColor: "#e0f2fe", color: "#0369a1", padding: "3px 8px", borderRadius: "4px", fontWeight: "800" }}>
-                              {bannerForm.page === "Hero Slides" ? "🎯 1920 x 500 px" :
-                                bannerForm.page === "Homepage Wide Banner" ? "🎯 1200 x 300 px" :
-                                  bannerForm.page?.startsWith("Category:") || bannerForm.page?.startsWith("Concern:") ? "🎯 400 x 400 px" :
-                                    "🎯 600 x 600 px"}
-                            </span>
-                          </div>
-
-                          <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
-                            <input
-                              type="text"
-                              value={bannerForm.imageUrl}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setBannerForm(prev => ({ ...prev, imageUrl: val }));
-                                if (val && (val.startsWith("data:image/") || val.startsWith("http://") || val.startsWith("https://"))) {
-                                  clearTimeout((window as any)._editBannerTimer);
-                                  (window as any)._editBannerTimer = setTimeout(() => {
-                                    handleDesktopImageUpload(val, bannerForm.page);
-                                  }, 300);
-                                }
-                              }}
-                              onPaste={(e) => {
-                                const items = e.clipboardData?.items;
-                                if (items) {
-                                  for (let i = 0; i < items.length; i++) {
-                                    if (items[i].type.indexOf("image") !== -1) {
-                                      const file = items[i].getAsFile();
-                                      if (file) {
-                                        e.preventDefault();
-                                        handleDesktopImageUpload(file, bannerForm.page);
-                                        return;
-                                      }
-                                    }
-                                  }
-                                }
-                                const text = e.clipboardData?.getData("text") || "";
-                                if (text && (text.startsWith("data:image/") || text.startsWith("http://") || text.startsWith("https://"))) {
-                                  setBannerForm(prev => ({ ...prev, imageUrl: text }));
-                                  setTimeout(() => {
-                                    handleDesktopImageUpload(text, bannerForm.page);
-                                  }, 50);
-                                }
-                              }}
-                              onBlur={() => {
-                                if (bannerForm.imageUrl && (bannerForm.imageUrl.startsWith("data:image/") || bannerForm.imageUrl.startsWith("http://") || bannerForm.imageUrl.startsWith("https://"))) {
-                                  if (!bannerForm.mobileImageUrl || bannerForm.imageUrl.length > 250000) {
-                                    handleDesktopImageUpload(bannerForm.imageUrl, bannerForm.page);
-                                  }
-                                }
-                              }}
-                              style={{ flex: 1, padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
-                              placeholder="Paste Image URL or upload file (Auto-resizes instantly)..."
-                            />
-                            {bannerForm.imageUrl && (
+                            <div style={{ display: "flex", gap: "10px", marginTop: "10px", justifyContent: "flex-end" }}>
                               <button
                                 type="button"
-                                disabled={isResizingBanner}
-                                onClick={() => handleDesktopImageUpload(bannerForm.imageUrl, bannerForm.page)}
-                                style={{ backgroundColor: "#0284c7", color: "#ffffff", border: "none", padding: "6px 12px", borderRadius: "6px", fontSize: "11px", fontWeight: "700", cursor: "pointer", whiteSpace: "nowrap" }}
+                                onClick={() => setEditingBannerModal(false)}
+                                style={{ backgroundColor: "#f1f5f9", color: "#64748b", border: "none", padding: "10px 18px", borderRadius: "6px", fontWeight: "700", fontSize: "13px", cursor: "pointer" }}
                               >
-                                ⚡ Auto-Generate Mobile & Tab
+                                Cancel
                               </button>
-                            )}
-                          </div>
-
-                          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              disabled={isResizingBanner}
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                  await handleDesktopImageUpload(file, bannerForm.page);
-                                }
-                              }}
-                              style={{ fontSize: "11px" }}
-                            />
-                            {isResizingBanner && (
-                              <span style={{ fontSize: "11px", color: "#0284c7", fontWeight: "700" }}>⏳ Resizing for mobile & tab...</span>
-                            )}
-                          </div>
-
-                          {autoResizeStatus && (
-                            <div style={{ margin: "6px 0", padding: "6px 10px", borderRadius: "6px", backgroundColor: "#f0fdf4", border: "1px solid #86efac", color: "#166534", fontSize: "11.5px", fontWeight: "700" }}>
-                              {autoResizeStatus}
+                              <button
+                                type="submit"
+                                style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 24px", borderRadius: "6px", fontWeight: "800", fontSize: "13px", cursor: "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}
+                              >
+                                Save & Update Banner 🚀
+                              </button>
                             </div>
-                          )}
-
-                          <p style={{ margin: "4px 0 0 0", fontSize: "10.5px", color: "#64748b" }}>
-                            💡 <strong>Smart Auto-Resize:</strong> Desktop image upload dile mobile and tab er size auto create hoye nicher box gulo fill hoye jabe.
-                          </p>
-
-                          {bannerForm.imageUrl && (
-                            <div style={{ marginTop: "8px" }}>
-                              <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>🖥️ Desktop Preview:</span>
-                              <img src={bannerForm.imageUrl} alt="Desktop Banner" style={{ maxHeight: "75px", maxWidth: "100%", marginTop: "4px", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
-                            </div>
-                          )}
+                          </form>
                         </div>
+                      </div>
+                    )}
 
-                        {/* Tablet Image Section */}
-                        <div style={{ backgroundColor: "#f8fafc", padding: "14px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                            <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>📟 TABLET BANNER IMAGE</label>
-                            <span style={{ fontSize: "11px", backgroundColor: "#f3e8ff", color: "#7e22ce", padding: "3px 8px", borderRadius: "4px", fontWeight: "800" }}>
-                              {bannerForm.page === "Hero Slides" ? "🎯 1024 x 450 px" :
-                                bannerForm.page === "Homepage Wide Banner" ? "🎯 1024 x 300 px" :
-                                  "🎯 600 x 600 px"} (Auto)
-                            </span>
-                          </div>
-                          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                            <input
-                              type="text"
-                              value={bannerForm.tabletImageUrl}
-                              onChange={(e) => setBannerForm({ ...bannerForm, tabletImageUrl: e.target.value })}
-                              style={{ flex: 1, padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
-                              placeholder="Auto-generated from desktop, or paste custom Tablet Image URL..."
-                            />
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                  const compressed = await compressImage(file, 1024, 450);
-                                  if (compressed) setBannerForm(prev => ({ ...prev, tabletImageUrl: compressed }));
-                                }
-                              }}
-                              style={{ fontSize: "11px" }}
-                            />
-                          </div>
-                          {bannerForm.tabletImageUrl && (
-                            <div style={{ marginTop: "8px" }}>
-                              <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>📟 Tablet Preview:</span>
-                              <img src={bannerForm.tabletImageUrl} alt="Tablet Banner" style={{ maxHeight: "75px", maxWidth: "100%", marginTop: "4px", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
-                            </div>
-                          )}
-                        </div>
 
-                        {/* Mobile Image Section */}
-                        <div style={{ backgroundColor: "#f8fafc", padding: "14px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                            <label style={{ fontSize: "12.5px", fontWeight: "800", color: "#0f172a" }}>📱 MOBILE BANNER IMAGE</label>
-                            <span style={{ fontSize: "11px", backgroundColor: "#fef3c7", color: "#b45309", padding: "3px 8px", borderRadius: "4px", fontWeight: "800" }}>
-                              {bannerForm.page === "Hero Slides" ? "🎯 750 x 750 px (Square 1:1)" :
-                                bannerForm.page === "Homepage Wide Banner" ? "🎯 750 x 350 px" :
-                                  "🎯 500 x 500 px"} (Auto)
-                            </span>
-                          </div>
-                          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                            <input
-                              type="text"
-                              value={bannerForm.mobileImageUrl}
-                              onChange={(e) => setBannerForm({ ...bannerForm, mobileImageUrl: e.target.value })}
-                              style={{ flex: 1, padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px" }}
-                              placeholder="Auto-generated from desktop, or paste custom Mobile Image URL..."
-                            />
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                  const compressed = await compressImage(file, 750, 750);
-                                  if (compressed) setBannerForm(prev => ({ ...prev, mobileImageUrl: compressed }));
-                                }
-                              }}
-                              style={{ fontSize: "11px" }}
-                            />
-                          </div>
-                          {bannerForm.mobileImageUrl && (
-                            <div style={{ marginTop: "8px" }}>
-                              <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "700" }}>📱 Mobile Preview:</span>
-                              <img src={bannerForm.mobileImageUrl} alt="Mobile Banner" style={{ maxHeight: "75px", maxWidth: "100%", marginTop: "4px", borderRadius: "6px", border: "1px solid #cbd5e1", display: "block", objectFit: "contain" }} />
-                            </div>
-                          )}
-                        </div>
-
-                        <div style={{ display: "flex", gap: "10px", marginTop: "10px", justifyContent: "flex-end" }}>
-                          <button
-                            type="button"
-                            onClick={() => setEditingBannerModal(false)}
-                            style={{ backgroundColor: "#f1f5f9", color: "#64748b", border: "none", padding: "10px 18px", borderRadius: "6px", fontWeight: "700", fontSize: "13px", cursor: "pointer" }}
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="submit"
-                            style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "10px 24px", borderRadius: "6px", fontWeight: "800", fontSize: "13px", cursor: "pointer", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}
-                          >
-                            Save & Update Banner 🚀
-                          </button>
-                        </div>
-                      </form>
-                    </div>
                   </div>
-                )}
-
-
-              </div>
+                );
+              })()}
             </div>
           )}
 
@@ -8006,10 +8658,13 @@ export default function ValobasaAdminPanel() {
                             style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "14px", backgroundColor: "#fff" }}
                           >
                             <option value="SuperAdmin">SuperAdmin (Full Control)</option>
+                            <option value="ProductManager">Product Manager</option>
+                            <option value="OrderManager">Order Manager</option>
+                            <option value="InventoryManager">Inventory Manager</option>
+                            <option value="ContentManager">Content Manager</option>
+                            <option value="SupportStaff">Support Staff</option>
                             <option value="Admin">Admin</option>
                             <option value="Manager">Manager</option>
-                            <option value="Support">Support Staff</option>
-                            <option value="Editor">Content Editor</option>
                           </select>
                         </div>
 
@@ -8131,268 +8786,365 @@ export default function ValobasaAdminPanel() {
           )}
 
           {/* 1. DASHBOARD */}
-          {activeTab === "dashboard" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-              {/* Timeframe Header & Switcher */}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "#ffffff", padding: "16px 20px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
-                <div>
-                  <h1 style={{ fontSize: "20px", fontWeight: "900", color: "#1e293b", margin: 0 }}>📊 Dashboard Overview & Performance</h1>
-                  <p style={{ fontSize: "12px", color: "#64748b", margin: "2px 0 0 0" }}>
-                    Showing live report for: <strong style={{ color: "#e63b7a" }}>{timeframeStats.label}</strong>
-                  </p>
-                </div>
-                <div style={{ display: "flex", gap: "6px", backgroundColor: "#f1f5f9", padding: "4px", borderRadius: "8px" }}>
-                  {(["daily", "weekly", "monthly", "yearly"] as const).map(tf => (
-                    <button key={tf} onClick={() => setSalesTimeframe(tf)} style={{ padding: "8px 16px", borderRadius: "6px", border: "none", fontWeight: "800", fontSize: "12px", cursor: "pointer", backgroundColor: salesTimeframe === tf ? "#e63b7a" : "transparent", color: salesTimeframe === tf ? "#fff" : "#475569", textTransform: "capitalize", transition: "all 0.2s ease" }}>
-                      {tf === "daily" ? "📋… Daily" : tf === "weekly" ? "📊 Weekly" : tf === "monthly" ? "📅 Monthly" : "📈 Yearly"}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {activeTab === "dashboard" && (() => {
+            const returnedEntries = damagedProductsLog.filter((r: any) => /return/i.test(`${r.type || ""} ${r.status || ""}`));
+            const damagedEntries = damagedProductsLog.filter((r: any) => !/return/i.test(`${r.type || ""} ${r.status || ""}`) && /damag|expired|defective|broken/i.test(`${r.type || ""} ${r.status || ""}`));
+            const returnedQty = returnedEntries.reduce((sum: number, r: any) => sum + (Number(r.qty) || 1), 0);
+            const damagedQty = damagedEntries.reduce((sum: number, r: any) => sum + (Number(r.qty) || 1), 0);
+            const returnedLoss = returnedEntries.reduce((sum: number, r: any) => sum + (parseFloat(r.lossAmount) || 0), 0);
+            const damagedLoss = damagedEntries.reduce((sum: number, r: any) => sum + (parseFloat(r.lossAmount) || 0), 0);
+            const topSellingCount = topSellingProducts.length;
+            const topSellingUnits = topSellingProducts.reduce((sum: number, p: any) => sum + (Number(p.unitsSold) || 0), 0);
+            const totalUnitsSold = orders
+              .filter((o: any) => (o.orderStatus || o.status || "").toLowerCase() !== "cancelled")
+              .reduce((acc: number, o: any) => {
+                const itemsArr = o.orderItems || o.items || [];
+                const qtySum = itemsArr.reduce((s: number, it: any) => s + (Number(it.quantity) || 1), 0);
+                return acc + (qtySum || 1);
+              }, 0);
+            const seoReadyProducts = adminProducts.filter((p: any) => Boolean((p.metaTitle || "").trim() && (p.metaDescription || "").trim())).length;
+            const missingMetaTitleCount = adminProducts.filter((p: any) => !(p.metaTitle || "").trim()).length;
+            const missingMetaDescCount = adminProducts.filter((p: any) => !(p.metaDescription || "").trim()).length;
+            const missingKeywordsCount = adminProducts.filter((p: any) => !(p.metaKeywords || "").trim()).length;
+            const seoHealthPercent = adminProducts.length > 0 ? Math.round((seoReadyProducts / adminProducts.length) * 100) : 100;
 
-              {/* Dynamic Stats Cards (Connected to real live database state) */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "16px" }}>
-                <div onClick={() => navigateTo("recent-orders")} style={{ backgroundColor: "#0284c7", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(2,132,199,0.25)" }}>
-                  <div style={{ fontSize: "28px", fontWeight: "900" }}>{timeframeStats.ordersCount}</div>
-                  <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Timeframe Orders</div>
-                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View All Orders →</div>
-                </div>
-
-                <div onClick={() => navigateTo("sales-report")} style={{ backgroundColor: "#be185d", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(190,24,93,0.25)" }}>
-                  <div style={{ fontSize: "26px", fontWeight: "900" }}>Tk  {timeframeStats.revenue.toLocaleString()}</div>
-                  <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Timeframe Revenue</div>
-                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View Sales Report →</div>
-                </div>
-
-                <div onClick={() => navigateTo("inventory")} style={{ backgroundColor: "#059669", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(5,150,105,0.25)" }}>
-                  <div style={{ fontSize: "26px", fontWeight: "900" }}>Tk  {timeframeStats.netProfit.toLocaleString()}</div>
-                  <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Est. Net Profit (30%)</div>
-                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>Inventory Profit Details →</div>
-                </div>
-
-                <div onClick={() => navigateTo("products")} style={{ backgroundColor: "#d97706", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(217,119,6,0.25)" }}>
-                  <div style={{ fontSize: "28px", fontWeight: "900" }}>{adminProducts.length}</div>
-                  <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Active Products Catalog</div>
-                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>Manage Catalog →</div>
-                </div>
-
-                <div onClick={() => navigateTo("users-list")} style={{ backgroundColor: "#dc2626", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(220,38,38,0.25)" }}>
-                  <div style={{ fontSize: "28px", fontWeight: "900" }}>{customerList.length}</div>
-                  <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Registered Customers</div>
-                  <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View Users List →</div>
-                </div>
-              </div>
-
-              {/* 🚀 ALL MODULES QUICK ACCESS MASTER SHORTCUT HUB */}
-              <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "20px", boxShadow: "0 2px 10px rgba(0,0,0,0.03)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", borderBottom: "2px solid #f1f5f9", paddingBottom: "10px" }}>
-                  <h2 style={{ fontSize: "17px", fontWeight: "900", color: "#0f172a", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                    🚀 Admin Quick Access & Short Report Hub (Click to Jump Directly)
-                  </h2>
-                  <span style={{ fontSize: "11.5px", backgroundColor: "#f1f5f9", color: "#475569", padding: "3px 10px", borderRadius: "12px", fontWeight: "800" }}>
-                    20 Active Modules
-                  </span>
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "12px" }}>
-                  {[
-                    { label: "📦 Orders", tab: "recent-orders", desc: `${orders.length} total orders`, color: "#0284c7", bg: "#f0f9ff" },
-                    { label: "📊 Sales Report", tab: "sales-report", desc: "Download CSV & Reports", color: "#7c3aed", bg: "#f5f3ff" },
-                    { label: "🏆 Top Selling", tab: "top-selling", desc: "Top products performance", color: "#059669", bg: "#ecfdf5" },
-                    { label: "📦 Inventory", tab: "inventory", desc: "Buy/Sell Prices & Stock", color: "#d97706", bg: "#fffbeb" },
-                    { label: "🖼️ Home Banners List", tab: "home-banner-list", desc: "Manage Sliders & Banners", color: "#be185d", bg: "#fdf2f8" },
-                    { label: "+ Add Home Banner", tab: "add-home-banner", desc: "Create new banner slide", color: "#e63b7a", bg: "#fff0f5" },
-                    { label: "🎁 Available Offers & Codes", tab: "offers-coupons", desc: "Store Promo & Coupons", color: "#0284c7", bg: "#f0f9ff" },
-                    { label: "📢 Socket.io Promo", tab: "socket-promo", desc: "⚡ Realtime Broadcaster", color: "#dc2626", bg: "#fef2f2" },
-                    { label: "📋‘ Menu Management", tab: "menu-builder", desc: "Header & Footer Menus", color: "#4f46e5", bg: "#e0e7ff" },
-                    { label: "📄 Dynamic Pages (CMS)", tab: "cms-pages", desc: "About, Terms, FAQ Pages", color: "#2563eb", bg: "#eff6ff" },
-                    { label: "✉️ Customer Messages", tab: "customer-messages", desc: "Contact form inquiries", color: "#0891b2", bg: "#ecfeff" },
-                    { label: "👥 Users & Staff List", tab: "users-list", desc: `${customerList.length} User Accounts`, color: "#e11d48", bg: "#ffe4e6" },
-                    { label: "🏷️ Categories", tab: "categories", desc: "Manage Main & Subs", color: "#059669", bg: "#ecfdf5" },
-                    { label: "🛍️ Products", tab: "products", desc: `${adminProducts.length} Items Catalog`, color: "#d97706", bg: "#fffbeb" },
-                    { label: "🌟 Brands Directory", tab: "brands", desc: "Brand logos & origins", color: "#7c3aed", bg: "#f5f3ff" },
-                    { label: "👑 Top Customers", tab: "top-customers", desc: "VIP buyer ranking", color: "#be185d", bg: "#fdf2f8" },
-                    { label: "💬 Live Chat Support", tab: "live-chat", desc: "Realtime customer chat", color: "#0284c7", bg: "#f0f9ff" },
-                    { label: "💔 Damage & Returns", tab: "damage-returns", desc: "RMA & Damage Log", color: "#dc2626", bg: "#fef2f2" },
-                    { label: "⚙️ System Settings", tab: "settings", desc: "bKash & Pixels Config", color: "#475569", bg: "#f8fafc" },
-                  ].map((m, idx) => (
-                    <div
-                      key={idx}
-                      onClick={() => navigateTo(m.tab)}
-                      style={{
-                        backgroundColor: m.bg,
-                        border: `1.5px solid ${m.color}30`,
-                        borderRadius: "10px",
-                        padding: "12px 14px",
-                        cursor: "pointer",
-                        transition: "transform 0.15s ease",
-                      }}
-                    >
-                      <div style={{ fontWeight: "800", fontSize: "13px", color: m.color }}>{m.label}</div>
-                      <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>{m.desc}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* 🎯 TRAPEZOID SALES & PERFORMANCE FUNNEL CHART (Matching User Reference Image) */}
-              <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "24px", boxShadow: "0 2px 10px rgba(0,0,0,0.03)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", borderBottom: "2px solid #f1f5f9", paddingBottom: "12px" }}>
+            return (
+              <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+                {/* Timeframe Header & Switcher */}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "#ffffff", padding: "16px 20px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
                   <div>
-                    <h2 style={{ fontSize: "18px", fontWeight: "900", color: "#0f172a", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                      📊 Realtime Sales Breakdown & Performance Funnel
-                    </h2>
-                    <p style={{ fontSize: "12.5px", color: "#64748b", margin: "3px 0 0 0" }}>
-                      Sector-by-sector live store sales conversion funnel matching exact performance metrics.
+                    <h1 style={{ fontSize: "20px", fontWeight: "900", color: "#1e293b", margin: 0 }}>📊 Dashboard Overview & Performance</h1>
+                    <p style={{ fontSize: "12px", color: "#64748b", margin: "2px 0 0 0" }}>
+                      Showing live report for: <strong style={{ color: "#e63b7a" }}>{timeframeStats.label}</strong>
                     </p>
                   </div>
-                  <span style={{ backgroundColor: "#fef3c7", color: "#b45309", padding: "4px 14px", borderRadius: "14px", fontSize: "12px", fontWeight: "900" }}>
-                    7-Sector Trapezoid Funnel
-                  </span>
-                </div>
-
-                {/* 3D TAPERED TRAPEZOID FUNNEL STACK */}
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", maxWidth: "760px", margin: "0 auto", padding: "16px 0" }}>
-
-                  {/* Tier 1: Total Products Sold (Gold #f59e0b) */}
-                  <div onClick={() => navigateTo("recent-orders")} title="Click to view Products & Orders" style={{ width: "100%", height: "54px", backgroundColor: "#f59e0b", clipPath: "polygon(0 0, 100% 0, 93% 100%, 7% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "14px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(245,158,11,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    🛒 1. Total Products Sold: {orders.reduce((acc: number, o: any) => acc + (o.items?.length || 1), 0)} Items
-                  </div>
-
-                  {/* Tier 2: Total Sales Revenue (Teal #0d9488) */}
-                  <div onClick={() => navigateTo("sales-report")} title="Click to view Sales Report" style={{ width: "88%", height: "54px", backgroundColor: "#0d9488", clipPath: "polygon(0 0, 100% 0, 92% 100%, 8% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "14px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(13,148,136,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    💰 2. Total Sales Revenue: Tk  {timeframeStats.revenue.toLocaleString()} BDT
-                  </div>
-
-                  {/* Tier 3: Unique Customers (Orange #f97316) */}
-                  <div onClick={() => navigateTo("users-list")} title="Click to view Registered Users & Customers" style={{ width: "76%", height: "54px", backgroundColor: "#f97316", clipPath: "polygon(0 0, 100% 0, 91% 100%, 9% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "14px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(249,115,22,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    👥 3. Unique Customers: {customerList.length || 15} Buyers
-                  </div>
-
-                  {/* Tier 4: Total Orders (Amber #ea580c) */}
-                  <div onClick={() => navigateTo("recent-orders")} title="Click to view Recent Orders List" style={{ width: "64%", height: "54px", backgroundColor: "#ea580c", clipPath: "polygon(0 0, 100% 0, 90% 100%, 10% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "13.5px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(234,88,12,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    📦 4. Total Orders: {timeframeStats.ordersCount} Orders
-                  </div>
-
-                  {/* Tier 5: Returned Products (Lime #65a30d) */}
-                  <div onClick={() => navigateTo("damage-returns")} title="Click to view Returns & Damage Log" style={{ width: "52%", height: "54px", backgroundColor: "#65a30d", clipPath: "polygon(0 0, 100% 0, 89% 100%, 11% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "13px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(101,163,13,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    ↩️ 5. Returned Items: {damagedProductsLog.filter(r => r.type === "Return" || r.status === "Returned").length} Returned
-                  </div>
-
-                  {/* Tier 6: Damaged Items (Navy #0284c7) */}
-                  <div onClick={() => navigateTo("damage-returns")} title="Click to view Damage Claims Log" style={{ width: "40%", height: "54px", backgroundColor: "#0284c7", clipPath: "polygon(0 0, 100% 0, 88% 100%, 12% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "12.5px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(2,132,199,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    ⚠️  6. Damaged Claims: {damagedProductsLog.filter(r => r.type === "Damage" || r.status === "Damaged").length} Claims
-                  </div>
-
-                  {/* Tier 7: Top Selling Products (Cyan #0ea5e9) */}
-                  <div onClick={() => navigateTo("top-selling")} title="Click to view Top Selling Products" style={{ width: "28%", height: "54px", backgroundColor: "#0ea5e9", clipPath: "polygon(0 0, 100% 0, 85% 100%, 15% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "12px", borderRadius: "4px", textAlign: "center", padding: "0 6px", boxShadow: "0 4px 10px rgba(14,165,233,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
-                    🔥 7. Top Selling Products
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick Alerts & Activity Section (Connected to Live State) */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-
-                {/* Low Stock Alerts (Filtered directly from adminProducts catalog) */}
-                <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", padding: "20px", border: "1px solid #e2e8f0" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-                    <h3 style={{ margin: 0, fontSize: "15px", fontWeight: "800", color: "#e11d48", display: "flex", alignItems: "center", gap: "8px" }}>
-                      ⚠️  Low Stock Alerts ({adminProducts.filter(p => (p.variants?.[0]?.inventoryQuantity || p.variants?.[0]?.stock || 0) < 15).length})
-                    </h3>
-                    <span style={{ fontSize: "11px", backgroundColor: "#ffe4e6", color: "#e11d48", padding: "3px 8px", borderRadius: "12px", fontWeight: "800" }}>Live Inventory</span>
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                    {adminProducts.length === 0 ? (
-                      <div style={{ fontSize: "12px", color: "#94a3b8", textAlign: "center", padding: "10px" }}>Loading catalog...</div>
-                    ) : (
-                      (adminProducts.filter(p => (p.variants?.[0]?.inventoryQuantity || p.variants?.[0]?.stock || 0) < 20).length > 0
-                        ? adminProducts.filter(p => (p.variants?.[0]?.inventoryQuantity || p.variants?.[0]?.stock || 0) < 20).slice(0, 4)
-                        : adminProducts.slice(0, 4)
-                      ).map((item: any, idx: number) => {
-                        const stock = item.variants?.[0]?.inventoryQuantity || item.variants?.[0]?.stock || 12;
-                        return (
-                          <div key={item.id || idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", backgroundColor: "#fff1f2", borderRadius: "6px", borderLeft: "4px solid #f43f5e" }}>
-                            <div>
-                              <div style={{ fontSize: "12.5px", fontWeight: "700", color: "#881337" }}>{item.name}</div>
-                              <div style={{ fontSize: "11px", color: "#9f1239" }}>Brand: {item.brand?.name || "GlowGoodly"}</div>
-                            </div>
-                            <div style={{ textAlign: "right" }}>
-                              <span style={{ fontSize: "13px", fontWeight: "900", color: "#e11d48" }}>Only {stock} left</span>
-                              <div onClick={() => navigateTo("inventory")} style={{ fontSize: "11px", color: "#2563eb", cursor: "pointer", fontWeight: "700", textDecoration: "underline" }}>Restock →</div>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
+                  <div style={{ display: "flex", gap: "6px", backgroundColor: "#f1f5f9", padding: "4px", borderRadius: "8px" }}>
+                    {(["daily", "weekly", "monthly", "yearly"] as const).map(tf => (
+                      <button key={tf} onClick={() => setSalesTimeframe(tf)} style={{ padding: "8px 16px", borderRadius: "6px", border: "none", fontWeight: "800", fontSize: "12px", cursor: "pointer", backgroundColor: salesTimeframe === tf ? "#e63b7a" : "transparent", color: salesTimeframe === tf ? "#fff" : "#475569", textTransform: "capitalize", transition: "all 0.2s ease" }}>
+                        {tf === "daily" ? "📋 Daily" : tf === "weekly" ? "📊 Weekly" : tf === "monthly" ? "📅 Monthly" : "📈 Yearly"}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                {/* Recent Real-time Activity Feed (Live from Orders & Users) */}
-                <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", padding: "20px", border: "1px solid #e2e8f0" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-                    <h3 style={{ margin: 0, fontSize: "15px", fontWeight: "800", color: "#1e293b", display: "flex", alignItems: "center", gap: "8px" }}>
-                      ⚡ Recent Real-time Activity Stream
-                    </h3>
-                    <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>Live Database</span>
+                {/* Dynamic Stats Cards (Connected to real live database state) */}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "16px" }}>
+                  <div onClick={() => navigateTo("recent-orders")} style={{ backgroundColor: "#0284c7", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(2,132,199,0.25)" }}>
+                    <div style={{ fontSize: "28px", fontWeight: "900" }}>{timeframeStats.ordersCount}</div>
+                    <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Timeframe Orders</div>
+                    <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View All Orders →</div>
                   </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                    {orders.slice(0, 4).map((ord: any, idx: number) => (
-                      <div key={ord.id || idx} style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", backgroundColor: "#eff6ff", borderRadius: "6px", borderLeft: "4px solid #3b82f6" }}>
-                        <div style={{ fontSize: "18px" }}>🛒</div>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: "12.5px", fontWeight: "700", color: "#0f172a" }}>Order #{ord.orderNumber || ord.id?.slice(0, 6)} Placed</div>
-                          <div style={{ fontSize: "11px", color: "#475569" }}>Customer: {ord.customerName || ord.name || "Customer"} (Tk {ord.totalAmount || ord.total || 0})</div>
-                        </div>
-                        <div style={{ fontSize: "10px", color: "#2563eb", fontWeight: "800" }}>{ord.status || "Placed"}</div>
+
+                  <div onClick={() => navigateTo("sales-report")} style={{ backgroundColor: "#be185d", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(190,24,93,0.25)" }}>
+                    <div style={{ fontSize: "26px", fontWeight: "900" }}>Tk {timeframeStats.revenue.toLocaleString()}</div>
+                    <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Timeframe Revenue</div>
+                    <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View Sales Report →</div>
+                  </div>
+
+                  <div onClick={() => navigateTo("inventory")} style={{ backgroundColor: "#059669", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(5,150,105,0.25)" }}>
+                    <div style={{ fontSize: "26px", fontWeight: "900" }}>Tk {timeframeStats.netProfit.toLocaleString()}</div>
+                    <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Est. Net Profit (30%)</div>
+                    <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>Inventory Profit Details →</div>
+                  </div>
+
+                  <div onClick={() => navigateTo("products")} style={{ backgroundColor: "#d97706", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(217,119,6,0.25)" }}>
+                    <div style={{ fontSize: "28px", fontWeight: "900" }}>{adminProducts.length}</div>
+                    <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Active Products Catalog</div>
+                    <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>Manage Catalog →</div>
+                  </div>
+
+                  <div onClick={() => navigateTo("users-list")} style={{ backgroundColor: "#dc2626", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(220,38,38,0.25)" }}>
+                    <div style={{ fontSize: "28px", fontWeight: "900" }}>{customerList.length}</div>
+                    <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Registered Customers</div>
+                    <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View Users List →</div>
+                  </div>
+
+                  <div onClick={() => navigateTo("top-selling")} style={{ backgroundColor: "#0ea5e9", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(14,165,233,0.25)" }}>
+                    <div style={{ fontSize: "28px", fontWeight: "900" }}>{topSellingCount}</div>
+                    <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Top Selling Products ({topSellingUnits} sold)</div>
+                    <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>View Top Selling →</div>
+                  </div>
+
+                  <div onClick={() => navigateTo("damage-returns")} style={{ backgroundColor: "#b45309", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(180,83,9,0.25)" }}>
+                    <div style={{ fontSize: "28px", fontWeight: "900" }}>{damagedQty}</div>
+                    <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Damaged Products ({damagedEntries.length} logs)</div>
+                    <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>Tk {damagedLoss.toLocaleString()} loss · View Log →</div>
+                  </div>
+
+                  <div onClick={() => navigateTo("damage-returns")} style={{ backgroundColor: "#65a30d", color: "#ffffff", borderRadius: "12px", padding: "20px", cursor: "pointer", boxShadow: "0 4px 12px rgba(101,163,13,0.25)" }}>
+                    <div style={{ fontSize: "28px", fontWeight: "900" }}>{returnedQty}</div>
+                    <div style={{ fontSize: "13.5px", fontWeight: "700", marginTop: "2px" }}>Returned Products ({returnedEntries.length} logs)</div>
+                    <div style={{ fontSize: "11.5px", marginTop: "10px", opacity: 0.9 }}>Tk {returnedLoss.toLocaleString()} loss · View Log →</div>
+                  </div>
+                </div>
+
+                {/* 🚀 ALL MODULES QUICK ACCESS MASTER SHORTCUT HUB */}
+                <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "20px", boxShadow: "0 2px 10px rgba(0,0,0,0.03)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", borderBottom: "2px solid #f1f5f9", paddingBottom: "10px" }}>
+                    <h2 style={{ fontSize: "17px", fontWeight: "900", color: "#0f172a", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                      🚀 Admin Quick Access & Short Report Hub (Click to Jump Directly)
+                    </h2>
+                    <span style={{ fontSize: "11.5px", backgroundColor: "#f1f5f9", color: "#475569", padding: "3px 10px", borderRadius: "12px", fontWeight: "800" }}>
+                      20 Active Modules
+                    </span>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "12px" }}>
+                    {[
+                      { label: "📦 Orders", tab: "recent-orders", desc: `${orders.length} total orders`, color: "#0284c7", bg: "#f0f9ff" },
+                      { label: "📊 Sales Report", tab: "sales-report", desc: "Download CSV & Reports", color: "#7c3aed", bg: "#f5f3ff" },
+                      { label: "🏆 Top Selling", tab: "top-selling", desc: `${topSellingCount} Products (${topSellingUnits} sold)`, color: "#059669", bg: "#ecfdf5" },
+                      { label: "📦 Inventory", tab: "inventory", desc: "Buy/Sell Prices & Stock", color: "#d97706", bg: "#fffbeb" },
+                      { label: "🖼️ Home Banners List", tab: "home-banner-list", desc: "Manage Sliders & Banners", color: "#be185d", bg: "#fdf2f8" },
+                      { label: "+ Add Home Banner", tab: "add-home-banner", desc: "Create new banner slide", color: "#e63b7a", bg: "#fff0f5" },
+                      { label: "🎁 Available Offers & Codes", tab: "offers-coupons", desc: "Store Promo & Coupons", color: "#0284c7", bg: "#f0f9ff" },
+                      { label: "📢 Socket.io Promo", tab: "socket-promo", desc: "⚡ Realtime Broadcaster", color: "#dc2626", bg: "#fef2f2" },
+                      { label: "📋 Menu Management", tab: "menu-builder", desc: "Header & Footer Menus", color: "#4f46e5", bg: "#e0e7ff" },
+                      { label: "📄 Dynamic Pages (CMS)", tab: "cms-pages", desc: "About, Terms, FAQ Pages", color: "#2563eb", bg: "#eff6ff" },
+                      { label: "✉️ Customer Messages", tab: "customer-messages", desc: "Contact form inquiries", color: "#0891b2", bg: "#ecfeff" },
+                      { label: "👥 Users & Staff List", tab: "users-list", desc: `${customerList.length} User Accounts`, color: "#e11d48", bg: "#ffe4e6" },
+                      { label: "🏷️ Categories", tab: "categories", desc: "Manage Main & Subs", color: "#059669", bg: "#ecfdf5" },
+                      { label: "🛍️ Products", tab: "products", desc: `${adminProducts.length} Items Catalog`, color: "#d97706", bg: "#fffbeb" },
+                      { label: "🌟 Brands Directory", tab: "brands", desc: "Brand logos & origins", color: "#7c3aed", bg: "#f5f3ff" },
+                      { label: "👑 Top Customers", tab: "top-customers", desc: "VIP buyer ranking", color: "#be185d", bg: "#fdf2f8" },
+                      { label: "💬 Live Chat Support", tab: "live-chat", desc: "Realtime customer chat", color: "#0284c7", bg: "#f0f9ff" },
+                      { label: "💔 Damage & Returns", tab: "damage-returns", desc: `${damagedQty} Damaged · ${returnedQty} Returned`, color: "#dc2626", bg: "#fef2f2" },
+                      { label: "⚙️ System Settings", tab: "settings", desc: "bKash & Pixels Config", color: "#475569", bg: "#f8fafc" },
+                    ].map((m, idx) => (
+                      <div
+                        key={idx}
+                        onClick={() => navigateTo(m.tab)}
+                        style={{
+                          backgroundColor: m.bg,
+                          border: `1.5px solid ${m.color}30`,
+                          borderRadius: "10px",
+                          padding: "12px 14px",
+                          cursor: "pointer",
+                          transition: "transform 0.15s ease",
+                        }}
+                      >
+                        <div style={{ fontWeight: "800", fontSize: "13px", color: m.color }}>{m.label}</div>
+                        <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>{m.desc}</div>
                       </div>
                     ))}
-                    {orders.length === 0 && (
-                      <div style={{ fontSize: "12px", color: "#94a3b8", textAlign: "center", padding: "12px" }}>No orders recorded in system yet.</div>
-                    )}
                   </div>
                 </div>
 
-              </div>
+                {/* 🎯 TRAPEZOID SALES & PERFORMANCE FUNNEL CHART (Matching User Reference Image) */}
+                <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "24px", boxShadow: "0 2px 10px rgba(0,0,0,0.03)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", borderBottom: "2px solid #f1f5f9", paddingBottom: "12px" }}>
+                    <div>
+                      <h2 style={{ fontSize: "18px", fontWeight: "900", color: "#0f172a", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                        📊 Realtime Sales Breakdown & Performance Funnel
+                      </h2>
+                      <p style={{ fontSize: "12.5px", color: "#64748b", margin: "3px 0 0 0" }}>
+                        Sector-by-sector live store sales conversion funnel matching exact performance metrics.
+                      </p>
+                    </div>
+                    <span style={{ backgroundColor: "#fef3c7", color: "#b45309", padding: "4px 14px", borderRadius: "14px", fontSize: "12px", fontWeight: "900" }}>
+                      7-Sector Trapezoid Funnel
+                    </span>
+                  </div>
 
-              {/* Action Buttons */}
-              <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-                <button onClick={() => navigateTo("top-selling")} style={{ backgroundColor: "#10b981", color: "#ffffff", border: "none", padding: "12px 24px", borderRadius: "6px", fontWeight: "700", fontSize: "13px", cursor: "pointer", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <TrendingUp size={16} /> Top Selling Products
-                </button>
-                <button onClick={() => navigateTo("inventory")} style={{ backgroundColor: "#2563eb", color: "#ffffff", border: "none", padding: "12px 24px", borderRadius: "6px", fontWeight: "700", fontSize: "13px", cursor: "pointer", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <Box size={16} /> Inventory (Edit Buy & Sell Price)
-                </button>
-                <button onClick={() => navigateTo("sales-report")} style={{ backgroundColor: "#8b5cf6", color: "#ffffff", border: "none", padding: "12px 24px", borderRadius: "6px", fontWeight: "700", fontSize: "13px", cursor: "pointer", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <FileText size={16} /> Full Sales Report
-                </button>
-              </div>
+                  {/* 3D TAPERED TRAPEZOID FUNNEL STACK */}
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", maxWidth: "760px", margin: "0 auto", padding: "16px 0" }}>
 
-              {/* Sales Chart */}
-              <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-                  <h3 style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b", margin: 0 }}>
-                    📈 {timeframeStats.chartTitle}
-                  </h3>
-                  <button onClick={handleDownloadSalesCSV} style={{ backgroundColor: "#f1f5f9", color: "#475569", border: "1px solid #cbd5e1", padding: "6px 14px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}>
-                    <Download size={14} /> Download CSV
+                    {/* Tier 1: Total Products Sold (Gold #f59e0b) */}
+                    <div onClick={() => navigateTo("recent-orders")} title="Click to view Products & Orders" style={{ width: "100%", height: "54px", backgroundColor: "#f59e0b", clipPath: "polygon(0 0, 100% 0, 93% 100%, 7% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "14px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(245,158,11,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
+                      🛒 1. Total Products Sold: {totalUnitsSold} Items
+                    </div>
+
+                    {/* Tier 2: Total Sales Revenue (Teal #0d9488) */}
+                    <div onClick={() => navigateTo("sales-report")} title="Click to view Sales Report" style={{ width: "88%", height: "54px", backgroundColor: "#0d9488", clipPath: "polygon(0 0, 100% 0, 92% 100%, 8% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "14px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(13,148,136,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
+                      💰 2. Total Sales Revenue: Tk  {timeframeStats.revenue.toLocaleString()} BDT
+                    </div>
+
+                    {/* Tier 3: Unique Customers (Orange #f97316) */}
+                    <div onClick={() => navigateTo("users-list")} title="Click to view Registered Users & Customers" style={{ width: "76%", height: "54px", backgroundColor: "#f97316", clipPath: "polygon(0 0, 100% 0, 91% 100%, 9% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "14px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(249,115,22,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
+                      👥 3. Unique Customers: {customerList.length || 15} Buyers
+                    </div>
+
+                    {/* Tier 4: Total Orders (Amber #ea580c) */}
+                    <div onClick={() => navigateTo("recent-orders")} title="Click to view Recent Orders List" style={{ width: "64%", height: "54px", backgroundColor: "#ea580c", clipPath: "polygon(0 0, 100% 0, 90% 100%, 10% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "13.5px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(234,88,12,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
+                      📦 4. Total Orders: {timeframeStats.ordersCount} Orders
+                    </div>
+
+                    {/* Tier 5: Returned Products (Lime #65a30d) */}
+                    <div onClick={() => navigateTo("damage-returns")} title="Click to view Returns & Damage Log" style={{ width: "52%", height: "54px", backgroundColor: "#65a30d", clipPath: "polygon(0 0, 100% 0, 89% 100%, 11% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "13px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(101,163,13,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
+                      ↩️ 5. Returned Items: {returnedQty} Returned
+                    </div>
+
+                    {/* Tier 6: Damaged Items (Navy #0284c7) */}
+                    <div onClick={() => navigateTo("damage-returns")} title="Click to view Damage Claims Log" style={{ width: "40%", height: "54px", backgroundColor: "#0284c7", clipPath: "polygon(0 0, 100% 0, 88% 100%, 12% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "12.5px", borderRadius: "4px", boxShadow: "0 4px 10px rgba(2,132,199,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
+                      ⚠️ 6. Damaged Claims: {damagedQty} Claims
+                    </div>
+
+                    {/* Tier 7: Top Selling Products (Cyan #0ea5e9) */}
+                    <div onClick={() => navigateTo("top-selling")} title="Click to view Top Selling Products" style={{ width: "28%", height: "54px", backgroundColor: "#0ea5e9", clipPath: "polygon(0 0, 100% 0, 85% 100%, 15% 100%)", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: "900", fontSize: "11.5px", borderRadius: "4px", textAlign: "center", padding: "0 6px", boxShadow: "0 4px 10px rgba(14,165,233,0.3)", cursor: "pointer", transition: "opacity 0.2s" }} onMouseEnter={e => e.currentTarget.style.opacity = "0.9"} onMouseLeave={e => e.currentTarget.style.opacity = "1"}>
+                      🔥 7. Top Selling: {topSellingCount} Products
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Alerts & Activity Section (Connected to Live State) */}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
+
+                  {/* Low Stock Alerts (Filtered directly from adminProducts catalog) */}
+                  <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", padding: "20px", border: "1px solid #e2e8f0" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                      <h3 style={{ margin: 0, fontSize: "15px", fontWeight: "800", color: "#e11d48", display: "flex", alignItems: "center", gap: "8px" }}>
+                        ⚠️  Low Stock Alerts ({adminProducts.filter(p => (p.variants?.[0]?.inventoryQuantity || p.variants?.[0]?.stock || 0) < 15).length})
+                      </h3>
+                      <span style={{ fontSize: "11px", backgroundColor: "#ffe4e6", color: "#e11d48", padding: "3px 8px", borderRadius: "12px", fontWeight: "800" }}>Live Inventory</span>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {adminProducts.length === 0 ? (
+                        <div style={{ fontSize: "12px", color: "#94a3b8", textAlign: "center", padding: "10px" }}>Loading catalog...</div>
+                      ) : (
+                        (adminProducts.filter(p => (p.variants?.[0]?.inventoryQuantity || p.variants?.[0]?.stock || 0) < 20).length > 0
+                          ? adminProducts.filter(p => (p.variants?.[0]?.inventoryQuantity || p.variants?.[0]?.stock || 0) < 20).slice(0, 4)
+                          : adminProducts.slice(0, 4)
+                        ).map((item: any, idx: number) => {
+                          const stock = item.variants?.[0]?.inventoryQuantity || item.variants?.[0]?.stock || 12;
+                          return (
+                            <div key={item.id || idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", backgroundColor: "#fff1f2", borderRadius: "6px", borderLeft: "4px solid #f43f5e" }}>
+                              <div>
+                                <div style={{ fontSize: "12.5px", fontWeight: "700", color: "#881337" }}>{item.name}</div>
+                                <div style={{ fontSize: "11px", color: "#9f1239" }}>Brand: {item.brand?.name || "GlowGoodly"}</div>
+                              </div>
+                              <div style={{ textAlign: "right" }}>
+                                <span style={{ fontSize: "13px", fontWeight: "900", color: "#e11d48" }}>Only {stock} left</span>
+                                <div onClick={() => navigateTo("inventory")} style={{ fontSize: "11px", color: "#2563eb", cursor: "pointer", fontWeight: "700", textDecoration: "underline" }}>Restock →</div>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Recent Real-time Activity Feed (Live from Orders & Users) */}
+                  <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", padding: "20px", border: "1px solid #e2e8f0" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                      <h3 style={{ margin: 0, fontSize: "15px", fontWeight: "800", color: "#1e293b", display: "flex", alignItems: "center", gap: "8px" }}>
+                        ⚡ Recent Real-time Activity Stream
+                      </h3>
+                      <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>Live Database</span>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {orders.slice(0, 4).map((ord: any, idx: number) => (
+                        <div key={ord.id || idx} style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", backgroundColor: "#eff6ff", borderRadius: "6px", borderLeft: "4px solid #3b82f6" }}>
+                          <div style={{ fontSize: "18px" }}>🛒</div>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontSize: "12.5px", fontWeight: "700", color: "#0f172a" }}>Order #{ord.orderNumber || ord.id?.slice(0, 6)} Placed</div>
+                            <div style={{ fontSize: "11px", color: "#475569" }}>Customer: {ord.customerName || ord.name || "Customer"} (Tk {ord.totalAmount || ord.total || 0})</div>
+                          </div>
+                          <div style={{ fontSize: "10px", color: "#2563eb", fontWeight: "800" }}>{ord.status || "Placed"}</div>
+                        </div>
+                      ))}
+                      {orders.length === 0 && (
+                        <div style={{ fontSize: "12px", color: "#94a3b8", textAlign: "center", padding: "12px" }}>No orders recorded in system yet.</div>
+                      )}
+                    </div>
+                  </div>
+
+                </div>
+
+                {/* Website & Product SEO Status Card */}
+                <div style={{ backgroundColor: "#ffffff", borderRadius: "12px", padding: "20px 24px", border: "1px solid #e2e8f0", boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px", paddingBottom: "12px", borderBottom: "1px solid #f1f5f9" }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "900", color: "#0f172a" }}>
+                        🔎 Website &amp; Product SEO Status
+                      </h3>
+                      <p style={{ margin: "3px 0 0 0", fontSize: "12px", color: "#64748b" }}>
+                        Canonical Domain: <strong style={{ color: "#0284c7" }}>https://shop.glowgoodly.com</strong> · Live catalog metadata &amp; crawl readiness
+                      </p>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      <span style={{
+                        backgroundColor: seoHealthPercent >= 80 ? "#dcfce7" : seoHealthPercent >= 40 ? "#fef3c7" : "#fee2e2",
+                        color: seoHealthPercent >= 80 ? "#166534" : seoHealthPercent >= 40 ? "#92400e" : "#991b1b",
+                        padding: "5px 12px",
+                        borderRadius: "20px",
+                        fontSize: "12px",
+                        fontWeight: "900"
+                      }}>
+                        {adminProducts.length === 0 ? "Catalog Ready for Real SEO" : `SEO Score: ${seoHealthPercent}%`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo("products")}
+                        style={{ backgroundColor: "#0f172a", color: "#ffffff", border: "none", padding: "7px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}
+                      >
+                        Manage Product SEO →
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: "12px" }}>
+                    <div style={{ backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "8px", padding: "12px 14px" }}>
+                      <div style={{ fontSize: "11px", fontWeight: "800", color: "#166534", textTransform: "uppercase" }}>Complete Product SEO</div>
+                      <div style={{ fontSize: "22px", fontWeight: "900", color: "#15803d", marginTop: "4px" }}>{seoReadyProducts} / {adminProducts.length}</div>
+                      <div style={{ fontSize: "11px", color: "#475569", marginTop: "2px" }}>Title + Meta Description set</div>
+                    </div>
+                    <div style={{ backgroundColor: missingMetaTitleCount > 0 ? "#fffbeb" : "#f8fafc", border: `1px solid ${missingMetaTitleCount > 0 ? "#fde68a" : "#e2e8f0"}`, borderRadius: "8px", padding: "12px 14px" }}>
+                      <div style={{ fontSize: "11px", fontWeight: "800", color: "#92400e", textTransform: "uppercase" }}>Missing SEO Title</div>
+                      <div style={{ fontSize: "22px", fontWeight: "900", color: missingMetaTitleCount > 0 ? "#d97706" : "#334155", marginTop: "4px" }}>{missingMetaTitleCount}</div>
+                      <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>Fallback uses Product Name</div>
+                    </div>
+                    <div style={{ backgroundColor: missingMetaDescCount > 0 ? "#fef2f2" : "#f8fafc", border: `1px solid ${missingMetaDescCount > 0 ? "#fecaca" : "#e2e8f0"}`, borderRadius: "8px", padding: "12px 14px" }}>
+                      <div style={{ fontSize: "11px", fontWeight: "800", color: "#991b1b", textTransform: "uppercase" }}>Missing Meta Desc</div>
+                      <div style={{ fontSize: "22px", fontWeight: "900", color: missingMetaDescCount > 0 ? "#dc2626" : "#334155", marginTop: "4px" }}>{missingMetaDescCount}</div>
+                      <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>{missingKeywordsCount} missing keywords</div>
+                    </div>
+                    <div style={{ backgroundColor: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: "8px", padding: "12px 14px" }}>
+                      <div style={{ fontSize: "11px", fontWeight: "800", color: "#1e40af", textTransform: "uppercase" }}>Indexed Categories</div>
+                      <div style={{ fontSize: "22px", fontWeight: "900", color: "#2563eb", marginTop: "4px" }}>{adminCategories.length}</div>
+                      <div style={{ fontSize: "11px", color: "#475569", marginTop: "2px" }}>Sitemap &amp; Robots Active</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
+                  <button onClick={() => navigateTo("top-selling")} style={{ backgroundColor: "#10b981", color: "#ffffff", border: "none", padding: "12px 24px", borderRadius: "6px", fontWeight: "700", fontSize: "13px", cursor: "pointer", display: "flex", alignItems: "center", gap: "8px" }}>
+                    <TrendingUp size={16} /> Top Selling Products
+                  </button>
+                  <button onClick={() => navigateTo("inventory")} style={{ backgroundColor: "#2563eb", color: "#ffffff", border: "none", padding: "12px 24px", borderRadius: "6px", fontWeight: "700", fontSize: "13px", cursor: "pointer", display: "flex", alignItems: "center", gap: "8px" }}>
+                    <Box size={16} /> Inventory (Edit Buy & Sell Price)
+                  </button>
+                  <button onClick={() => navigateTo("sales-report")} style={{ backgroundColor: "#8b5cf6", color: "#ffffff", border: "none", padding: "12px 24px", borderRadius: "6px", fontWeight: "700", fontSize: "13px", cursor: "pointer", display: "flex", alignItems: "center", gap: "8px" }}>
+                    <FileText size={16} /> Full Sales Report
                   </button>
                 </div>
-                <div style={{ width: "100%", height: "280px" }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={salesChartData}>
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="name" />
-                      <YAxis />
-                      <RechartsTooltip />
-                      <Area type="monotone" dataKey="sales" stroke="#e63b7a" fill="#fbcfe8" />
-                      <Area type="monotone" dataKey="profit" stroke="#10b981" fill="#a7f3d0" />
-                    </AreaChart>
-                  </ResponsiveContainer>
+
+                {/* Sales Chart */}
+                <div style={{ backgroundColor: "#ffffff", padding: "24px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+                    <h3 style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b", margin: 0 }}>
+                      📈 {timeframeStats.chartTitle}
+                    </h3>
+                    <button onClick={handleDownloadSalesCSV} style={{ backgroundColor: "#f1f5f9", color: "#475569", border: "1px solid #cbd5e1", padding: "6px 14px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "6px" }}>
+                      <Download size={14} /> Download CSV
+                    </button>
+                  </div>
+                  <div style={{ width: "100%", height: "280px" }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={salesChartData}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="name" />
+                        <YAxis />
+                        <RechartsTooltip />
+                        <Area type="monotone" dataKey="sales" stroke="#e63b7a" fill="#fbcfe8" />
+                        <Area type="monotone" dataKey="profit" stroke="#10b981" fill="#a7f3d0" />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* 2. TOP SELLING PRODUCTS */}
           {activeTab === "top-selling" && (
@@ -9452,6 +10204,7 @@ export default function ValobasaAdminPanel() {
               pending: { bg: "#fef3c7", color: "#92400e", border: "#fde68a" },
               calling: { bg: "#e0f2fe", color: "#0369a1", border: "#bae6fd" },
               "no answer": { bg: "#ffedd5", color: "#c2410c", border: "#fed7aa" },
+              "confirm details": { bg: "#fef9c3", color: "#854d0e", border: "#fde047" },
               confirmed: { bg: "#dcfce7", color: "#15803d", border: "#86efac" },
               scheduled: { bg: "#f3e8ff", color: "#7e22ce", border: "#d8b4fe" },
               processing: { bg: "#e0e7ff", color: "#4338ca", border: "#c7d2fe" },
@@ -9659,6 +10412,24 @@ export default function ValobasaAdminPanel() {
                   </div>
                 </div>
 
+                {orderTableToast && (
+                  <div style={{
+                    marginBottom: "12px",
+                    padding: "10px 14px",
+                    borderRadius: "8px",
+                    fontSize: "12.5px",
+                    fontWeight: "700",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    backgroundColor: orderTableToast.type === "success" ? "#f0fdf4" : "#fef2f2",
+                    border: `1px solid ${orderTableToast.type === "success" ? "#86efac" : "#fca5a5"}`,
+                    color: orderTableToast.type === "success" ? "#166534" : "#b91c1c"
+                  }}>
+                    <span>{orderTableToast.type === "success" ? "✅" : "⚠️"} {orderTableToast.text}</span>
+                    <button type="button" onClick={() => setOrderTableToast(null)} style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", fontWeight: "900" }}>✕</button>
+                  </div>
+                )}
                 {filteredOrders.length === 0 ? (
                   <div style={{ textAlign: "center", padding: "50px 20px", color: "#94a3b8" }}>
                     <div style={{ fontSize: "36px", marginBottom: "10px" }}>📦</div>
@@ -9672,213 +10443,189 @@ export default function ValobasaAdminPanel() {
                     </button>
                   </div>
                 ) : (
-                  <div style={{ overflowX: "auto" }}>
-                    <table className="admin-table">
-                      <thead>
-                        <tr>
-                          <th>ORDER #</th>
-                          <th>DATE</th>
-                          <th>CUSTOMER</th>
-                          <th>PHONE & CALLS</th>
-                          <th>AMOUNT</th>
-                          <th>STATUS</th>
-                          <th>DELIVERY SCHEDULE</th>
-                          <th style={{ textAlign: "center" }}>QUICK ACTIONS</th>
-                          <th>COURIER DISPATCH</th>
-                          <th style={{ textAlign: "center" }}>VOUCHER</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredOrders.map((o: any) => {
-                          const callCount = o.callAttempts || 0;
-                          const currentSt = o.orderStatus || o.status || "Pending";
-                          return (
-                            <tr key={o.id}>
-                              <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer" }}>
-                                <span style={{ fontWeight: "900", color: "#e63b7a", textDecoration: "underline" }}>
-                                  #{o.orderNumber || (o.id ? o.id.slice(0, 8) : "ORD")}
-                                </span>
-                                {(o.isLandingPage || o.orderType === "Landing Page Order" || o.source === "Landing Page Order" || (o.notes && o.notes.includes("Landing Page"))) && (
-                                  <div style={{ marginTop: "3px" }}>
-                                    <span style={{ backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a", fontSize: "9.5px", fontWeight: "800", padding: "1px 5px", borderRadius: "4px", display: "inline-block" }}>
-                                      🔥 Landing Page
-                                    </span>
-                                  </div>
-                                )}
-                              </td>
-                              <td style={{ fontSize: "11.5px", color: "#475569", whiteSpace: "nowrap" }}>
-                                {o.createdAt ? (
-                                  <>
-                                    <div style={{ fontWeight: "700", color: "#0f172a" }}>
-                                      {new Date(o.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
-                                    </div>
-                                    <div style={{ fontSize: "10.5px", color: "#64748b" }}>
-                                      {new Date(o.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                                    </div>
-                                  </>
-                                ) : "N/A"}
-                              </td>
-                              <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer", fontWeight: "700", color: "#0f172a" }}>
-                                {o.customerName || o.name || "Customer"}
-                              </td>
-                              <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer" }}>
-                                <div style={{ fontWeight: "600", fontSize: "12.5px" }}>{o.customerPhone || o.phone || "N/A"}</div>
-                                {callCount > 0 ? (
-                                  <span style={{
-                                    display: "inline-block",
-                                    marginTop: "2px",
-                                    fontSize: "10.5px",
-                                    fontWeight: "800",
-                                    backgroundColor: callCount >= 3 ? "#fee2e2" : "#ffedd5",
-                                    color: callCount >= 3 ? "#dc2626" : "#c2410c",
-                                    padding: "1px 6px",
-                                    borderRadius: "10px",
-                                    border: `1px solid ${callCount >= 3 ? "#fca5a5" : "#fed7aa"}`
-                                  }}>
-                                    📞 {callCount} {callCount === 1 ? "call" : "calls"}
+                  <>
+                    <div className="orders-desktop-table">
+                      <table className="admin-table">
+                        <thead>
+                          <tr>
+                            <th>ORDER #</th>
+                            <th>DATE</th>
+                            <th>CUSTOMER</th>
+                            <th>PHONE & CALLS</th>
+                            <th>AMOUNT</th>
+                            <th>STATUS</th>
+                            <th>DELIVERY SCHEDULE</th>
+                            <th>COURIER</th>
+                            <th style={{ textAlign: "right" }}>ACTIONS</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredOrders.map((o: any) => {
+                            const callCount = o.callAttempts || 0;
+                            const currentSt = o.orderStatus || o.status || "Pending";
+                            return (
+                              <tr key={o.id}>
+                                <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer" }}>
+                                  <span style={{ fontWeight: "900", color: "#e63b7a", textDecoration: "underline" }}>
+                                    #{o.orderNumber || (o.id ? o.id.slice(0, 8) : "ORD")}
                                   </span>
-                                ) : (
-                                  <span style={{ fontSize: "10px", color: "#94a3b8" }}>No calls yet</span>
-                                )}
-                              </td>
-                              <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer", fontWeight: "900", color: "#059669" }}>
-                                Tk {o.totalAmount || o.total || 0}
-                              </td>
-                              <td>
-                                {getStatusBadge(currentSt)}
-                              </td>
-                              <td style={{ fontSize: "12px" }}>
-                                {o.scheduledDate ? (
-                                  <div style={{ display: "inline-flex", flexDirection: "column", gap: "2px" }}>
-                                    <span style={{ backgroundColor: "#f3e8ff", color: "#6b21a8", border: "1px solid #d8b4fe", padding: "2px 6px", borderRadius: "4px", fontWeight: "800", fontSize: "11px" }}>
-                                      📅 {new Date(o.scheduledDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}
+                                  {(o.isLandingPage || o.orderType === "Landing Page Order" || o.source === "Landing Page Order" || (o.notes && o.notes.includes("Landing Page"))) && (
+                                    <div style={{ marginTop: "3px" }}>
+                                      <span style={{ backgroundColor: "#fef3c7", color: "#92400e", border: "1px solid #fde68a", fontSize: "9.5px", fontWeight: "800", padding: "1px 5px", borderRadius: "4px", display: "inline-block" }}>
+                                        🔥 Landing Page
+                                      </span>
+                                    </div>
+                                  )}
+                                </td>
+                                <td style={{ fontSize: "11.5px", color: "#475569", whiteSpace: "nowrap" }}>
+                                  {o.createdAt ? (
+                                    <>
+                                      <div style={{ fontWeight: "700", color: "#0f172a" }}>
+                                        {new Date(o.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
+                                      </div>
+                                      <div style={{ fontSize: "10.5px", color: "#64748b" }}>
+                                        {new Date(o.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                      </div>
+                                    </>
+                                  ) : "N/A"}
+                                </td>
+                                <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer", fontWeight: "700", color: "#0f172a" }}>
+                                  {o.customerName || o.name || "Customer"}
+                                </td>
+                                <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer" }}>
+                                  <div style={{ fontWeight: "600", fontSize: "12.5px" }}>{o.customerPhone || o.phone || "N/A"}</div>
+                                  {callCount > 0 ? (
+                                    <span style={{
+                                      display: "inline-block",
+                                      marginTop: "2px",
+                                      fontSize: "10.5px",
+                                      fontWeight: "800",
+                                      backgroundColor: callCount >= 3 ? "#fee2e2" : "#ffedd5",
+                                      color: callCount >= 3 ? "#dc2626" : "#c2410c",
+                                      padding: "1px 6px",
+                                      borderRadius: "10px",
+                                      border: `1px solid ${callCount >= 3 ? "#fca5a5" : "#fed7aa"}`
+                                    }}>
+                                      📞 {callCount} {callCount === 1 ? "call" : "calls"}
                                     </span>
-                                    <span style={{ fontSize: "10px", color: "#64748b" }}>
-                                      {o.deliveryTimeSlot || "Anytime"}
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <span style={{ color: "#94a3b8", fontSize: "11px" }}>Not Scheduled</span>
-                                )}
-                              </td>
-                              <td style={{ textAlign: "center" }}>
-                                <div style={{ display: "inline-flex", gap: "4px", flexWrap: "wrap", justifyContent: "center" }}>
-                                  <button
-                                    title="Start Calling Customer"
-                                    onClick={() => handleStartCalling(o.id)}
-                                    disabled={orderActionLoading === "calling"}
-                                    style={{
-                                      backgroundColor: "#0284c7",
-                                      color: "#fff",
-                                      border: "none",
-                                      padding: "4px 8px",
-                                      borderRadius: "4px",
-                                      fontSize: "11px",
-                                      fontWeight: "800",
-                                      cursor: "pointer"
-                                    }}
-                                  >
-                                    📞 Call
-                                  </button>
-                                  <button
-                                    title="Customer Did Not Answer (+1 Attempt)"
-                                    onClick={() => handleNoAnswer(o.id)}
-                                    disabled={orderActionLoading === "no-answer"}
-                                    style={{
-                                      backgroundColor: "#f97316",
-                                      color: "#fff",
-                                      border: "none",
-                                      padding: "4px 8px",
-                                      borderRadius: "4px",
-                                      fontSize: "11px",
-                                      fontWeight: "800",
-                                      cursor: "pointer"
-                                    }}
-                                  >
-                                    ❌ No Ans
-                                  </button>
-                                  <button
-                                    title="Confirm Order"
-                                    onClick={() => handleConfirmOrder(o.id)}
-                                    disabled={orderActionLoading === "confirm"}
-                                    style={{
-                                      backgroundColor: "#16a34a",
-                                      color: "#fff",
-                                      border: "none",
-                                      padding: "4px 8px",
-                                      borderRadius: "4px",
-                                      fontSize: "11px",
-                                      fontWeight: "800",
-                                      cursor: "pointer"
-                                    }}
-                                  >
-                                    ✅ Confirm
-                                  </button>
-                                  <button
-                                    title="Open Full Details & Schedule"
-                                    onClick={() => setSelectedOrderDetails(o)}
-                                    style={{
-                                      backgroundColor: "#f1f5f9",
-                                      color: "#334155",
-                                      border: "1px solid #cbd5e1",
-                                      padding: "4px 8px",
-                                      borderRadius: "4px",
-                                      fontSize: "11px",
-                                      fontWeight: "700",
-                                      cursor: "pointer"
-                                    }}
-                                  >
-                                    Details ↗
-                                  </button>
-                                </div>
-                              </td>
-                              <td>
-                                <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: "150px" }}>
-                                  <button
-                                    onClick={() => handleSendCourier(o.id, "pathao")}
-                                    disabled={sendingCourierOrderId === o.id}
-                                    style={{
-                                      padding: "5px 10px",
-                                      backgroundColor: sendingCourierOrderId === o.id ? "#9ca3af" : "#059669",
-                                      color: "#ffffff",
-                                      border: "none",
-                                      borderRadius: "5px",
-                                      fontSize: "11px",
-                                      fontWeight: "800",
-                                      cursor: sendingCourierOrderId === o.id ? "not-allowed" : "pointer",
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      justifyContent: "center",
-                                      gap: "4px"
-                                    }}
-                                  >
-                                    {sendingCourierOrderId === o.id ? "⏳ Dispatching..." : (o.consignmentId ? "🔄 Re-send Pathao" : "🚀 Send Pathao")}
-                                  </button>
-                                  {o.consignmentId && (
-                                    <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "10.5px" }}>
-                                      <span style={{ backgroundColor: "#dcfce7", color: "#15803d", padding: "1px 5px", borderRadius: "3px", fontWeight: "800" }}>
-                                        ID: {o.consignmentId}
+                                  ) : (
+                                    <span style={{ fontSize: "10px", color: "#94a3b8" }}>No calls yet</span>
+                                  )}
+                                </td>
+                                <td onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer", fontWeight: "900", color: "#059669" }}>
+                                  Tk {o.totalAmount || o.total || 0}
+                                </td>
+                                <td>
+                                  {getStatusBadge(currentSt)}
+                                </td>
+                                <td style={{ fontSize: "12px" }}>
+                                  {o.scheduledDate ? (
+                                    <div style={{ display: "inline-flex", flexDirection: "column", gap: "2px" }}>
+                                      <span style={{ backgroundColor: "#f3e8ff", color: "#6b21a8", border: "1px solid #d8b4fe", padding: "2px 6px", borderRadius: "4px", fontWeight: "800", fontSize: "11px" }}>
+                                        📅 {new Date(o.scheduledDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}
+                                      </span>
+                                      <span style={{ fontSize: "10px", color: "#64748b" }}>
+                                        {o.deliveryTimeSlot || "Anytime"}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <span style={{ color: "#94a3b8", fontSize: "11px" }}>Not Scheduled</span>
+                                  )}
+                                </td>
+                                <td style={{ fontSize: "11.5px" }}>
+                                  {o.consignmentId ? (
+                                    <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                                      <span style={{ backgroundColor: "#dcfce7", color: "#15803d", padding: "2px 6px", borderRadius: "4px", fontWeight: "800", fontSize: "10.5px", width: "fit-content" }}>
+                                        🚚 {o.courierName || "Pathao"}: {o.consignmentId}
                                       </span>
                                       {o.trackingLink && (
-                                        <a href={o.trackingLink} target="_blank" rel="noopener noreferrer" style={{ color: "#2563eb", fontWeight: "700", textDecoration: "underline" }}>
+                                        <a href={o.trackingLink} target="_blank" rel="noopener noreferrer" style={{ color: "#2563eb", fontWeight: "700", fontSize: "10.5px", textDecoration: "underline" }}>
                                           Track ↗
                                         </a>
                                       )}
                                     </div>
+                                  ) : (
+                                    <span style={{ color: "#94a3b8", fontSize: "11px" }}>Not Dispatched</span>
                                   )}
+                                </td>
+                                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                                  <OrderActionsDropdown
+                                    order={o}
+                                    isBusy={dropdownBusyOrderId === o.id || sendingCourierOrderId === o.id}
+                                    onAction={handleDropdownOrderAction}
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Responsive Mobile Card Layout (< 768px) */}
+                    <div className="orders-mobile-cards">
+                      {filteredOrders.map((o: any) => {
+                        const callCount = o.callAttempts || 0;
+                        const currentSt = o.orderStatus || o.status || "Pending";
+                        return (
+                          <div
+                            key={`mob-${o.id}`}
+                            style={{
+                              border: "1px solid #e2e8f0",
+                              borderRadius: "10px",
+                              padding: "12px",
+                              backgroundColor: "#ffffff",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "8px"
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px" }}>
+                              <div onClick={() => setSelectedOrderDetails(o)} style={{ cursor: "pointer" }}>
+                                <div style={{ fontWeight: "900", color: "#e63b7a", fontSize: "14px" }}>
+                                  #{o.orderNumber || (o.id ? o.id.slice(0, 8) : "ORD")}
                                 </div>
-                              </td>
-                              <td style={{ textAlign: "center" }}>
-                                <button onClick={() => setSelectedVoucherOrder(o)} style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "5px 10px", borderRadius: "4px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "4px" }}>
-                                  <Printer size={13} /> Voucher
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                                <div style={{ fontSize: "11px", color: "#64748b" }}>
+                                  {o.createdAt ? new Date(o.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : ""}
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                {getStatusBadge(currentSt)}
+                                <OrderActionsDropdown
+                                  order={o}
+                                  isBusy={dropdownBusyOrderId === o.id || sendingCourierOrderId === o.id}
+                                  onAction={handleDropdownOrderAction}
+                                />
+                              </div>
+                            </div>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12.5px" }}>
+                              <div>
+                                <div style={{ fontWeight: "700", color: "#0f172a" }}>{o.customerName || o.name || "Customer"}</div>
+                                <div style={{ color: "#475569", fontSize: "12px" }}>{o.customerPhone || o.phone || "N/A"} {callCount > 0 ? `· 📞 ${callCount}` : ""}</div>
+                              </div>
+                              <div style={{ fontWeight: "900", color: "#059669", fontSize: "14px" }}>
+                                Tk {o.totalAmount || o.total || 0}
+                              </div>
+                            </div>
+                            {(o.scheduledDate || o.consignmentId) && (
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", fontSize: "11px" }}>
+                                {o.scheduledDate && (
+                                  <span style={{ backgroundColor: "#f3e8ff", color: "#6b21a8", border: "1px solid #d8b4fe", padding: "2px 6px", borderRadius: "4px", fontWeight: "800" }}>
+                                    📅 {new Date(o.scheduledDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} ({o.deliveryTimeSlot || "Anytime"})
+                                  </span>
+                                )}
+                                {o.consignmentId && (
+                                  <span style={{ backgroundColor: "#dcfce7", color: "#15803d", padding: "2px 6px", borderRadius: "4px", fontWeight: "800" }}>
+                                    🚚 Pathao: {o.consignmentId}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
               </div>
             );
@@ -10001,7 +10748,7 @@ export default function ValobasaAdminPanel() {
                         )}
                       </div>
                       <div style={{ fontSize: "11px", color: "#64748b", marginBottom: "8px" }}>
-                        {selectedOrderDetails.confirmedAt 
+                        {selectedOrderDetails.confirmedAt
                           ? `Confirmed on ${new Date(selectedOrderDetails.confirmedAt).toLocaleDateString()} by ${selectedOrderDetails.confirmedBy || "Admin"}`
                           : "Customer verbal confirmation required before scheduling."}
                       </div>
@@ -10023,70 +10770,38 @@ export default function ValobasaAdminPanel() {
                     </div>
                   </div>
 
-                  {/* Panel 3: Delivery Scheduling */}
-                  <div style={{ marginTop: "12px", backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                      <span style={{ fontSize: "12.5px", fontWeight: "800", color: "#7c3aed" }}>📅 Delivery Date Scheduling</span>
-                      {selectedOrderDetails.scheduledDate && (
-                        <span style={{ fontSize: "11px", fontWeight: "800", color: "#7e22ce", backgroundColor: "#f3e8ff", padding: "2px 8px", borderRadius: "10px" }}>
-                          Scheduled: {new Date(selectedOrderDetails.scheduledDate).toLocaleDateString()} ({selectedOrderDetails.deliveryTimeSlot || "Anytime"})
-                        </span>
+                  {/* Panel 3: Visual Calendar Delivery Scheduling */}
+                  <div style={{ marginTop: "12px", backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                    <div>
+                      <div style={{ fontSize: "12.5px", fontWeight: "800", color: "#7c3aed", marginBottom: "4px" }}>📅 Delivery Date & Time Scheduling</div>
+                      {selectedOrderDetails.scheduledDate ? (
+                        <div style={{ fontSize: "11.5px", fontWeight: "700", color: "#6b21a8", backgroundColor: "#f3e8ff", padding: "4px 10px", borderRadius: "6px", display: "inline-block" }}>
+                          Scheduled: {new Date(selectedOrderDetails.scheduledDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} at {selectedOrderDetails.deliveryTimeSlot || "Anytime"}
+                          {selectedOrderDetails.scheduleNotes ? ` — "${selectedOrderDetails.scheduleNotes}"` : ""}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: "11.5px", color: "#64748b" }}>
+                          Pick a confirmed delivery date and 12-hour time slot via interactive visual calendar.
+                        </div>
                       )}
                     </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.2fr 1.5fr auto", gap: "8px", alignItems: "center" }}>
-                      <div>
-                        <label style={{ fontSize: "10.5px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "2px" }}>Delivery Date:</label>
-                        <input
-                          type="date"
-                          value={scheduleDateInput}
-                          onChange={(e) => setScheduleDateInput(e.target.value)}
-                          style={{ width: "100%", padding: "6px", fontSize: "12px", border: "1px solid #cbd5e1", borderRadius: "5px", outline: "none" }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "10.5px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "2px" }}>Preferred Time Slot:</label>
-                        <select
-                          value={scheduleSlotInput}
-                          onChange={(e) => setScheduleSlotInput(e.target.value)}
-                          style={{ width: "100%", padding: "6px", fontSize: "12px", border: "1px solid #cbd5e1", borderRadius: "5px", outline: "none" }}
-                        >
-                          <option value="Anytime">Anytime (সারাদিন)</option>
-                          <option value="Morning (10:00 AM - 01:00 PM)">Morning (10:00 AM - 01:00 PM)</option>
-                          <option value="Afternoon (02:00 PM - 06:00 PM)">Afternoon (02:00 PM - 06:00 PM)</option>
-                          <option value="Evening (06:00 PM - 09:00 PM)">Evening (06:00 PM - 09:00 PM)</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "10.5px", fontWeight: "700", color: "#64748b", display: "block", marginBottom: "2px" }}>Delivery Notes:</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Call before delivery..."
-                          value={scheduleNotesInput}
-                          onChange={(e) => setScheduleNotesInput(e.target.value)}
-                          style={{ width: "100%", padding: "6px", fontSize: "12px", border: "1px solid #cbd5e1", borderRadius: "5px", outline: "none" }}
-                        />
-                      </div>
-                      <div style={{ alignSelf: "flex-end" }}>
-                        <button
-                          type="button"
-                          onClick={() => handleScheduleDelivery(selectedOrderDetails.id)}
-                          disabled={orderActionLoading === "schedule" || !scheduleDateInput}
-                          style={{
-                            backgroundColor: !scheduleDateInput ? "#94a3b8" : "#7c3aed",
-                            color: "#fff",
-                            border: "none",
-                            padding: "7px 14px",
-                            borderRadius: "5px",
-                            fontSize: "12px",
-                            fontWeight: "800",
-                            cursor: !scheduleDateInput ? "not-allowed" : "pointer",
-                            whiteSpace: "nowrap"
-                          }}
-                        >
-                          {selectedOrderDetails.scheduledDate ? "🔄 Reschedule" : "📅 Schedule Delivery"}
-                        </button>
-                      </div>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setScheduleModalOrder(selectedOrderDetails)}
+                      style={{
+                        backgroundColor: "#7c3aed",
+                        color: "#fff",
+                        border: "none",
+                        padding: "8px 14px",
+                        borderRadius: "6px",
+                        fontSize: "12px",
+                        fontWeight: "800",
+                        cursor: "pointer",
+                        whiteSpace: "nowrap"
+                      }}
+                    >
+                      {selectedOrderDetails.scheduledDate ? "🔄 Open Calendar to Reschedule" : "📅 Open Visual Calendar Scheduler"}
+                    </button>
                   </div>
                 </div>
 
@@ -10676,51 +11391,87 @@ export default function ValobasaAdminPanel() {
                   </h2>
                   <p style={{ fontSize: "12.5px", color: "#64748b", margin: "4px 0 0 0" }}>All 9 storefront main categories and 70+ subcategories shown on the shop page.</p>
                 </div>
-                <div style={{ display: "flex", gap: "8px" }}>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                  <input
+                    type="text"
+                    placeholder="🔍 Type 1st word to filter categories..."
+                    value={categorySearchQuery}
+                    onChange={(e) => setCategorySearchQuery(e.target.value)}
+                    style={{ padding: "8px 12px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px", width: "220px" }}
+                  />
                   <button onClick={() => navigateTo("add-category")} style={{ backgroundColor: "#0f172a", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}>+ Add Main Category</button>
                   <button onClick={() => navigateTo("add-sub-category")} style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}>+ Add Sub Category</button>
                 </div>
               </div>
-              <table className="admin-table">
-                <thead><tr><th>IMAGE</th><th>CATEGORY & SUBCATEGORIES</th><th>TYPE</th><th style={{ textAlign: "center" }}>TOTAL SUBS</th><th style={{ textAlign: "center" }}>ACTION</th></tr></thead>
-                <tbody>
-                  {adminCategories.filter(c => !c.parentId).map((c) => {
-                    const subs = (Array.isArray(c.subCategories) && c.subCategories.length > 0)
-                      ? c.subCategories
-                      : (Array.isArray(c.subs) && c.subs.length > 0)
-                        ? c.subs
-                        : subCategories.filter((s: any) => s.parentId === c.id);
+              <div
+                onMouseEnter={() => setHoverQuickScope("categories")}
+                onMouseLeave={() => { setHoverQuickScope(null); setHoverQuickQuery(""); }}
+                style={{ maxHeight: "650px", overflowY: "auto" }}
+              >
+                {hoverQuickScope === "categories" && hoverQuickQuery && (
+                  <div style={{ position: "sticky", top: 0, zIndex: 10, backgroundColor: "#fdf2f8", border: "1px solid #fbcfe8", color: "#be185d", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", marginBottom: "10px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>Quick Filter (1st word): &quot;{hoverQuickQuery}&quot;</span>
+                    <button type="button" onClick={() => setHoverQuickQuery("")} style={{ background: "none", border: "none", color: "#be185d", fontWeight: "900", cursor: "pointer" }}>Clear (Esc)</button>
+                  </div>
+                )}
+                <table className="admin-table">
+                  <thead><tr><th>IMAGE</th><th>CATEGORY & SUBCATEGORIES</th><th>TYPE</th><th style={{ textAlign: "center" }}>TOTAL SUBS</th><th style={{ textAlign: "center" }}>ACTION</th></tr></thead>
+                  <tbody>
+                    {adminCategories.filter(c => {
+                      if (c.parentId) return false;
+                      const q = (hoverQuickScope === "categories" && hoverQuickQuery ? hoverQuickQuery : categorySearchQuery).trim();
+                      if (!q) return true;
+                      const subsList = (Array.isArray(c.subCategories) && c.subCategories.length > 0)
+                        ? c.subCategories
+                        : (Array.isArray(c.subs) && c.subs.length > 0)
+                          ? c.subs
+                          : subCategories.filter((s: any) => s.parentId === c.id);
+                      return matchesPrefixOrWord(c.name, q) || subsList.some((s: any) => matchesPrefixOrWord(typeof s === "string" ? s : s.name, q));
+                    }).map((c) => {
+                      const subs = (Array.isArray(c.subCategories) && c.subCategories.length > 0)
+                        ? c.subCategories
+                        : (Array.isArray(c.subs) && c.subs.length > 0)
+                          ? c.subs
+                          : subCategories.filter((s: any) => s.parentId === c.id);
 
-                    return (
-                      <tr key={c.id}>
-                        <td style={{ verticalAlign: "top" }}>
-                          <img src={c.imageUrl || "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"} alt={c.name} style={{ width: "44px", height: "44px", objectFit: "cover", borderRadius: "6px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc" }} onError={(e) => { (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"; }} />
-                        </td>
-                        <td>
-                          <div style={{ fontWeight: "800", fontSize: "14px", color: "#0f172a" }}>{c.name}</div>
-                          {subs && subs.length > 0 && (
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "8px" }}>
-                              {subs.map((s: any) => (
-                                <span key={s.id || s.name} style={{ backgroundColor: "#f8fafc", color: "#334155", fontSize: "11px", fontWeight: "600", padding: "3px 8px", borderRadius: "4px", border: "1px solid #cbd5e1" }}>
-                                  📂 {s.name}
-                                </span>
-                              ))}
+                      return (
+                        <tr key={c.id}>
+                          <td style={{ verticalAlign: "top" }}>
+                            <img
+                              src={c.imageUrl || "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"}
+                              alt={c.name}
+                              onLoad={(e) => recordImgDim(`cat-${c.id}`, e.currentTarget)}
+                              style={{ width: "44px", height: "44px", objectFit: "cover", borderRadius: "6px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc" }}
+                              onError={(e) => { (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"; }}
+                            />
+                            {renderDimBadge(`cat-${c.id}`)}
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: "800", fontSize: "14px", color: "#0f172a" }}>{c.name}</div>
+                            {subs && subs.length > 0 && (
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "8px" }}>
+                                {subs.map((s: any) => (
+                                  <span key={s.id || s.name} style={{ backgroundColor: "#f8fafc", color: "#334155", fontSize: "11px", fontWeight: "600", padding: "3px 8px", borderRadius: "4px", border: "1px solid #cbd5e1" }}>
+                                    📂 {s.name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ verticalAlign: "top" }}><span className="badge badge-info">Main Category</span></td>
+                          <td style={{ textAlign: "center", verticalAlign: "top", fontWeight: "800", color: "#e63b7a" }}>{subs ? subs.length : 0} subs</td>
+                          <td style={{ textAlign: "center", verticalAlign: "top" }}>
+                            <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
+                              <button onClick={() => setEditingCategory({ ...c })} style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>✏️ Edit</button>
+                              <button onClick={() => handleDeleteCategory(c.id)} style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>Delete</button>
                             </div>
-                          )}
-                        </td>
-                        <td style={{ verticalAlign: "top" }}><span className="badge badge-info">Main Category</span></td>
-                        <td style={{ textAlign: "center", verticalAlign: "top", fontWeight: "800", color: "#e63b7a" }}>{subs ? subs.length : 0} subs</td>
-                        <td style={{ textAlign: "center", verticalAlign: "top" }}>
-                          <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
-                            <button onClick={() => setEditingCategory({ ...c })} style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>✏️ Edit</button>
-                            <button onClick={() => handleDeleteCategory(c.id)} style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 10px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}>Delete</button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
               {/* Edit Category Modal */}
               {editingCategory && (
@@ -10745,7 +11496,8 @@ export default function ValobasaAdminPanel() {
                       }} style={{ fontSize: "12px" }} />
                       {editingCategory.imageUrl && (
                         <div style={{ marginTop: "6px" }}>
-                          <img src={editingCategory.imageUrl} alt="preview" style={{ width: "48px", height: "48px", objectFit: "cover", borderRadius: "6px" }} />
+                          <img src={editingCategory.imageUrl} alt="preview" onLoad={(e) => recordImgDim("edit-cat-img", e.currentTarget)} style={{ width: "48px", height: "48px", objectFit: "cover", borderRadius: "6px", border: "1px solid #cbd5e1" }} />
+                          {renderDimBadge("edit-cat-img", "400 × 400 px")}
                         </div>
                       )}
                     </div>
@@ -10800,689 +11552,33 @@ export default function ValobasaAdminPanel() {
           {activeTab === "products" && (
             <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
               <div style={{ backgroundColor: "#ffffff", borderRadius: "12px", border: "1.5px solid #e2e8f0", padding: "28px", boxShadow: "0 4px 16px rgba(0,0,0,0.03)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", borderBottom: "1.5px solid #f1f5f9", paddingBottom: "14px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", borderBottom: "1.5px solid #f1f5f9", paddingBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
                   <div>
                     <h2 style={{ fontSize: "20px", fontWeight: "900", color: "#0f172a", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
                       ✨ Add New Cosmetics / Skincare Product
                     </h2>
                     <p style={{ margin: "4px 0 0 0", fontSize: "12.5px", color: "#64748b" }}>
-                      Professional GlowGoodly beauty catalog entry with formula specifications, packshot imagery & pricing economics.
+                      Unified GlowGoodly catalog editor with multi-category assignment, gallery upload, variant images & full SEO.
                     </p>
                   </div>
                   <span style={{ backgroundColor: "#fdf2f8", color: "#be185d", border: "1px solid #fbcfe8", padding: "4px 12px", borderRadius: "20px", fontSize: "12px", fontWeight: "800" }}>
-                    Standard Catalog Architecture
+                    Unified Product & Variant Editor
                   </span>
                 </div>
-
-                <form onSubmit={handleSaveProduct} style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-
-                  {/* Section 1: Basic Information & Badges */}
-                  <div style={{ backgroundColor: "#f8fafc", padding: "20px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
-                    <div style={{ fontSize: "14px", fontWeight: "800", color: "#1e293b", marginBottom: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
-                      <span>🏷️</span> SECTION 1: BASIC PRODUCT INFORMATION & STATUS
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
-                      <div style={{ gridColumn: "span 2" }}>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>Product Name *</label>
-                        <input
-                          required
-                          value={productForm.name}
-                          onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13.5px" }}
-                          placeholder="e.g. CeraVe Foaming Facial Cleanser 236ml"
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>Brand *</label>
-                        <select
-                          required
-                          value={productForm.brandId}
-                          onChange={(e) => setProductForm({ ...productForm, brandId: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", backgroundColor: "#fff", fontSize: "13px" }}
-                        >
-                          <option value="">-- Select Brand --</option>
-                          {adminBrands.map((b: any) => (
-                            <option key={b.id || b.name} value={b.id || b.name}>🏷️ {b.name}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>
-                          Category & Subcategory *
-                        </label>
-                        <select
-                          required
-                          value={productForm.categoryId}
-                          onChange={(e) => setProductForm({ ...productForm, categoryId: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", backgroundColor: "#fff", fontSize: "13px" }}
-                        >
-                          <option value="">-- Select Category or Subcategory --</option>
-                          {adminCategories.map((cat: any) => {
-                            const subs = (Array.isArray(cat.subCategories) && cat.subCategories.length > 0)
-                              ? cat.subCategories
-                              : (Array.isArray(cat.subs) && cat.subs.length > 0)
-                                ? cat.subs
-                                : subCategories.filter((s: any) => s.parentId === cat.id);
-
-                            if (subs && subs.length > 0) {
-                              return (
-                                <optgroup key={cat.id || cat.name} label={`📂 ${cat.name}`}>
-                                  <option value={cat.id || cat.slug || cat.name} style={{ fontWeight: "bold" }}>
-                                    ⭐ {cat.name} (Main Category)
-                                  </option>
-                                  {subs.map((sub: any) => {
-                                    const subId = typeof sub === "string" ? sub : (sub.id || sub.name);
-                                    const subName = typeof sub === "string" ? sub : (sub.name || subId);
-                                    return (
-                                      <option key={subId} value={subId}>
-                                        &nbsp;&nbsp;&nbsp;&nbsp;↳ {subName}
-                                      </option>
-                                    );
-                                  })}
-                                </optgroup>
-                              );
-                            }
-
-                            return (
-                              <option key={cat.id || cat.name} value={cat.id || cat.slug || cat.name}>
-                                📁 {cat.name}
-                              </option>
-                            );
-                          })}
-                        </select>
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>SKU / Product Code</label>
-                        <input
-                          value={productForm.sku}
-                          onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13px" }}
-                          placeholder="e.g. CRV-CLN-236"
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>Product Status</label>
-                        <select
-                          value={productForm.status}
-                          onChange={(e) => setProductForm({ ...productForm, status: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", backgroundColor: "#fff", fontSize: "13px" }}
-                        >
-                          <option value="Active">Active (Visible in Store)</option>
-                          <option value="Draft">Draft (Hidden)</option>
-                          <option value="Archived">Archived</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Flags / Badges */}
-                    <div style={{ display: "flex", gap: "20px", marginTop: "14px", flexWrap: "wrap", padding: "10px 14px", backgroundColor: "#ffffff", borderRadius: "7px", border: "1px solid #e2e8f0" }}>
-                      <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", fontWeight: "700", color: "#334155", cursor: "pointer" }}>
-                        <input
-                          type="checkbox"
-                          checked={productForm.isFeatured}
-                          onChange={(e) => setProductForm({ ...productForm, isFeatured: e.target.checked })}
-                          style={{ width: "16px", height: "16px", accentColor: "#e63b7a" }}
-                        />
-                        ⭐ Featured Product
-                      </label>
-                      <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", fontWeight: "700", color: "#334155", cursor: "pointer" }}>
-                        <input
-                          type="checkbox"
-                          checked={productForm.isNewArrival}
-                          onChange={(e) => setProductForm({ ...productForm, isNewArrival: e.target.checked })}
-                          style={{ width: "16px", height: "16px", accentColor: "#e63b7a" }}
-                        />
-                        ✨ New Arrival
-                      </label>
-                      <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", fontWeight: "700", color: "#334155", cursor: "pointer" }}>
-                        <input
-                          type="checkbox"
-                          checked={productForm.isBestSeller}
-                          onChange={(e) => setProductForm({ ...productForm, isBestSeller: e.target.checked })}
-                          style={{ width: "16px", height: "16px", accentColor: "#e63b7a" }}
-                        />
-                        🔥 Best Seller
-                      </label>
-                    </div>
-
-                    <div style={{ marginTop: "14px" }}>
-                      <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>Short Description (Above the fold highlight)</label>
-                      <input
-                        value={productForm.shortDescription}
-                        onChange={(e) => setProductForm({ ...productForm, shortDescription: e.target.value })}
-                        style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13px" }}
-                        placeholder="Quick 1-line benefit statement (e.g. Gentle cleanser that cleanses and removes excess oil without disrupting skin barrier)"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Section 2: Pricing & Discount Economics */}
-                  <div style={{ backgroundColor: "#f0fdf4", padding: "20px", borderRadius: "10px", border: "1px solid #bbf7d0" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-                      <div style={{ fontSize: "14px", fontWeight: "800", color: "#166534", display: "flex", alignItems: "center", gap: "6px" }}>
-                        <span>💰</span> SECTION 2: PRICING & DISCOUNT ECONOMICS
-                      </div>
-                      {(() => {
-                        const reg = parseFloat(productForm.price) || 0;
-                        const sale = parseFloat(productForm.discountPrice) || 0;
-                        if (reg > 0 && sale > 0 && reg > sale) {
-                          const pct = Math.round(((reg - sale) / reg) * 100);
-                          return (
-                            <span style={{ backgroundColor: "#15803d", color: "#ffffff", padding: "4px 12px", borderRadius: "20px", fontSize: "12px", fontWeight: "900" }}>
-                              🏷️ Auto Discount: {pct}% OFF (৳{reg - sale} Savings)
-                            </span>
-                          );
-                        }
-                        return null;
-                      })()}
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px" }}>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#166534", display: "block", marginBottom: "5px" }}>Regular Price (BDT) *</label>
-                        <input
-                          type="number"
-                          required
-                          value={productForm.price}
-                          onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #86efac", borderRadius: "7px", fontSize: "14px", fontWeight: "700" }}
-                          placeholder="e.g. 1500"
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#166534", display: "block", marginBottom: "5px" }}>Sale / Offer Price (BDT)</label>
-                        <input
-                          type="number"
-                          value={productForm.discountPrice}
-                          onChange={(e) => setProductForm({ ...productForm, discountPrice: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #86efac", borderRadius: "7px", fontSize: "14px", fontWeight: "700" }}
-                          placeholder="Leave blank if no discount"
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#166534", display: "block", marginBottom: "5px" }}>Buy Price / Cost Price (BDT, Admin Only)</label>
-                        <input
-                          type="number"
-                          value={productForm.costPrice}
-                          onChange={(e) => setProductForm({ ...productForm, costPrice: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #86efac", borderRadius: "7px", fontSize: "14px" }}
-                          placeholder="e.g. 950"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Section 3: Media & Packshot Cosmetics Presentation */}
-                  <div style={{ backgroundColor: "#fff0f5", padding: "20px", borderRadius: "10px", border: "1px solid #fbcfe8" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                      <div style={{ fontSize: "14px", fontWeight: "800", color: "#9d174d", display: "flex", alignItems: "center", gap: "6px" }}>
-                        <span>🖼️</span> SECTION 3: MEDIA & PACKSHOT COSMETICS PRESENTATION
-                      </div>
-                      <span style={{ fontSize: "11px", fontWeight: "700", color: "#be185d", backgroundColor: "#ffffff", padding: "3px 8px", borderRadius: "6px", border: "1px solid #fbcfe8" }}>
-                        Packshot standard: 800x800 px (Square) • Non-crop Contain
-                      </span>
-                    </div>
-                    <p style={{ fontSize: "12px", color: "#64748b", margin: "0 0 14px 0" }}>
-                      Dropper bottles, tubes, and lipstick packaging will never be clipped. Preview renders in pure #ffffff clean containment.
-                    </p>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "14px" }}>
-                      {/* Main Cover */}
-                      <div style={{ backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1.5px solid #f472b6" }}>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#be185d", display: "block", marginBottom: "6px" }}>
-                          ⭐ Main Cover Image (Primary Packshot)
-                        </label>
-                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                          <input
-                            type="text"
-                            value={productForm.imageUrl || ""}
-                            onChange={(e) => setProductForm({ ...productForm, imageUrl: e.target.value })}
-                            placeholder="Image URL (https://...)"
-                            style={{ flex: 1, padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
-                          />
-                          <input type="file" accept="image/*" onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => setProductForm((prev: any) => ({ ...prev, imageUrl: reader.result as string }));
-                              reader.readAsDataURL(file);
-                            }
-                          }} style={{ fontSize: "11px", width: "130px" }} />
-                        </div>
-                        {productForm.imageUrl && (
-                          <div style={{ marginTop: "10px", width: "100px", height: "100px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "6px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <img src={productForm.imageUrl} alt="Packshot 1" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Gallery Image 2 */}
-                      <div style={{ backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "6px" }}>
-                          Gallery Image 2 (Texture / Swatch)
-                        </label>
-                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                          <input
-                            type="text"
-                            value={productForm.imageUrl2 || ""}
-                            onChange={(e) => setProductForm({ ...productForm, imageUrl2: e.target.value })}
-                            placeholder="Image URL 2"
-                            style={{ flex: 1, padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
-                          />
-                          <input type="file" accept="image/*" onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => setProductForm((prev: any) => ({ ...prev, imageUrl2: reader.result as string }));
-                              reader.readAsDataURL(file);
-                            }
-                          }} style={{ fontSize: "11px", width: "130px" }} />
-                        </div>
-                        {productForm.imageUrl2 && (
-                          <div style={{ marginTop: "10px", width: "70px", height: "70px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "4px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <img src={productForm.imageUrl2} alt="Packshot 2" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Gallery Image 3 */}
-                      <div style={{ backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "6px" }}>
-                          Gallery Image 3 (Application / Model)
-                        </label>
-                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                          <input
-                            type="text"
-                            value={productForm.imageUrl3 || ""}
-                            onChange={(e) => setProductForm({ ...productForm, imageUrl3: e.target.value })}
-                            placeholder="Image URL 3"
-                            style={{ flex: 1, padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
-                          />
-                          <input type="file" accept="image/*" onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => setProductForm((prev: any) => ({ ...prev, imageUrl3: reader.result as string }));
-                              reader.readAsDataURL(file);
-                            }
-                          }} style={{ fontSize: "11px", width: "130px" }} />
-                        </div>
-                        {productForm.imageUrl3 && (
-                          <div style={{ marginTop: "10px", width: "70px", height: "70px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "4px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <img src={productForm.imageUrl3} alt="Packshot 3" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Gallery Image 4 */}
-                      <div style={{ backgroundColor: "#ffffff", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "6px" }}>
-                          Gallery Image 4 (Box Packaging / Ingredients)
-                        </label>
-                        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                          <input
-                            type="text"
-                            value={productForm.imageUrl4 || ""}
-                            onChange={(e) => setProductForm({ ...productForm, imageUrl4: e.target.value })}
-                            placeholder="Image URL 4"
-                            style={{ flex: 1, padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
-                          />
-                          <input type="file" accept="image/*" onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => setProductForm((prev: any) => ({ ...prev, imageUrl4: reader.result as string }));
-                              reader.readAsDataURL(file);
-                            }
-                          }} style={{ fontSize: "11px", width: "130px" }} />
-                        </div>
-                        {productForm.imageUrl4 && (
-                          <div style={{ marginTop: "10px", width: "70px", height: "70px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "4px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <img src={productForm.imageUrl4} alt="Packshot 4" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Section 4: Beauty & Cosmetic Specifications (Formula / INCI) */}
-                  <div style={{ backgroundColor: "#eff6ff", padding: "20px", borderRadius: "10px", border: "1px solid #bfdbfe" }}>
-                    <div style={{ fontSize: "14px", fontWeight: "800", color: "#1e40af", marginBottom: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
-                      <span>🧪</span> SECTION 4: BEAUTY SPECIFICATIONS, INCI FORMULA & APPLICATION
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Skin Type</label>
-                        <select
-                          value={productForm.skinType}
-                          onChange={(e) => setProductForm({ ...productForm, skinType: e.target.value })}
-                          style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #93c5fd", borderRadius: "7px", backgroundColor: "#fff", fontSize: "13px" }}
-                        >
-                          <option value="All Skin Types">All Skin Types</option>
-                          <option value="Dry Skin">Dry Skin</option>
-                          <option value="Oily Skin">Oily Skin</option>
-                          <option value="Combination Skin">Combination Skin</option>
-                          <option value="Sensitive Skin">Sensitive Skin</option>
-                          <option value="Acne-Prone Skin">Acne-Prone Skin</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Country of Origin</label>
-                        <select
-                          value={productForm.countryOfOrigin}
-                          onChange={(e) => setProductForm({ ...productForm, countryOfOrigin: e.target.value })}
-                          style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #93c5fd", borderRadius: "7px", backgroundColor: "#fff", fontSize: "13px" }}
-                        >
-                          <option value="South Korea">🇰🇷 South Korea</option>
-                          <option value="USA">🇺🇸 United States</option>
-                          <option value="France">🇫🇷 France</option>
-                          <option value="United Kingdom">🇬🇧 United Kingdom</option>
-                          <option value="Japan">🇯🇵 Japan</option>
-                          <option value="Germany">🇩🇪 Germany</option>
-                          <option value="Canada">🇨🇦 Canada</option>
-                          <option value="Thailand">🇹🇭 Thailand</option>
-                          <option value="Bangladesh">🇧🇩 Bangladesh</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Volume / Net Weight</label>
-                        <input
-                          value={productForm.volume}
-                          onChange={(e) => setProductForm({ ...productForm, volume: e.target.value })}
-                          style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #93c5fd", borderRadius: "7px", fontSize: "13px" }}
-                          placeholder="e.g. 50ml / 236ml / 50g"
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Key Benefits & Claims</label>
-                        <input
-                          value={productForm.benefits}
-                          onChange={(e) => setProductForm({ ...productForm, benefits: e.target.value })}
-                          style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #93c5fd", borderRadius: "7px", fontSize: "13px" }}
-                          placeholder="e.g. Hydrating, Barrier Repair, Soothing"
-                        />
-                      </div>
-                    </div>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginTop: "14px" }}>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Full INCI Ingredients List</label>
-                        <textarea
-                          rows={3}
-                          value={productForm.ingredients}
-                          onChange={(e) => setProductForm({ ...productForm, ingredients: e.target.value })}
-                          style={{ width: "100%", padding: "10px", border: "1.5px solid #93c5fd", borderRadius: "7px", fontSize: "12.5px" }}
-                          placeholder="Aqua / Water, Glycerin, Niacinamide, Cetearyl Alcohol, Ceramide NP, Ceramide AP, Hyaluronic Acid, Carbomer, Phenoxyethanol..."
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>How to Use (Step-by-step Application Guide)</label>
-                        <textarea
-                          rows={3}
-                          value={productForm.howToUse}
-                          onChange={(e) => setProductForm({ ...productForm, howToUse: e.target.value })}
-                          style={{ width: "100%", padding: "10px", border: "1.5px solid #93c5fd", borderRadius: "7px", fontSize: "12.5px" }}
-                          placeholder="1. Wet skin with lukewarm water. 2. Massage cleanser into skin in a gentle, circular motion. 3. Rinse thoroughly and pat dry."
-                        />
-                      </div>
-                    </div>
-
-                    <div style={{ marginTop: "14px" }}>
-                      <label style={{ fontSize: "12px", fontWeight: "800", color: "#1e3a8a", display: "block", marginBottom: "5px" }}>Detailed Description</label>
-                      <textarea
-                        rows={4}
-                        value={productForm.description}
-                        onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
-                        style={{ width: "100%", padding: "10px", border: "1.5px solid #93c5fd", borderRadius: "7px", fontSize: "13px" }}
-                        placeholder="Comprehensive product story, dermatologist testing credentials, suitable conditions, and results..."
-                      />
-                    </div>
-                  </div>
-
-                  {/* Section 5: Optional Shade & Size Variants */}
-                  <div style={{ backgroundColor: "#fdf2f8", padding: "20px", borderRadius: "10px", border: "1.5px dashed #f472b6" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                      <div>
-                        <div style={{ fontSize: "14px", fontWeight: "800", color: "#be185d", display: "flex", alignItems: "center", gap: "6px" }}>
-                          <span>🎨</span> SECTION 5: SHADE & VARIANT MANAGER
-                        </div>
-                        <div style={{ fontSize: "11px", color: "#9d174d", fontWeight: "600", marginTop: "2px" }}>
-                          Optional: Add foundation shades, lipstick colors, or volume sizes with dedicated swatch hex & packshot image.
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProductForm((prev: any) => {
-                            const currentVars = prev.variants || [];
-                            return {
-                              ...prev,
-                              variants: [
-                                ...currentVars,
-                                { id: `var-${Date.now()}`, name: `Shade ${currentVars.length + 1}`, shadeColor: "#e63b7a", price: prev.price || "0", stock: "50", imageUrl: "" }
-                              ]
-                            };
-                          });
-                        }}
-                        style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "8px 16px", borderRadius: "7px", fontSize: "12.5px", fontWeight: "800", cursor: "pointer", boxShadow: "0 2px 8px rgba(230,59,122,0.25)" }}
-                      >
-                        + Add Shade Variant
-                      </button>
-                    </div>
-
-                    <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "12px" }}>
-                      {(productForm.variants || []).length === 0 ? (
-                        <div style={{ fontSize: "12.5px", color: "#94a3b8", textAlign: "center", padding: "14px", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px dashed #cbd5e1" }}>
-                          No shades or variants added. If this product is a single item (e.g. Cleanser 236ml), leave this empty.
-                        </div>
-                      ) : (
-                        (productForm.variants || []).map((v: any, vIdx: number) => (
-                          <div key={v.id || vIdx} style={{ display: "flex", gap: "10px", alignItems: "center", backgroundColor: "#ffffff", padding: "10px 14px", borderRadius: "8px", border: "1px solid #fecdd3", flexWrap: "wrap" }}>
-                            <input
-                              type="color"
-                              value={v.shadeColor || "#e63b7a"}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setProductForm((prev: any) => {
-                                  const nextVars = [...(prev.variants || [])];
-                                  nextVars[vIdx] = { ...nextVars[vIdx], shadeColor: val };
-                                  return { ...prev, variants: nextVars };
-                                });
-                              }}
-                              title="Pick Shade Color"
-                              style={{ width: "34px", height: "34px", border: "none", borderRadius: "6px", cursor: "pointer", padding: "0" }}
-                            />
-                            <input
-                              type="text"
-                              value={v.name || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setProductForm((prev: any) => {
-                                  const nextVars = [...(prev.variants || [])];
-                                  nextVars[vIdx] = { ...nextVars[vIdx], name: val };
-                                  return { ...prev, variants: nextVars };
-                                });
-                              }}
-                              placeholder="Shade Name (e.g. 120 Classic Ivory)"
-                              style={{ flex: 1, minWidth: "160px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12.5px", fontWeight: "700" }}
-                            />
-                            <input
-                              type="number"
-                              value={v.price || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setProductForm((prev: any) => {
-                                  const nextVars = [...(prev.variants || [])];
-                                  nextVars[vIdx] = { ...nextVars[vIdx], price: val };
-                                  return { ...prev, variants: nextVars };
-                                });
-                              }}
-                              placeholder="Price (Tk)"
-                              style={{ width: "90px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
-                            />
-                            <input
-                              type="number"
-                              value={v.stock || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setProductForm((prev: any) => {
-                                  const nextVars = [...(prev.variants || [])];
-                                  nextVars[vIdx] = { ...nextVars[vIdx], stock: val };
-                                  return { ...prev, variants: nextVars };
-                                });
-                              }}
-                              placeholder="Stock"
-                              style={{ width: "70px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
-                            />
-                            <input
-                              type="text"
-                              value={v.imageUrl || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setProductForm((prev: any) => {
-                                  const nextVars = [...(prev.variants || [])];
-                                  nextVars[vIdx] = { ...nextVars[vIdx], imageUrl: val };
-                                  return { ...prev, variants: nextVars };
-                                });
-                              }}
-                              placeholder="Shade Image URL"
-                              style={{ width: "160px", padding: "6px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11.5px" }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setProductForm((prev: any) => {
-                                  const nextVars = (prev.variants || []).filter((_: any, idx: number) => idx !== vIdx);
-                                  return { ...prev, variants: nextVars };
-                                });
-                              }}
-                              style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "6px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
-                            >
-                              🗑️ Delete
-                            </button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Section 6: Inventory Guard & Stock Control */}
-                  <div style={{ backgroundColor: "#fffbeb", padding: "20px", borderRadius: "10px", border: "1px solid #fde68a" }}>
-                    <div style={{ fontSize: "14px", fontWeight: "800", color: "#92400e", marginBottom: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
-                      <span>📦</span> SECTION 6: INVENTORY CONTROL & NEGATIVE STOCK GUARD
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px" }}>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#92400e", display: "block", marginBottom: "5px" }}>Current Available Stock *</label>
-                        <input
-                          type="number"
-                          min="0"
-                          required
-                          value={productForm.stock}
-                          onChange={(e) => setProductForm({ ...productForm, stock: Math.max(0, parseInt(e.target.value, 10) || 0).toString() })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #fcd34d", borderRadius: "7px", fontSize: "14px", fontWeight: "700" }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#92400e", display: "block", marginBottom: "5px" }}>Low Stock Alert Threshold</label>
-                        <input
-                          type="number"
-                          min="1"
-                          value={productForm.lowStockThreshold}
-                          onChange={(e) => setProductForm({ ...productForm, lowStockThreshold: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #fcd34d", borderRadius: "7px", fontSize: "14px" }}
-                          placeholder="e.g. 5"
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#92400e", display: "block", marginBottom: "5px" }}>Tags / Badges</label>
-                        <input
-                          value={productForm.tags}
-                          onChange={(e) => setProductForm({ ...productForm, tags: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #fcd34d", borderRadius: "7px", fontSize: "13px" }}
-                          placeholder="e.g. Vegan, Cruelty-free, Halal"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Section 7: Search Engine Optimization (SEO) & Google SERP Preview */}
-                  <div style={{ backgroundColor: "#f8fafc", padding: "20px", borderRadius: "10px", border: "1px solid #cbd5e1" }}>
-                    <div style={{ fontSize: "14px", fontWeight: "800", color: "#1e293b", marginBottom: "14px", display: "flex", alignItems: "center", gap: "6px" }}>
-                      <span>🔍</span> SECTION 7: SEARCH ENGINE OPTIMIZATION (SEO) & GOOGLE SERP PREVIEW
-                    </div>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>SEO Meta Title</label>
-                        <input
-                          value={productForm.metaTitle}
-                          onChange={(e) => setProductForm({ ...productForm, metaTitle: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13px" }}
-                          placeholder="e.g. Buy CeraVe Foaming Cleanser 236ml in BD | GlowGoodly"
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>SEO Meta Keywords</label>
-                        <input
-                          value={productForm.metaKeywords}
-                          onChange={(e) => setProductForm({ ...productForm, metaKeywords: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13px" }}
-                          placeholder="e.g. cerave cleanser, cerave bangladesh, authentic skincare"
-                        />
-                      </div>
-                      <div style={{ gridColumn: "1 / -1" }}>
-                        <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "5px" }}>SEO Meta Description</label>
-                        <textarea
-                          rows={2}
-                          value={productForm.metaDescription}
-                          onChange={(e) => setProductForm({ ...productForm, metaDescription: e.target.value })}
-                          style={{ width: "100%", padding: "10px 12px", border: "1.5px solid #cbd5e1", borderRadius: "7px", fontSize: "13px" }}
-                          placeholder="100% authentic CeraVe cleanser imported directly with best price in Bangladesh. Fast home delivery and cash on delivery nationwide."
-                        />
-                      </div>
-                    </div>
-
-                    {/* Google SERP Live Snippet Box */}
-                    <div style={{ marginTop: "16px", padding: "16px", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-                      <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "6px" }}>
-                        Live Google Search Result Preview
-                      </div>
-                      <div style={{ fontSize: "12px", color: "#202124", display: "flex", alignItems: "center", gap: "6px", marginBottom: "2px" }}>
-                        <span style={{ color: "#202124", fontWeight: "600" }}>glowgoodly.com</span>
-                        <span style={{ color: "#5f6368" }}>&rsaquo; product &rsaquo; {generateSlug(productForm.name || "product-name")}</span>
-                      </div>
-                      <div style={{ fontSize: "18px", color: "#1a0dab", fontWeight: "600", cursor: "pointer", textDecoration: "none", lineHeight: "1.3" }}>
-                        {productForm.metaTitle || (productForm.name ? `${productForm.name} - GlowGoodly Bangladesh` : "Product Title Preview")}
-                      </div>
-                      <div style={{ fontSize: "13px", color: "#4d5156", marginTop: "4px", lineHeight: "1.4" }}>
-                        {productForm.metaDescription || (productForm.shortDescription ? `${productForm.shortDescription} 100% genuine guaranteed with fast cash on delivery nationwide in Bangladesh.` : "Product description snippet will appear here on Google search results.")}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Submission Action Bar */}
-                  <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", paddingTop: "10px", borderTop: "1.5px solid #f1f5f9" }}>
-                    <button
-                      type="submit"
-                      style={{
-                        backgroundColor: "#e63b7a",
-                        color: "#ffffff",
-                        border: "none",
-                        padding: "14px 36px",
-                        borderRadius: "8px",
-                        fontWeight: "900",
-                        fontSize: "14.5px",
-                        cursor: "pointer",
-                        boxShadow: "0 4px 14px rgba(230,59,122,0.35)",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px"
-                      }}
-                    >
-                      <span>🚀</span> PUBLISH PRODUCT TO CATALOG
-                    </button>
-                  </div>
-                </form>
+                <ProductEditorForm
+                  key="create-product-editor"
+                  mode="create"
+                  brands={adminBrands}
+                  categories={adminCategories}
+                  getAuthHeader={() => getAuthHeader(token)}
+                  onSaved={(_saved, actionStatus) => {
+                    clearAllCache();
+                    triggerGlobalDataSync();
+                    fetchData(true);
+                    fetchAdminProducts(true);
+                    alert(`Product ${actionStatus === "Draft" ? "saved as draft" : "published"} successfully!`);
+                  }}
+                />
               </div>
 
               <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "24px" }}>
@@ -11656,11 +11752,12 @@ export default function ValobasaAdminPanel() {
                       if (productStockFilter === "Out of Stock" && stock > 0) return false;
                       if (productStockFilter === "Low Stock" && (stock <= 0 || stock > 10)) return false;
                     }
-                    if (productSearchQuery) {
-                      const q = productSearchQuery.toLowerCase();
-                      const matchName = p.name?.toLowerCase().includes(q);
-                      const matchBrand = p.brand?.name?.toLowerCase().includes(q);
-                      const matchCategory = p.category?.name?.toLowerCase().includes(q);
+                    const effectiveSearch = (hoverQuickScope === "products" && hoverQuickQuery ? hoverQuickQuery : productSearchQuery).trim();
+                    if (effectiveSearch) {
+                      const q = effectiveSearch.toLowerCase();
+                      const matchName = matchesPrefixOrWord(p.name, q) || (hoverQuickScope !== "products" && p.name?.toLowerCase().includes(q));
+                      const matchBrand = matchesPrefixOrWord(p.brand?.name, q) || (hoverQuickScope !== "products" && p.brand?.name?.toLowerCase().includes(q));
+                      const matchCategory = matchesPrefixOrWord(p.category?.name, q) || (hoverQuickScope !== "products" && p.category?.name?.toLowerCase().includes(q));
                       const matchId = p.id?.toLowerCase().includes(q);
                       if (!matchName && !matchBrand && !matchCategory && !matchId) return false;
                     }
@@ -11676,165 +11773,179 @@ export default function ValobasaAdminPanel() {
 
                   return (
                     <>
-                      <table className="admin-table">
-                        <thead>
-                          <tr>
-                            <th style={{ width: "65px" }}>IMAGES</th>
-                            <th>PRODUCT NAME &amp; VARIANTS</th>
-                            <th>CATEGORY</th>
-                            <th>BRAND</th>
-                            <th>PRICE</th>
-                            <th>STOCK</th>
-                            <th style={{ textAlign: "center" }}>ACTION</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {paginated.length === 0 ? (
+                      <div
+                        onMouseEnter={() => setHoverQuickScope("products")}
+                        onMouseLeave={() => { setHoverQuickScope(null); setHoverQuickQuery(""); }}
+                        style={{ maxHeight: "650px", overflowY: "auto" }}
+                      >
+                        {hoverQuickScope === "products" && hoverQuickQuery && (
+                          <div style={{ position: "sticky", top: 0, zIndex: 10, backgroundColor: "#fdf2f8", border: "1px solid #fbcfe8", color: "#be185d", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", marginBottom: "10px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span>Quick Product Filter (1st word): &quot;{hoverQuickQuery}&quot;</span>
+                            <button type="button" onClick={() => setHoverQuickQuery("")} style={{ background: "none", border: "none", color: "#be185d", fontWeight: "900", cursor: "pointer" }}>Clear (Esc)</button>
+                          </div>
+                        )}
+                        <table className="admin-table">
+                          <thead>
                             <tr>
-                              <td colSpan={7} style={{ textAlign: "center", padding: "40px", color: "#64748b" }}>
-                                {isProductsLoading ? (
-                                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "20px" }}>
-                                    <div style={{ width: "32px", height: "32px", border: "3px solid #e2e8f0", borderTopColor: "#e63b7a", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
-                                    <span style={{ fontWeight: "700", color: "#e63b7a", fontSize: "14px" }}>Loading products catalog from database...</span>
-                                  </div>
-                                ) : adminProducts.length === 0 ? (
-                                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" }}>
-                                    <div>No products currently loaded in the admin view.</div>
-                                    <button
-                                      type="button"
-                                      onClick={() => fetchAdminProducts(true)}
-                                      style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "8px 18px", borderRadius: "8px", fontSize: "13px", fontWeight: "700", cursor: "pointer", boxShadow: "0 2px 8px rgba(230,59,122,0.3)" }}
-                                    >
-                                      Load All Products Now
-                                    </button>
-                                  </div>
-                                ) : (
-                                  "No products matched your search or filters."
-                                )}
-                              </td>
+                              <th style={{ width: "65px" }}>IMAGES</th>
+                              <th>PRODUCT NAME &amp; VARIANTS</th>
+                              <th>CATEGORY</th>
+                              <th>BRAND</th>
+                              <th>PRICE</th>
+                              <th>STOCK</th>
+                              <th style={{ textAlign: "center" }}>ACTION</th>
                             </tr>
-                          ) : (
-                            paginated.map((p) => {
-                              const v = p.variants?.[0] || {};
-                              const stockVal = v.inventoryQuantity ?? v.stock ?? 50;
-                              const variantCount = p.variants?.length || 0;
-                              return (
-                                <tr key={p.id}>
-                                  <td>
-                                    <div style={{ display: "flex", gap: "3px", alignItems: "center" }}>
-                                      <img
-                                        src={p.images?.[0]?.url || "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"}
-                                        alt={p.name}
-                                        style={{ width: "38px", height: "38px", objectFit: "cover", borderRadius: "5px", border: "1px solid #e2e8f0" }}
-                                      />
-                                      {p.images?.[1]?.url && (
-                                        <img src={p.images[1].url} alt="2" style={{ width: "20px", height: "38px", objectFit: "cover", borderRadius: "3px", opacity: 0.8 }} />
-                                      )}
+                          </thead>
+                          <tbody>
+                            {paginated.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} style={{ textAlign: "center", padding: "40px", color: "#64748b" }}>
+                                  {isProductsLoading ? (
+                                    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "20px" }}>
+                                      <div style={{ width: "32px", height: "32px", border: "3px solid #e2e8f0", borderTopColor: "#e63b7a", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+                                      <span style={{ fontWeight: "700", color: "#e63b7a", fontSize: "14px" }}>Loading products catalog from database...</span>
                                     </div>
-                                  </td>
-                                  <td>
-                                    <div style={{ fontWeight: "700", color: "#1e293b", fontSize: "13px", lineHeight: "1.3" }}>
-                                      {p.name}
+                                  ) : adminProducts.length === 0 ? (
+                                    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" }}>
+                                      <div>No products currently loaded in the admin view.</div>
+                                      <button
+                                        type="button"
+                                        onClick={() => fetchAdminProducts(true)}
+                                        style={{ backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "8px 18px", borderRadius: "8px", fontSize: "13px", fontWeight: "700", cursor: "pointer", boxShadow: "0 2px 8px rgba(230,59,122,0.3)" }}
+                                      >
+                                        Load All Products Now
+                                      </button>
                                     </div>
-                                    <div style={{ display: "flex", gap: "6px", marginTop: "3px", flexWrap: "wrap", alignItems: "center" }}>
-                                      <span style={{ fontSize: "10px", color: "#64748b", fontFamily: "monospace", backgroundColor: "#f1f5f9", padding: "1px 5px", borderRadius: "3px" }}>
-                                        ID: {p.id.slice(0, 8)}...
-                                      </span>
-                                      {variantCount > 1 && (
-                                        <span style={{ fontSize: "10.5px", color: "#be185d", backgroundColor: "#fdf2f8", border: "1px solid #fbcfe8", padding: "1px 6px", borderRadius: "4px", fontWeight: "700" }}>
-                                          🎨 {variantCount} Shades
-                                        </span>
-                                      )}
-                                    </div>
-                                  </td>
-                                  <td>
-                                    <span style={{ backgroundColor: "#eff6ff", color: "#1d4ed8", padding: "3px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700" }}>
-                                      {p.category?.name || "Uncategorized"}
-                                    </span>
-                                  </td>
-                                  <td style={{ fontWeight: "600", color: "#334155", fontSize: "12.5px" }}>
-                                    {p.brand?.name || "—"}
-                                  </td>
-                                  <td>
-                                    <div style={{ fontWeight: "800", color: "#059669", fontSize: "13px" }}>
-                                      Tk {v.discountPrice !== null && v.discountPrice !== undefined && v.discountPrice < v.price ? v.discountPrice : (v.price || p.price || "—")}
-                                    </div>
-                                    {v.discountPrice !== null && v.discountPrice !== undefined && v.discountPrice < v.price && (
-                                      <div style={{ fontSize: "11px", color: "#94a3b8", textDecoration: "line-through" }}>
-                                        Tk {v.price}
+                                  ) : (
+                                    "No products matched your search or filters."
+                                  )}
+                                </td>
+                              </tr>
+                            ) : (
+                              paginated.map((p) => {
+                                const v = p.variants?.[0] || {};
+                                const stockVal = v.inventoryQuantity ?? v.stock ?? 50;
+                                const variantCount = p.variants?.length || 0;
+                                return (
+                                  <tr key={p.id}>
+                                    <td>
+                                      <div style={{ display: "flex", gap: "3px", alignItems: "center" }}>
+                                        <img
+                                          src={p.images?.[0]?.url || "https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=200&q=80"}
+                                          alt={p.name}
+                                          onLoad={(e) => recordImgDim(`prod-row-${p.id}`, e.currentTarget)}
+                                          style={{ width: "38px", height: "38px", objectFit: "cover", borderRadius: "5px", border: "1px solid #e2e8f0" }}
+                                        />
+                                        {p.images?.[1]?.url && (
+                                          <img src={p.images[1].url} alt="2" style={{ width: "20px", height: "38px", objectFit: "cover", borderRadius: "3px", opacity: 0.8 }} />
+                                        )}
                                       </div>
-                                    )}
-                                  </td>
-                                  <td>
-                                    <span
-                                      style={{
-                                        padding: "3px 8px",
-                                        borderRadius: "4px",
-                                        fontSize: "11px",
-                                        fontWeight: "800",
-                                        backgroundColor: stockVal > 10 ? "#ecfdf5" : stockVal > 0 ? "#fef3c7" : "#fee2e2",
-                                        color: stockVal > 10 ? "#059669" : stockVal > 0 ? "#d97706" : "#dc2626"
-                                      }}
-                                    >
-                                      {stockVal > 0 ? `${stockVal} in stock` : "Out of stock"}
-                                    </span>
-                                  </td>
-                                  <td style={{ textAlign: "center" }}>
-                                    <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingProduct({
-                                          ...p,
-                                          name: p.name,
-                                          description: p.description || "",
-                                          shortDescription: p.shortDescription || "",
-                                          ingredients: p.ingredients || "",
-                                          howToUse: p.howToUse || "",
-                                          skinType: p.skinType || "All Skin Types",
-                                          countryOfOrigin: p.countryOfOrigin || "South Korea",
-                                          volume: p.volume || "50ml",
-                                          benefits: p.benefits || "",
-                                          sku: p.sku || p.variants?.[0]?.sku || "",
-                                          lowStockThreshold: p.lowStockThreshold || "5",
-                                          status: p.status || (p.isActive === false ? "Draft" : "Active"),
-                                          isFeatured: Boolean(p.isFeatured),
-                                          isNewArrival: Boolean(p.isNewArrival),
-                                          isBestSeller: Boolean(p.isBestSeller),
-                                          tags: p.tags || "Vegan, Cruelty-free, Authentic",
-                                          metaTitle: p.metaTitle || "",
-                                          metaDescription: p.metaDescription || "",
-                                          metaKeywords: p.metaKeywords || "",
-                                          price: p.variants?.[0]?.price ?? p.price ?? 0,
-                                          costPrice: p.variants?.[0]?.costPrice ?? p.costPrice ?? "",
-                                          discountPrice: p.variants?.[0]?.discountPrice ?? p.discountPrice ?? "",
-                                          stock: p.variants?.[0]?.stock ?? p.variants?.[0]?.inventoryQuantity ?? p.stock ?? 50,
-                                          categoryId: p.subcategoryId || p.categoryId || p.category?.id || "",
-                                          brandId: p.brandId || p.brand?.id || "",
-                                          imageUrl: p.images?.[0]?.url || p.imageUrl || "",
-                                          imageUrl2: p.images?.[1]?.url || p.imageUrl2 || "",
-                                          imageUrl3: p.images?.[2]?.url || p.imageUrl3 || "",
-                                          imageUrl4: p.images?.[3]?.url || p.imageUrl4 || "",
-                                          variants: Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : [{ id: `var-${Date.now()}`, name: "Default", price: p.price || 0, stock: p.stock || 50 }]
-                                        })}
-                                        style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "5px 11px", borderRadius: "5px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
+                                      {renderDimBadge(`prod-row-${p.id}`)}
+                                    </td>
+                                    <td>
+                                      <div style={{ fontWeight: "700", color: "#1e293b", fontSize: "13px", lineHeight: "1.3" }}>
+                                        {p.name}
+                                      </div>
+                                      <div style={{ display: "flex", gap: "6px", marginTop: "3px", flexWrap: "wrap", alignItems: "center" }}>
+                                        <span style={{ fontSize: "10px", color: "#64748b", fontFamily: "monospace", backgroundColor: "#f1f5f9", padding: "1px 5px", borderRadius: "3px" }}>
+                                          ID: {p.id.slice(0, 8)}...
+                                        </span>
+                                        {variantCount > 1 && (
+                                          <span style={{ fontSize: "10.5px", color: "#be185d", backgroundColor: "#fdf2f8", border: "1px solid #fbcfe8", padding: "1px 6px", borderRadius: "4px", fontWeight: "700" }}>
+                                            🎨 {variantCount} Shades
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td>
+                                      <span style={{ backgroundColor: "#eff6ff", color: "#1d4ed8", padding: "3px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700" }}>
+                                        {p.category?.name || "Uncategorized"}
+                                      </span>
+                                    </td>
+                                    <td style={{ fontWeight: "600", color: "#334155", fontSize: "12.5px" }}>
+                                      {p.brand?.name || "—"}
+                                    </td>
+                                    <td>
+                                      <div style={{ fontWeight: "800", color: "#059669", fontSize: "13px" }}>
+                                        Tk {v.discountPrice !== null && v.discountPrice !== undefined && v.discountPrice < v.price ? v.discountPrice : (v.price || p.price || "—")}
+                                      </div>
+                                      {v.discountPrice !== null && v.discountPrice !== undefined && v.discountPrice < v.price && (
+                                        <div style={{ fontSize: "11px", color: "#94a3b8", textDecoration: "line-through" }}>
+                                          Tk {v.price}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td>
+                                      <span
+                                        style={{
+                                          padding: "3px 8px",
+                                          borderRadius: "4px",
+                                          fontSize: "11px",
+                                          fontWeight: "800",
+                                          backgroundColor: stockVal > 10 ? "#ecfdf5" : stockVal > 0 ? "#fef3c7" : "#fee2e2",
+                                          color: stockVal > 10 ? "#059669" : stockVal > 0 ? "#d97706" : "#dc2626"
+                                        }}
                                       >
-                                        ✏️ Edit
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveCatalogProduct(p.id)}
-                                        style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "5px 11px", borderRadius: "5px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
-                                      >
-                                        Delete
-                                      </button>
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })
-                          )}
-                        </tbody>
-                      </table>
+                                        {stockVal > 0 ? `${stockVal} in stock` : "Out of stock"}
+                                      </span>
+                                    </td>
+                                    <td style={{ textAlign: "center" }}>
+                                      <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingProduct({
+                                            ...p,
+                                            name: p.name,
+                                            description: p.description || "",
+                                            shortDescription: p.shortDescription || "",
+                                            ingredients: p.ingredients || "",
+                                            howToUse: p.howToUse || "",
+                                            skinType: p.skinType || "All Skin Types",
+                                            countryOfOrigin: p.countryOfOrigin || "South Korea",
+                                            volume: p.volume || "50ml",
+                                            benefits: p.benefits || "",
+                                            sku: p.sku || p.variants?.[0]?.sku || "",
+                                            lowStockThreshold: p.lowStockThreshold || "5",
+                                            status: p.status || (p.isActive === false ? "Draft" : "Active"),
+                                            isFeatured: Boolean(p.isFeatured),
+                                            isNewArrival: Boolean(p.isNewArrival),
+                                            isBestSeller: Boolean(p.isBestSeller),
+                                            tags: p.tags || "Vegan, Cruelty-free, Authentic",
+                                            metaTitle: p.metaTitle || "",
+                                            metaDescription: p.metaDescription || "",
+                                            metaKeywords: p.metaKeywords || "",
+                                            price: p.variants?.[0]?.price ?? p.price ?? 0,
+                                            costPrice: p.variants?.[0]?.costPrice ?? p.costPrice ?? "",
+                                            discountPrice: p.variants?.[0]?.discountPrice ?? p.discountPrice ?? "",
+                                            stock: p.variants?.[0]?.stock ?? p.variants?.[0]?.inventoryQuantity ?? p.stock ?? 50,
+                                            categoryId: p.subcategoryId || p.categoryId || p.category?.id || "",
+                                            brandId: p.brandId || p.brand?.id || "",
+                                            imageUrl: p.images?.[0]?.url || p.imageUrl || "",
+                                            imageUrl2: p.images?.[1]?.url || p.imageUrl2 || "",
+                                            imageUrl3: p.images?.[2]?.url || p.imageUrl3 || "",
+                                            imageUrl4: p.images?.[3]?.url || p.imageUrl4 || "",
+                                            variants: Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : [{ id: `var-${Date.now()}`, name: "Default", price: p.price || 0, stock: p.stock || 50 }]
+                                          })}
+                                          style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "5px 11px", borderRadius: "5px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
+                                        >
+                                          ✏️ Edit
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveCatalogProduct(p.id)}
+                                          style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "5px 11px", borderRadius: "5px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
+                                        >
+                                          Delete
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
 
                       {/* Pagination Bar */}
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "16px", flexWrap: "wrap", gap: "10px", padding: "8px 0" }}>
@@ -11918,442 +12029,32 @@ export default function ValobasaAdminPanel() {
               {/* Edit Product Modal (Supports 4 Images) */}
               {/* Edit Product Modal (Professional Beauty Architecture) */}
               {editingProduct && (
-                <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999, backdropFilter: "blur(2px)" }}>
-                  <div style={{ backgroundColor: "#ffffff", borderRadius: "12px", padding: "26px", width: "760px", maxWidth: "95vw", maxHeight: "90vh", overflowY: "auto", display: "flex", flexDirection: "column", gap: "18px", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #f1f5f9", paddingBottom: "12px" }}>
+                <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(15,23,42,0.58)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999, backdropFilter: "blur(3px)", padding: "16px" }}>
+                  <div style={{ backgroundColor: "#ffffff", width: "920px", maxWidth: "96vw", maxHeight: "92vh", overflowY: "auto", borderRadius: "14px", padding: "26px", boxShadow: "0 24px 48px rgba(0,0,0,0.28)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1.5px solid #f1f5f9", paddingBottom: "12px", marginBottom: "16px" }}>
                       <div>
                         <h3 style={{ margin: 0, fontSize: "18px", fontWeight: "900", color: "#0f172a" }}>Edit Product – {editingProduct.name}</h3>
-                        <span style={{ fontSize: "11.5px", color: "#64748b" }}>ID: {editingProduct.id} • Professional GlowGoodly Cosmetics Architecture</span>
+                        <span style={{ fontSize: "11.5px", color: "#64748b" }}>ID: {editingProduct.id} • Unified GlowGoodly Catalog Editor</span>
                       </div>
-                      <button onClick={() => setEditingProduct(null)} style={{ backgroundColor: "#f1f5f9", border: "none", borderRadius: "6px", width: "30px", height: "30px", fontSize: "16px", cursor: "pointer", fontWeight: "bold" }}>✕</button>
+                      <button type="button" onClick={() => setEditingProduct(null)} style={{ backgroundColor: "#f1f5f9", border: "none", borderRadius: "6px", width: "32px", height: "32px", fontSize: "16px", cursor: "pointer", fontWeight: "bold" }}>✕</button>
                     </div>
-
-                    {/* Section 1: Basic Information */}
-                    <div style={{ backgroundColor: "#f8fafc", padding: "16px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-                      <div style={{ fontSize: "13px", fontWeight: "800", color: "#1e293b", marginBottom: "10px" }}>🏷️ Basic Information & Status</div>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px" }}>
-                        <div style={{ gridColumn: "span 2" }}>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Product Name *</label>
-                          <input value={editingProduct.name || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, name: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Brand</label>
-                          <select
-                            value={editingProduct.brandId || editingProduct.brand?.id || ""}
-                            onChange={e => setEditingProduct((prev: any) => ({ ...prev, brandId: e.target.value }))}
-                            style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", backgroundColor: "#fff" }}
-                          >
-                            <option value="">-- Select Brand --</option>
-                            {adminBrands.map((b: any) => (
-                              <option key={b.id || b.name} value={b.id || b.name}>🏷️ {b.name}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Category / Subcategory</label>
-                          <select
-                            value={editingProduct.categoryId || editingProduct.category?.id || ""}
-                            onChange={e => setEditingProduct((prev: any) => ({ ...prev, categoryId: e.target.value }))}
-                            style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", backgroundColor: "#fff" }}
-                          >
-                            <option value="">-- Select Category or Subcategory --</option>
-                            {adminCategories.map((cat: any) => {
-                              const subs = (Array.isArray(cat.subCategories) && cat.subCategories.length > 0)
-                                ? cat.subCategories
-                                : (Array.isArray(cat.subs) && cat.subs.length > 0)
-                                  ? cat.subs
-                                  : subCategories.filter((s: any) => s.parentId === cat.id);
-
-                              if (subs && subs.length > 0) {
-                                return (
-                                  <optgroup key={cat.id || cat.name} label={`📂 ${cat.name}`}>
-                                    <option value={cat.id || cat.slug || cat.name}>⭐ {cat.name} (Main Category)</option>
-                                    {subs.map((sub: any) => {
-                                      const subId = typeof sub === "string" ? sub : (sub.id || sub.name);
-                                      const subName = typeof sub === "string" ? sub : (sub.name || subId);
-                                      return (
-                                        <option key={subId} value={subId}>&nbsp;&nbsp;&nbsp;&nbsp;↳ {subName}</option>
-                                      );
-                                    })}
-                                  </optgroup>
-                                );
-                              }
-
-                              return (
-                                <option key={cat.id || cat.name} value={cat.id || cat.slug || cat.name}>
-                                  📁 {cat.name}
-                                </option>
-                              );
-                            })}
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>SKU / Product Code</label>
-                          <input value={editingProduct.sku || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, sku: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} placeholder="e.g. CRV-CLN-236" />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Status</label>
-                          <select value={editingProduct.status || "Active"} onChange={e => setEditingProduct((prev: any) => ({ ...prev, status: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", backgroundColor: "#fff" }}>
-                            <option value="Active">Active</option>
-                            <option value="Draft">Draft</option>
-                            <option value="Archived">Archived</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      {/* Flags */}
-                      <div style={{ display: "flex", gap: "16px", marginTop: "10px", flexWrap: "wrap", padding: "8px 12px", backgroundColor: "#ffffff", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
-                        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer" }}>
-                          <input type="checkbox" checked={Boolean(editingProduct.isFeatured)} onChange={e => setEditingProduct((prev: any) => ({ ...prev, isFeatured: e.target.checked }))} style={{ accentColor: "#e63b7a" }} />
-                          ⭐ Featured
-                        </label>
-                        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer" }}>
-                          <input type="checkbox" checked={Boolean(editingProduct.isNewArrival)} onChange={e => setEditingProduct((prev: any) => ({ ...prev, isNewArrival: e.target.checked }))} style={{ accentColor: "#e63b7a" }} />
-                          ✨ New Arrival
-                        </label>
-                        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer" }}>
-                          <input type="checkbox" checked={Boolean(editingProduct.isBestSeller)} onChange={e => setEditingProduct((prev: any) => ({ ...prev, isBestSeller: e.target.checked }))} style={{ accentColor: "#e63b7a" }} />
-                          🔥 Best Seller
-                        </label>
-                      </div>
-
-                      <div style={{ marginTop: "10px" }}>
-                        <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px" }}>Short Description</label>
-                        <input value={editingProduct.shortDescription || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, shortDescription: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px" }} placeholder="Quick benefit highlight..." />
-                      </div>
-                    </div>
-
-                    {/* Section 2: Pricing & Economics */}
-                    <div style={{ backgroundColor: "#f0fdf4", padding: "16px", borderRadius: "8px", border: "1px solid #bbf7d0" }}>
-                      <div style={{ fontSize: "13px", fontWeight: "800", color: "#166534", marginBottom: "10px" }}>💰 Pricing & Inventory Guard</div>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "10px" }}>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#166534" }}>Regular Price (Tk) *</label>
-                          <input type="number" value={editingProduct.price || 0} onChange={e => setEditingProduct((prev: any) => ({ ...prev, price: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #86efac", borderRadius: "6px", fontSize: "13.5px", fontWeight: "700" }} />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#166534" }}>Offer Price (Tk)</label>
-                          <input type="number" value={editingProduct.discountPrice || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, discountPrice: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #86efac", borderRadius: "6px", fontSize: "13.5px", fontWeight: "700" }} placeholder="Optional" />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#166534" }}>Cost Price (Tk)</label>
-                          <input type="number" value={editingProduct.costPrice || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, costPrice: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #86efac", borderRadius: "6px", fontSize: "13px" }} placeholder="Optional" />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#166534" }}>Stock Units *</label>
-                          <input type="number" min="0" value={editingProduct.stock || 0} onChange={e => setEditingProduct((prev: any) => ({ ...prev, stock: Math.max(0, parseInt(e.target.value, 10) || 0) }))} style={{ width: "100%", padding: "8px", border: "1px solid #86efac", borderRadius: "6px", fontSize: "13.5px", fontWeight: "700" }} />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#166534" }}>Low Stock Alert</label>
-                          <input type="number" min="1" value={editingProduct.lowStockThreshold || "5"} onChange={e => setEditingProduct((prev: any) => ({ ...prev, lowStockThreshold: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #86efac", borderRadius: "6px", fontSize: "13px" }} />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Section 3: Packshot Images */}
-                    <div style={{ backgroundColor: "#fff0f5", padding: "16px", borderRadius: "8px", border: "1.5px solid #fbcfe8" }}>
-                      <label style={{ fontSize: "13px", fontWeight: "800", color: "#881337", display: "block", marginBottom: "6px" }}>
-                        🖼️ Main Packshot Cover Image (Contained inside pure #ffffff)
-                      </label>
-                      <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-                        <input
-                          type="text"
-                          value={editingProduct.imageUrl || ""}
-                          onChange={(e) => setEditingProduct((prev: any) => ({ ...prev, imageUrl: e.target.value }))}
-                          placeholder="Main Cover Image URL (https://...)"
-                          style={{ flex: 1, minWidth: "200px", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
-                        />
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => setEditingProduct((prev: any) => ({ ...prev, imageUrl: reader.result as string }));
-                              reader.readAsDataURL(file);
-                            }
-                          }}
-                          style={{ fontSize: "12px", width: "160px" }}
-                        />
-                        {editingProduct.imageUrl && (
-                          <div style={{ width: "50px", height: "50px", backgroundColor: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "4px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <img src={editingProduct.imageUrl} alt="Cover" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Additional 3 Gallery Images */}
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", marginTop: "10px" }}>
-                        <div>
-                          <label style={{ fontSize: "11px", fontWeight: "700", color: "#475569" }}>Gallery Image 2</label>
-                          <input type="text" value={editingProduct.imageUrl2 || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, imageUrl2: e.target.value }))} placeholder="URL 2" style={{ width: "100%", padding: "5px 8px", fontSize: "11.5px", border: "1px solid #cbd5e1", borderRadius: "4px" }} />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "11px", fontWeight: "700", color: "#475569" }}>Gallery Image 3</label>
-                          <input type="text" value={editingProduct.imageUrl3 || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, imageUrl3: e.target.value }))} placeholder="URL 3" style={{ width: "100%", padding: "5px 8px", fontSize: "11.5px", border: "1px solid #cbd5e1", borderRadius: "4px" }} />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "11px", fontWeight: "700", color: "#475569" }}>Gallery Image 4</label>
-                          <input type="text" value={editingProduct.imageUrl4 || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, imageUrl4: e.target.value }))} placeholder="URL 4" style={{ width: "100%", padding: "5px 8px", fontSize: "11.5px", border: "1px solid #cbd5e1", borderRadius: "4px" }} />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Section 4: Beauty Specifications & Formula */}
-                    <div style={{ backgroundColor: "#eff6ff", padding: "16px", borderRadius: "8px", border: "1px solid #bfdbfe" }}>
-                      <div style={{ fontSize: "13px", fontWeight: "800", color: "#1e40af", marginBottom: "10px" }}>🧪 Beauty Specifications & Formula</div>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "10px" }}>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Skin Type</label>
-                          <select value={editingProduct.skinType || "All Skin Types"} onChange={e => setEditingProduct((prev: any) => ({ ...prev, skinType: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12.5px", backgroundColor: "#fff" }}>
-                            <option value="All Skin Types">All Skin Types</option>
-                            <option value="Dry Skin">Dry Skin</option>
-                            <option value="Oily Skin">Oily Skin</option>
-                            <option value="Combination Skin">Combination Skin</option>
-                            <option value="Sensitive Skin">Sensitive Skin</option>
-                            <option value="Acne-Prone Skin">Acne-Prone Skin</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Country of Origin</label>
-                          <select value={editingProduct.countryOfOrigin || "South Korea"} onChange={e => setEditingProduct((prev: any) => ({ ...prev, countryOfOrigin: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12.5px", backgroundColor: "#fff" }}>
-                            <option value="South Korea">🇰🇷 South Korea</option>
-                            <option value="USA">🇺🇸 United States</option>
-                            <option value="France">🇫🇷 France</option>
-                            <option value="United Kingdom">🇬🇧 United Kingdom</option>
-                            <option value="Japan">🇯🇵 Japan</option>
-                            <option value="Germany">🇩🇪 Germany</option>
-                            <option value="Canada">🇨🇦 Canada</option>
-                            <option value="Thailand">🇹🇭 Thailand</option>
-                            <option value="Bangladesh">🇧🇩 Bangladesh</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Volume / Net Weight</label>
-                          <input value={editingProduct.volume || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, volume: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12.5px" }} placeholder="e.g. 50ml" />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Benefits / Claims</label>
-                          <input value={editingProduct.benefits || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, benefits: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12.5px" }} placeholder="e.g. Hydrating" />
-                        </div>
-                      </div>
-
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginTop: "10px" }}>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>INCI Ingredients List</label>
-                          <textarea rows={2} value={editingProduct.ingredients || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, ingredients: e.target.value }))} style={{ width: "100%", padding: "7px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12px" }} placeholder="Full ingredients..." />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>How to Use</label>
-                          <textarea rows={2} value={editingProduct.howToUse || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, howToUse: e.target.value }))} style={{ width: "100%", padding: "7px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12px" }} placeholder="Step-by-step instructions..." />
-                        </div>
-                      </div>
-
-                      <div style={{ marginTop: "10px" }}>
-                        <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Full Product Description</label>
-                        <textarea rows={3} value={editingProduct.description || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, description: e.target.value }))} style={{ width: "100%", padding: "8px", border: "1px solid #93c5fd", borderRadius: "6px", fontSize: "12.5px" }} placeholder="Full product details..." />
-                      </div>
-                    </div>
-
-                    {/* Section 5: Shade Variants */}
-                    <div style={{ backgroundColor: "#fdf2f8", padding: "16px", borderRadius: "8px", border: "1.5px dashed #f472b6" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                        <label style={{ fontSize: "13px", fontWeight: "800", color: "#be185d" }}>
-                          🎨 Shade & Variant Manager
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingProduct((prev: any) => {
-                              const currentVars = prev.variants || [];
-                              return {
-                                ...prev,
-                                variants: [
-                                  ...currentVars,
-                                  { id: `var-${Date.now()}`, name: `Shade ${currentVars.length + 1}`, shadeColor: "#e63b7a", price: Number(prev.price || 0), stock: 50, imageUrl: "" }
-                                ]
-                              };
-                            });
-                          }}
-                          style={{ backgroundColor: "#e63b7a", color: "#ffffff", border: "none", padding: "6px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", cursor: "pointer" }}
-                        >
-                          + Add Shade Variant
-                        </button>
-                      </div>
-
-                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                        {(editingProduct.variants || []).length === 0 ? (
-                          <div style={{ fontSize: "12px", color: "#94a3b8", textAlign: "center", padding: "8px" }}>No shade variants added. Single item product.</div>
-                        ) : (
-                          (editingProduct.variants || []).map((v: any, vIdx: number) => (
-                            <div key={v.id || vIdx} style={{ display: "flex", gap: "8px", alignItems: "center", backgroundColor: "#ffffff", padding: "8px 12px", borderRadius: "6px", border: "1px solid #fecdd3", flexWrap: "wrap" }}>
-                              <input
-                                type="color"
-                                value={v.shadeColor || "#e63b7a"}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setEditingProduct((prev: any) => {
-                                    const nextVars = [...(prev.variants || [])];
-                                    nextVars[vIdx] = { ...nextVars[vIdx], shadeColor: val };
-                                    return { ...prev, variants: nextVars };
-                                  });
-                                }}
-                                style={{ width: "30px", height: "30px", border: "none", borderRadius: "4px", cursor: "pointer", padding: "0" }}
-                              />
-                              <input
-                                type="text"
-                                value={v.name || ""}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setEditingProduct((prev: any) => {
-                                    const nextVars = [...(prev.variants || [])];
-                                    nextVars[vIdx] = { ...nextVars[vIdx], name: val };
-                                    return { ...prev, variants: nextVars };
-                                  });
-                                }}
-                                placeholder="Shade Name"
-                                style={{ flex: 1, minWidth: "140px", padding: "6px 8px", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700" }}
-                              />
-                              <input
-                                type="text"
-                                value={v.imageUrl || ""}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setEditingProduct((prev: any) => {
-                                    const nextVars = [...(prev.variants || [])];
-                                    nextVars[vIdx] = { ...nextVars[vIdx], imageUrl: val };
-                                    return { ...prev, variants: nextVars };
-                                  });
-                                }}
-                                placeholder="Shade Image URL"
-                                style={{ width: "160px", padding: "6px 8px", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "11px" }}
-                              />
-                              {v.imageUrl && (
-                                <img src={v.imageUrl} alt={v.name} style={{ width: "32px", height: "32px", objectFit: "contain", borderRadius: "4px", border: "1px solid #e2e8f0", backgroundColor: "#fff" }} />
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingProduct((prev: any) => {
-                                    const nextVars = (prev.variants || []).filter((_: any, idx: number) => idx !== vIdx);
-                                    return { ...prev, variants: nextVars };
-                                  });
-                                }}
-                                style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "6px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "800", cursor: "pointer" }}
-                              >
-                                🗑️
-                              </button>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Section 6: SEO */}
-                    <div style={{ backgroundColor: "#f8fafc", padding: "16px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
-                      <div style={{ fontSize: "13px", fontWeight: "800", color: "#1e293b", marginBottom: "8px" }}>🔍 SEO Meta Tags</div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-                        <div>
-                          <label style={{ fontSize: "11px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Meta Title</label>
-                          <input value={editingProduct.metaTitle || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, metaTitle: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px" }} />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: "11px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Meta Keywords</label>
-                          <input value={editingProduct.metaKeywords || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, metaKeywords: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px" }} />
-                        </div>
-                        <div style={{ gridColumn: "span 2" }}>
-                          <label style={{ fontSize: "11px", fontWeight: "700", display: "block", marginBottom: "3px" }}>Meta Description</label>
-                          <textarea rows={2} value={editingProduct.metaDescription || ""} onChange={e => setEditingProduct((prev: any) => ({ ...prev, metaDescription: e.target.value }))} style={{ width: "100%", padding: "7px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px" }} />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Action Bar */}
-                    <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px", borderTop: "1px solid #f1f5f9", paddingTop: "14px" }}>
-                      <button onClick={() => setEditingProduct(null)} style={{ backgroundColor: "#f1f5f9", padding: "10px 20px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer", fontSize: "13px" }}>Cancel</button>
-                      <button onClick={async () => {
-                        try {
-                          const numPrice = Number(editingProduct.price) || 0;
-                          const numStock = Number(editingProduct.stock) || 0;
-                          const numCostPrice = editingProduct.costPrice ? Number(editingProduct.costPrice) : null;
-                          const numDiscountPrice = editingProduct.discountPrice ? Number(editingProduct.discountPrice) : null;
-
-                          let syncedVariants = Array.isArray(editingProduct.variants) ? [...editingProduct.variants] : [];
-                          if (syncedVariants.length > 0) {
-                            syncedVariants[0] = {
-                              ...syncedVariants[0],
-                              price: numPrice,
-                              stock: numStock,
-                              costPrice: numCostPrice,
-                              discountPrice: numDiscountPrice
-                            };
-                          } else {
-                            syncedVariants = [{
-                              id: `var-${Date.now()}`,
-                              name: "Default",
-                              price: numPrice,
-                              stock: numStock,
-                              costPrice: numCostPrice,
-                              discountPrice: numDiscountPrice
-                            }];
-                          }
-
-                          const payload = {
-                            name: editingProduct.name,
-                            description: editingProduct.description,
-                            shortDescription: editingProduct.shortDescription,
-                            ingredients: editingProduct.ingredients,
-                            howToUse: editingProduct.howToUse,
-                            skinType: editingProduct.skinType,
-                            countryOfOrigin: editingProduct.countryOfOrigin,
-                            volume: editingProduct.volume,
-                            benefits: editingProduct.benefits,
-                            sku: editingProduct.sku,
-                            status: editingProduct.status || "Active",
-                            isFeatured: Boolean(editingProduct.isFeatured),
-                            isNewArrival: Boolean(editingProduct.isNewArrival),
-                            isBestSeller: Boolean(editingProduct.isBestSeller),
-                            tags: editingProduct.tags,
-                            lowStockThreshold: editingProduct.lowStockThreshold,
-                            brandId: editingProduct.brandId || editingProduct.brand?.id,
-                            categoryId: editingProduct.categoryId || editingProduct.category?.id,
-                            subcategoryId: editingProduct.categoryId || editingProduct.category?.id,
-                            metaTitle: editingProduct.metaTitle,
-                            metaDescription: editingProduct.metaDescription,
-                            metaKeywords: editingProduct.metaKeywords,
-                            price: numPrice,
-                            costPrice: numCostPrice,
-                            discountPrice: numDiscountPrice,
-                            stock: numStock,
-                            imageUrl: editingProduct.imageUrl,
-                            imageUrl2: editingProduct.imageUrl2,
-                            imageUrl3: editingProduct.imageUrl3,
-                            imageUrl4: editingProduct.imageUrl4,
-                            variants: syncedVariants
-                          };
-
-                          const res = await fetch(`${API_BASE}/admin/products/${editingProduct.id}`, {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json", ...getAuthHeader(token) },
-                            body: JSON.stringify(payload)
-                          });
-                          if (res.ok) {
-                            clearAllCache();
-                            triggerGlobalDataSync();
-                            alert("Product, Beauty Specifications, Packshots & Stock updated successfully!");
-                            setEditingProduct(null);
-                            fetchData(true);
-                            fetchAdminProducts(true);
-                          } else {
-                            const errData = await res.json().catch(() => ({}));
-                            alert(errData.error || `Failed to update product (Status: ${res.status})`);
-                          }
-                        } catch (e: any) { alert(`Error updating product: ${e.message || e}`); }
-                      }} style={{ backgroundColor: "#e63b7a", color: "#fff", padding: "10px 24px", border: "none", borderRadius: "6px", fontWeight: "800", cursor: "pointer", fontSize: "13.5px", boxShadow: "0 4px 12px rgba(230,59,122,0.3)" }}>
-                        SAVE PRODUCT CHANGES 🚀
-                      </button>
-                    </div>
+                    <ProductEditorForm
+                      key={`edit-product-${editingProduct.id}`}
+                      mode="edit"
+                      initialValue={editingProduct}
+                      brands={adminBrands}
+                      categories={adminCategories}
+                      getAuthHeader={() => getAuthHeader(token)}
+                      onCancel={() => setEditingProduct(null)}
+                      onSaved={(_saved, actionStatus) => {
+                        clearAllCache();
+                        triggerGlobalDataSync();
+                        setEditingProduct(null);
+                        fetchData(true);
+                        fetchAdminProducts(true);
+                        alert(`Product updated (${actionStatus}) successfully!`);
+                      }}
+                    />
                   </div>
                 </div>
               )}
@@ -12522,15 +12223,18 @@ export default function ValobasaAdminPanel() {
                         style={{ padding: "8px", border: "1px dashed #cbd5e1", borderRadius: "8px", fontSize: "13px" }}
                       />
                       {comboBannerPreview && (
-                        <div style={{ position: "relative", width: "90px", height: "90px", borderRadius: "8px", overflow: "hidden", border: "1px solid #e2e8f0" }}>
-                          <img src={comboBannerPreview} alt="Preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                          <button
-                            type="button"
-                            onClick={() => { setComboBannerPreview(""); setComboBannerFile(null); }}
-                            style={{ position: "absolute", top: "2px", right: "2px", backgroundColor: "rgba(0,0,0,0.6)", color: "#fff", border: "none", borderRadius: "50%", width: "20px", height: "20px", fontSize: "11px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-                          >
-                            ×
-                          </button>
+                        <div>
+                          <div style={{ position: "relative", width: "90px", height: "90px", borderRadius: "8px", overflow: "hidden", border: "1px solid #e2e8f0" }}>
+                            <img src={comboBannerPreview} alt="Preview" onLoad={(e) => recordImgDim("combo-banner-preview", e.currentTarget)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            <button
+                              type="button"
+                              onClick={() => { setComboBannerPreview(""); setComboBannerFile(null); }}
+                              style={{ position: "absolute", top: "2px", right: "2px", backgroundColor: "rgba(0,0,0,0.6)", color: "#fff", border: "none", borderRadius: "50%", width: "20px", height: "20px", fontSize: "11px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                            >
+                              ×
+                            </button>
+                          </div>
+                          {renderDimBadge("combo-banner-preview", "600 × 600 px")}
                         </div>
                       )}
                     </div>
@@ -13071,10 +12775,11 @@ export default function ValobasaAdminPanel() {
                 </div>
 
                 {(() => {
+                  const activeBrandQ = (hoverQuickScope === "brands" && hoverQuickQuery ? hoverQuickQuery : brandSearchQuery).trim();
                   const filteredBrands = adminBrands.filter(b =>
-                    !brandSearchQuery ||
-                    b.name?.toLowerCase().includes(brandSearchQuery.toLowerCase()) ||
-                    b.originCountry?.toLowerCase().includes(brandSearchQuery.toLowerCase())
+                    !activeBrandQ ||
+                    matchesPrefixOrWord(b.name, activeBrandQ) ||
+                    (hoverQuickScope !== "brands" && (b.name?.toLowerCase().includes(activeBrandQ.toLowerCase()) || b.originCountry?.toLowerCase().includes(activeBrandQ.toLowerCase())))
                   );
                   const effectiveSize = brandPageSize === "All" ? (filteredBrands.length || 1) : Number(brandPageSize);
                   const totalPages = Math.max(1, Math.ceil(filteredBrands.length / effectiveSize));
@@ -13084,7 +12789,17 @@ export default function ValobasaAdminPanel() {
 
                   return (
                     <>
-                      <div style={{ maxHeight: "650px", overflowY: "auto" }}>
+                      <div
+                        onMouseEnter={() => setHoverQuickScope("brands")}
+                        onMouseLeave={() => { setHoverQuickScope(null); setHoverQuickQuery(""); }}
+                        style={{ maxHeight: "650px", overflowY: "auto" }}
+                      >
+                        {hoverQuickScope === "brands" && hoverQuickQuery && (
+                          <div style={{ position: "sticky", top: 0, zIndex: 10, backgroundColor: "#fdf2f8", border: "1px solid #fbcfe8", color: "#be185d", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: "800", marginBottom: "10px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span>Quick Brand Filter (1st word): &quot;{hoverQuickQuery}&quot;</span>
+                            <button type="button" onClick={() => setHoverQuickQuery("")} style={{ background: "none", border: "none", color: "#be185d", fontWeight: "900", cursor: "pointer" }}>Clear (Esc)</button>
+                          </div>
+                        )}
                         <table className="admin-table">
                           <thead><tr><th>LOGO PREVIEW</th><th>BRAND NAME</th><th>ORIGIN COUNTRY</th><th>UPLOAD NEW LOGO</th><th style={{ textAlign: "center" }}>ACTION</th></tr></thead>
                           <tbody>
@@ -13121,14 +12836,18 @@ export default function ValobasaAdminPanel() {
                                 <tr key={b.id}>
                                   <td>
                                     {b.logoUrl ? (
-                                      <img
-                                        src={b.logoUrl}
-                                        alt={b.name}
-                                        onError={(e) => {
-                                          (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=200&q=80";
-                                        }}
-                                        style={{ width: "60px", height: "40px", objectFit: "contain", borderRadius: "4px", backgroundColor: "#f8fafc", padding: "4px", border: "1px solid #e2e8f0" }}
-                                      />
+                                      <div>
+                                        <img
+                                          src={b.logoUrl}
+                                          alt={b.name}
+                                          onLoad={(e) => recordImgDim(`brand-${b.id}`, e.currentTarget)}
+                                          onError={(e) => {
+                                            (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=200&q=80";
+                                          }}
+                                          style={{ width: "60px", height: "40px", objectFit: "contain", borderRadius: "4px", backgroundColor: "#f8fafc", padding: "4px", border: "1px solid #e2e8f0" }}
+                                        />
+                                        {renderDimBadge(`brand-${b.id}`)}
+                                      </div>
                                     ) : (
                                       <div style={{ width: "60px", height: "40px", borderRadius: "4px", backgroundColor: "#f1f5f9", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "11px", fontWeight: "800", color: "#64748b", border: "1px solid #e2e8f0" }}>
                                         NO LOGO
@@ -13204,7 +12923,12 @@ export default function ValobasaAdminPanel() {
                           reader.readAsDataURL(file);
                         }
                       }} style={{ width: "100%", padding: "6px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12px" }} />
-                      {editingBrand.logoUrl && <img src={editingBrand.logoUrl} alt="Preview" style={{ width: "80px", height: "50px", objectFit: "contain", borderRadius: "4px", marginTop: "8px", border: "1.5px solid #e63b7a", backgroundColor: "#f8fafc", padding: "4px" }} />}
+                      {editingBrand.logoUrl && (
+                        <div>
+                          <img src={editingBrand.logoUrl} alt="Preview" onLoad={(e) => recordImgDim("edit-brand-logo", e.currentTarget)} style={{ width: "80px", height: "50px", objectFit: "contain", borderRadius: "4px", marginTop: "8px", border: "1.5px solid #e63b7a", backgroundColor: "#f8fafc", padding: "4px" }} />
+                          {renderDimBadge("edit-brand-logo", "400 × 240 px (Logo)")}
+                        </div>
+                      )}
                     </div>
                     <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "10px" }}>
                       <button onClick={() => setEditingBrand(null)} style={{ backgroundColor: "#f1f5f9", padding: "8px 16px", border: "none", borderRadius: "6px", fontWeight: "700", cursor: "pointer" }}>Cancel</button>
@@ -13325,9 +13049,14 @@ export default function ValobasaAdminPanel() {
                   >
                     <option value="ALL">All Roles</option>
                     <option value="CUSTOMER">Customer</option>
-                    <option value="SALESMAN">Salesman / Staff</option>
-                    <option value="MANAGER">Manager</option>
                     <option value="SUPERADMIN">SuperAdmin</option>
+                    <option value="PRODUCTMANAGER">ProductManager</option>
+                    <option value="ORDERMANAGER">OrderManager</option>
+                    <option value="INVENTORYMANAGER">InventoryManager</option>
+                    <option value="CONTENTMANAGER">ContentManager</option>
+                    <option value="SUPPORTSTAFF">SupportStaff</option>
+                    <option value="SALESMAN">Salesman</option>
+                    <option value="MANAGER">Manager</option>
                     <option value="RIDER">Delivery Rider</option>
                   </select>
                 </div>
@@ -13341,6 +13070,7 @@ export default function ValobasaAdminPanel() {
                   >
                     <option value="ALL">All Statuses</option>
                     <option value="ACTIVE">Active</option>
+                    <option value="DISABLED">Disabled</option>
                     <option value="SUSPICIOUS">Suspicious</option>
                     <option value="FRAUD">Fraud / Banned</option>
                   </select>
@@ -13448,12 +13178,21 @@ export default function ValobasaAdminPanel() {
                               </span>
                             </td>
                             <td style={{ textAlign: "center" }}>
-                              <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
+                              <div style={{ display: "flex", gap: "6px", justifyContent: "center", flexWrap: "wrap" }}>
                                 <button
-                                  onClick={() => setEditingUser(u)}
+                                  onClick={() => setEditingUser({
+                                    ...u,
+                                    permissions: Array.isArray(u.permissions) ? u.permissions : (RBAC_ROLE_PRESETS[normalizeUiRole(u.role)] || []),
+                                  })}
                                   style={{ backgroundColor: "#e2e8f0", color: "#1e293b", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
                                 >
-                                  Edit
+                                  Edit &amp; Perms
+                                </button>
+                                <button
+                                  onClick={() => handleUpdateUser(u.id, { status: (u.status || "Active") === "Disabled" ? "Active" : "Disabled" })}
+                                  style={{ backgroundColor: (u.status || "Active") === "Disabled" ? "#dcfce7" : "#fef3c7", color: (u.status || "Active") === "Disabled" ? "#166534" : "#92400e", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
+                                >
+                                  {(u.status || "Active") === "Disabled" ? "Enable" : "Disable"}
                                 </button>
                                 <button
                                   onClick={() => handleDeleteUser(u.id, u.name)}
@@ -13518,12 +13257,24 @@ export default function ValobasaAdminPanel() {
                   <div style={{ display: "flex", gap: "10px" }}>
                     <div style={{ flex: 1 }}>
                       <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Role</label>
-                      <select value={addUserForm.role} onChange={(e) => setAddUserForm({ ...addUserForm, role: e.target.value })} style={{ width: "100%", padding: "8px", border: "1.5px solid #cbd5e1", borderRadius: "6px", backgroundColor: "#fff" }}>
+                      <select
+                        value={addUserForm.role}
+                        onChange={(e) => {
+                          const r = e.target.value;
+                          setAddUserForm({ ...addUserForm, role: r, permissions: [...(RBAC_ROLE_PRESETS[r] || [])] });
+                        }}
+                        style={{ width: "100%", padding: "8px", border: "1.5px solid #cbd5e1", borderRadius: "6px", backgroundColor: "#fff" }}
+                      >
                         <option value="Customer">Customer</option>
-                        <option value="Admin">Admin</option>
-                        <option value="Salesman">Salesman / Staff</option>
+                        <option value="SuperAdmin">SuperAdmin (Full Control)</option>
+                        <option value="ProductManager">Product Manager</option>
+                        <option value="OrderManager">Order Manager</option>
+                        <option value="InventoryManager">Inventory Manager</option>
+                        <option value="ContentManager">Content Manager</option>
+                        <option value="SupportStaff">Support Staff</option>
+                        <option value="Admin">Admin (Legacy)</option>
+                        <option value="Salesman">Salesman</option>
                         <option value="Manager">Manager</option>
-                        <option value="SuperAdmin">SuperAdmin</option>
                         <option value="Rider">Delivery Rider</option>
                       </select>
                     </div>
@@ -13531,11 +13282,38 @@ export default function ValobasaAdminPanel() {
                       <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Status</label>
                       <select value={addUserForm.status} onChange={(e) => setAddUserForm({ ...addUserForm, status: e.target.value })} style={{ width: "100%", padding: "8px", border: "1.5px solid #cbd5e1", borderRadius: "6px", backgroundColor: "#fff" }}>
                         <option value="Active">Active</option>
+                        <option value="Disabled">Disabled</option>
                         <option value="Suspicious">Suspicious</option>
                         <option value="Fraud">Fraud / Banned</option>
                       </select>
                     </div>
                   </div>
+                  {addUserForm.role !== "Customer" && addUserForm.role !== "SuperAdmin" && (
+                    <div style={{ backgroundColor: "#f8fafc", padding: "10px 12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+                      <div style={{ fontSize: "11.5px", fontWeight: "800", color: "#0f172a", marginBottom: "8px" }}>
+                        🔐 Granular RBAC Permissions ({(addUserForm.permissions || []).length}/16)
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", maxHeight: "150px", overflowY: "auto" }}>
+                        {RBAC_ALL_PERMISSIONS.map((perm) => {
+                          const checked = (addUserForm.permissions || []).includes(perm.key);
+                          return (
+                            <label key={perm.key} style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", color: "#334155", cursor: "pointer" }}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const curr: string[] = Array.isArray(addUserForm.permissions) ? addUserForm.permissions : [];
+                                  const next = e.target.checked ? Array.from(new Set([...curr, perm.key])) : curr.filter((x) => x !== perm.key);
+                                  setAddUserForm({ ...addUserForm, permissions: next });
+                                }}
+                              />
+                              <span>{perm.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Loyalty Points</label>
                     <input type="number" value={addUserForm.points} onChange={(e) => setAddUserForm({ ...addUserForm, points: e.target.value })} style={{ width: "100%", padding: "8px 12px", border: "1.5px solid #cbd5e1", borderRadius: "6px" }} />
@@ -13600,12 +13378,24 @@ export default function ValobasaAdminPanel() {
                   <div style={{ display: "flex", gap: "10px" }}>
                     <div style={{ flex: 1 }}>
                       <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Role</label>
-                      <select value={editingUser.role || "Customer"} onChange={(e) => setEditingUser({ ...editingUser, role: e.target.value })} style={{ width: "100%", padding: "8px", border: "1.5px solid #cbd5e1", borderRadius: "6px", backgroundColor: "#fff" }}>
+                      <select
+                        value={normalizeUiRole(editingUser.role || "Customer")}
+                        onChange={(e) => {
+                          const r = e.target.value;
+                          setEditingUser({ ...editingUser, role: r, permissions: [...(RBAC_ROLE_PRESETS[r] || [])] });
+                        }}
+                        style={{ width: "100%", padding: "8px", border: "1.5px solid #cbd5e1", borderRadius: "6px", backgroundColor: "#fff" }}
+                      >
                         <option value="Customer">Customer</option>
-                        <option value="Admin">Admin</option>
+                        <option value="SuperAdmin">SuperAdmin (Full Control)</option>
+                        <option value="ProductManager">Product Manager</option>
+                        <option value="OrderManager">Order Manager</option>
+                        <option value="InventoryManager">Inventory Manager</option>
+                        <option value="ContentManager">Content Manager</option>
+                        <option value="SupportStaff">Support Staff</option>
+                        <option value="Admin">Admin (Legacy)</option>
                         <option value="Salesman">Salesman</option>
                         <option value="Manager">Manager</option>
-                        <option value="SuperAdmin">SuperAdmin</option>
                         <option value="Rider">Delivery Rider</option>
                       </select>
                     </div>
@@ -13613,11 +13403,51 @@ export default function ValobasaAdminPanel() {
                       <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Status</label>
                       <select value={editingUser.status || "Active"} onChange={(e) => setEditingUser({ ...editingUser, status: e.target.value })} style={{ width: "100%", padding: "8px", border: "1.5px solid #cbd5e1", borderRadius: "6px", backgroundColor: "#fff" }}>
                         <option value="Active">Active</option>
+                        <option value="Disabled">Disabled</option>
                         <option value="Suspicious">Suspicious</option>
                         <option value="Fraud">Banned / Fraud</option>
                       </select>
                     </div>
                   </div>
+                  {normalizeUiRole(editingUser.role) !== "Customer" && normalizeUiRole(editingUser.role) !== "SuperAdmin" && (
+                    <div style={{ backgroundColor: "#f8fafc", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                        <span style={{ fontSize: "12px", fontWeight: "800", color: "#0f172a" }}>
+                          🔐 Custom RBAC Permissions ({(editingUser.permissions || []).length}/16)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setEditingUser({ ...editingUser, permissions: [...(RBAC_ROLE_PRESETS[normalizeUiRole(editingUser.role)] || [])] })}
+                          style={{ fontSize: "10.5px", fontWeight: "700", padding: "3px 8px", borderRadius: "5px", border: "1px solid #cbd5e1", backgroundColor: "#fff", cursor: "pointer" }}
+                        >
+                          Reset Role Defaults
+                        </button>
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", maxHeight: "160px", overflowY: "auto" }}>
+                        {RBAC_ALL_PERMISSIONS.map((perm) => {
+                          const currentPerms: string[] = Array.isArray(editingUser.permissions)
+                            ? editingUser.permissions
+                            : (RBAC_ROLE_PRESETS[normalizeUiRole(editingUser.role)] || []);
+                          const checked = currentPerms.includes(perm.key);
+                          return (
+                            <label key={perm.key} style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", color: "#334155", cursor: "pointer" }}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? Array.from(new Set([...currentPerms, perm.key]))
+                                    : currentPerms.filter((x) => x !== perm.key);
+                                  setEditingUser({ ...editingUser, permissions: next });
+                                }}
+                              />
+                              <span>{perm.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   <div style={{ backgroundColor: "#f8fafc", padding: "12px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
                     <label style={{ fontSize: "12px", fontWeight: "800", color: "#0f172a", display: "block", marginBottom: "6px" }}>📸 Profile Avatar / Image (Upload File or URL)</label>
                     <input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0]; if (file) { const reader = new FileReader(); reader.onload = (evt) => { if (evt.target?.result) setEditingUser({ ...editingUser, avatarUrl: evt.target.result as string }); }; reader.readAsDataURL(file); } }} style={{ fontSize: "12px", marginBottom: "6px" }} />
@@ -13631,7 +13461,7 @@ export default function ValobasaAdminPanel() {
                 </div>
                 <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "8px" }}>
                   <button onClick={() => setEditingUser(null)} style={{ backgroundColor: "#f1f5f9", padding: "10px 18px", border: "1px solid #cbd5e1", borderRadius: "8px", cursor: "pointer", fontWeight: "700", fontSize: "13px", color: "#475569" }}>Cancel</button>
-                  <button onClick={() => handleUpdateUser(editingUser.id || user?.id || "superadmin", { name: editingUser.name, email: editingUser.email, phone: editingUser.phone, password: editingUser.password, role: editingUser.role, status: editingUser.status, points: editingUser.points, avatarUrl: editingUser.avatarUrl })} style={{ backgroundColor: "#059669", color: "#fff", padding: "10px 20px", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: "800", fontSize: "13px", boxShadow: "0 4px 12px rgba(5,150,105,0.3)" }}>Save Changes & Avatar</button>
+                  <button onClick={() => handleUpdateUser(editingUser.id || user?.id || "superadmin", { name: editingUser.name, email: editingUser.email, phone: editingUser.phone, password: editingUser.password, role: editingUser.role, status: editingUser.status, points: editingUser.points, avatarUrl: editingUser.avatarUrl, permissions: editingUser.permissions })} style={{ backgroundColor: "#059669", color: "#fff", padding: "10px 20px", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: "800", fontSize: "13px", boxShadow: "0 4px 12px rgba(5,150,105,0.3)" }}>Save Changes &amp; Permissions</button>
                 </div>
               </div>
             </div>
@@ -14538,6 +14368,28 @@ export default function ValobasaAdminPanel() {
 
         </div>
       </div>
+
+      {/* Interactive Monthly Calendar Delivery Scheduler Modal */}
+      <OrderScheduleCalendarModal
+        isOpen={Boolean(scheduleModalOrder)}
+        order={scheduleModalOrder}
+        onClose={() => setScheduleModalOrder(null)}
+        onConfirmSchedule={handleConfirmScheduleModal}
+      />
+
+      {/* Order Note Modal (Internal Admin Note / Customer-Visible Update) */}
+      <OrderNoteModal
+        order={noteModalOrder}
+        onClose={() => setNoteModalOrder(null)}
+        onSubmitNote={handleSaveOrderNote}
+      />
+
+      {/* Order Cancellation Confirmation Modal */}
+      <OrderCancelConfirmModal
+        order={cancelModalOrder}
+        onClose={() => setCancelModalOrder(null)}
+        onConfirmCancel={handleConfirmOrderCancel}
+      />
     </div>
   );
 }
@@ -14575,14 +14427,14 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
         if (saved) setThreadStatuses(JSON.parse(saved));
         const savedAgents = localStorage.getItem("gg_chat_assigned_agents");
         if (savedAgents) setAssignedAgents(JSON.parse(savedAgents));
-      } catch (_) {}
+      } catch (_) { }
     }
   }, []);
 
   const updateThreadStatus = (chatId: string, status: "Open" | "Pending" | "Resolved") => {
     setThreadStatuses(prev => {
       const updated = { ...prev, [chatId]: status };
-      try { localStorage.setItem("gg_chat_thread_statuses", JSON.stringify(updated)); } catch (_) {}
+      try { localStorage.setItem("gg_chat_thread_statuses", JSON.stringify(updated)); } catch (_) { }
       return updated;
     });
   };
@@ -14590,7 +14442,7 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
   const updateAssignedAgent = (chatId: string, agent: string) => {
     setAssignedAgents(prev => {
       const updated = { ...prev, [chatId]: agent };
-      try { localStorage.setItem("gg_chat_assigned_agents", JSON.stringify(updated)); } catch (_) {}
+      try { localStorage.setItem("gg_chat_assigned_agents", JSON.stringify(updated)); } catch (_) { }
       return updated;
     });
   };
@@ -14858,214 +14710,88 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
   const currentStatus = selectedChatId ? (threadStatuses[selectedChatId] || "Open") : "Open";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "16px", height: "calc(100vh - 120px)" }}>
-      {/* Top Header Metrics & Tawk.to Launch Bar */}
-      <div style={{ backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", borderTop: "4px solid #e63b7a" }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <h1 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>
-              🎧 Customer Support Center
-            </h1>
-            <span style={{ backgroundColor: "#dcfce7", color: "#166534", fontSize: "11px", fontWeight: "800", padding: "2px 8px", borderRadius: "12px" }}>
-              ● Live Realtime Sync
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px", minHeight: "620px", height: "calc(100vh - 120px)" }}>
+      {/* Compact Header Bar — Website Left Chat Focus + Phone Tawk Note */}
+      <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "12px 18px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", borderLeft: "4px solid #e63b7a" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          <h1 style={{ fontSize: "16.5px", fontWeight: "800", color: "#0f172a", margin: 0 }}>
+            💬 Website Live Chat Inbox
+          </h1>
+          <span style={{ backgroundColor: "#dcfce7", color: "#166534", fontSize: "11px", fontWeight: "800", padding: "2px 8px", borderRadius: "12px" }}>
+            ● Open: {openCount} / Total: {totalCount}
+          </span>
+          {unreadCount > 0 && (
+            <span style={{ backgroundColor: "#fce7f3", color: "#be185d", fontSize: "11px", fontWeight: "800", padding: "2px 8px", borderRadius: "12px" }}>
+              {unreadCount} New
             </span>
-          </div>
-          <p style={{ color: "#64748b", fontSize: "12px", margin: "4px 0 0 0" }}>
-            Centralized customer live chats, Tawk.to integration management, and instant response auto-replies.
-          </p>
+          )}
         </div>
 
-        {/* Tawk.to Controls & Quick Actions */}
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-          {/* Chat Mode Switcher */}
-          <div style={{ display: "flex", alignItems: "center", gap: "6px", backgroundColor: "#f8fafc", padding: "4px 8px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-            <span style={{ fontSize: "11px", fontWeight: "700", color: "#64748b" }}>Storefront Chat:</span>
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof window !== "undefined") {
-                  localStorage.setItem("gg_chat_mode", "tawk");
-                  alert("✓ Storefront set to Tawk.to Free Live Chat!\nCustomers will see the Tawk.to widget, and messages will arrive on your Android Tawk.to app.");
-                }
-              }}
-              style={{
-                padding: "4px 10px",
-                borderRadius: "6px",
-                fontSize: "11px",
-                fontWeight: "800",
-                border: "none",
-                cursor: "pointer",
-                backgroundColor: "#059669",
-                color: "#fff"
-              }}
-            >
-              🟢 Tawk.to (App)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof window !== "undefined") {
-                  localStorage.setItem("gg_chat_mode", "native");
-                  alert("✓ Storefront set to Native GlowGoodly Chat (Socket.IO)!\nCustomers will chat directly with this Admin Support Inbox in real time.");
-                }
-              }}
-              style={{
-                padding: "4px 10px",
-                borderRadius: "6px",
-                fontSize: "11px",
-                fontWeight: "800",
-                border: "none",
-                cursor: "pointer",
-                backgroundColor: "#e63b7a",
-                color: "#fff"
-              }}
-            >
-              🟣 Native Socket.IO
-            </button>
-          </div>
-
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <span style={{ fontSize: "11.5px", fontWeight: "700", color: "#047857", backgroundColor: "#ecfdf5", border: "1px solid #a7f3d0", padding: "5px 10px", borderRadius: "6px" }}>
+            📱 Tawk.to answered via Phone App
+          </span>
           <button
-            onClick={() => window.open("https://dashboard.tawk.to", "_blank")}
-            style={{
-              backgroundColor: "#059669",
-              color: "#ffffff",
-              padding: "8px 16px",
-              borderRadius: "6px",
-              border: "none",
-              fontSize: "12.5px",
-              fontWeight: "800",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              boxShadow: "0 2px 6px rgba(5,150,105,0.2)"
-            }}
-          >
-            <ExternalLink size={14} /> Open Tawk.to Live Inbox
-          </button>
-          <button
+            type="button"
             onClick={() => setShowTawkGuide(!showTawkGuide)}
-            style={{
-              backgroundColor: "#f1f5f9",
-              color: "#334155",
-              padding: "8px 14px",
-              borderRadius: "6px",
-              border: "1px solid #cbd5e1",
-              fontSize: "12px",
-              fontWeight: "700",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "6px"
-            }}
+            style={{ backgroundColor: "#f8fafc", color: "#334155", padding: "5px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}
           >
-            📱 Mobile App Guide
+            {showTawkGuide ? "Hide Guide" : "Tawk App Setup"}
           </button>
         </div>
       </div>
 
-      {/* Tawk.to Mobile Guide Banner (Collapsible) */}
+      {/* Collapsible Tawk Phone Guide */}
       {showTawkGuide && (
-        <div style={{ backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "8px", padding: "14px 20px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px" }}>
-          <div style={{ fontSize: "12.5px", color: "#166534", lineHeight: "1.6" }}>
-            <div style={{ fontWeight: "800", fontSize: "13px", marginBottom: "4px" }}>📱 Tawk.to Mobile Agent Setup (100% Free Plan)</div>
-            1. Install <b>Tawk.to</b> from Google Play Store or Apple App Store.<br/>
-            2. Log in with your GlowGoodly support email.<br/>
-            3. Select property: <b>GlowGoodly</b> (Property ID: <code style={{ backgroundColor: "#dcfce7", padding: "1px 5px", borderRadius: "4px" }}>6b069014398c563cb23977c4</code>, Widget: <code style={{ backgroundColor: "#dcfce7", padding: "1px 5px", borderRadius: "4px" }}>1k88q5k7e</code>).<br/>
-            4. Enable push notifications to instantly reply to customer questions from your phone 24/7 without opening this Admin Panel!
-          </div>
-          <button onClick={() => setShowTawkGuide(false)} style={{ border: "none", background: "none", fontSize: "14px", cursor: "pointer", color: "#166534", fontWeight: "800" }}>✕</button>
+        <div style={{ backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "8px", padding: "10px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", fontSize: "12px", color: "#166534" }}>
+          <span>
+            <b>Tawk.to Mobile:</b> Install Tawk.to app on phone &amp; select property <code>6b069014398c563cb23977c4</code>. Storefront left-side native chats appear directly below with full workspace width.
+          </span>
+          <button type="button" onClick={() => setShowTawkGuide(false)} style={{ border: "none", background: "none", cursor: "pointer", color: "#166534", fontWeight: "800" }}>✕</button>
         </div>
       )}
 
-      {/* Metrics Row */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "12px" }}>
-        <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-          <div style={{ fontSize: "11px", fontWeight: "700", color: "#64748b" }}>TOTAL CONVERSATIONS</div>
-          <div style={{ fontSize: "20px", fontWeight: "800", color: "#0f172a", marginTop: "4px" }}>{totalCount}</div>
-        </div>
-        <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #e2e8f0", borderLeft: "4px solid #3b82f6" }}>
-          <div style={{ fontSize: "11px", fontWeight: "700", color: "#2563eb" }}>OPEN INQUIRIES</div>
-          <div style={{ fontSize: "20px", fontWeight: "800", color: "#1e3a8a", marginTop: "4px" }}>{openCount}</div>
-        </div>
-        <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #e2e8f0", borderLeft: "4px solid #f59e0b" }}>
-          <div style={{ fontSize: "11px", fontWeight: "700", color: "#d97706" }}>PENDING FOLLOW-UP</div>
-          <div style={{ fontSize: "20px", fontWeight: "800", color: "#78350f", marginTop: "4px" }}>{pendingCount}</div>
-        </div>
-        <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #e2e8f0", borderLeft: "4px solid #10b981" }}>
-          <div style={{ fontSize: "11px", fontWeight: "700", color: "#059669" }}>RESOLVED</div>
-          <div style={{ fontSize: "20px", fontWeight: "800", color: "#064e3b", marginTop: "4px" }}>{resolvedCount}</div>
-        </div>
-        <div style={{ backgroundColor: "#ffffff", padding: "12px 16px", borderRadius: "8px", border: "1px solid #e2e8f0", borderLeft: "4px solid #ec4899" }}>
-          <div style={{ fontSize: "11px", fontWeight: "700", color: "#db2777" }}>NEW CUSTOMER MSGS</div>
-          <div style={{ fontSize: "20px", fontWeight: "800", color: "#831843", marginTop: "4px" }}>{unreadCount}</div>
-        </div>
-      </div>
+      {/* Spacious Two-Column Inbox Layout */}
+      <div style={{ display: "flex", flex: 1, minHeight: 0, backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e2e8f0", overflow: "hidden" }}>
 
-      {/* Three-Panel Support Center Layout */}
-      <div style={{ display: "flex", flex: 1, minHeight: 0, backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", overflow: "hidden" }}>
-        
-        {/* PANEL 1: FOLDERS & SEARCH (Leftmost - 220px) */}
-        <div style={{ width: "220px", flexShrink: 0, borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column", backgroundColor: "#f8fafc" }}>
-          <div style={{ padding: "14px 14px", borderBottom: "1px solid #e2e8f0" }}>
+        {/* LEFT COLUMN: SEARCH, STATUS TABS & THREAD LIST (280px) */}
+        <div style={{ width: "280px", flexShrink: 0, borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column", backgroundColor: "#ffffff" }}>
+          <div style={{ padding: "12px", borderBottom: "1px solid #e2e8f0", backgroundColor: "#f8fafc", display: "flex", flexDirection: "column", gap: "8px" }}>
             <input
               type="text"
-              placeholder="🔍 Search chat..."
+              placeholder="🔍 Search customer or mobile..."
               value={searchFilter}
               onChange={e => setSearchFilter(e.target.value)}
-              style={{ width: "100%", padding: "7px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", outline: "none", backgroundColor: "#ffffff" }}
+              style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12.5px", outline: "none", backgroundColor: "#ffffff" }}
             />
-          </div>
-          <div style={{ padding: "10px", display: "flex", flexDirection: "column", gap: "4px", flex: 1, overflowY: "auto" }}>
-            <div style={{ fontSize: "10px", fontWeight: "800", color: "#94a3b8", padding: "6px 10px", textTransform: "uppercase", letterSpacing: "0.5px" }}>Status Inboxes</div>
-            {[
-              { id: "All", label: "All Inquiries", count: totalCount, icon: "📁" },
-              { id: "Open", label: "Open Chats", count: openCount, icon: "💬" },
-              { id: "Pending", label: "Pending", count: pendingCount, icon: "⏳" },
-              { id: "Resolved", label: "Resolved", count: resolvedCount, icon: "✅" }
-            ].map(f => (
-              <button
-                key={f.id}
-                onClick={() => setStatusFilter(f.id as any)}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "8px 12px",
-                  borderRadius: "6px",
-                  border: "none",
-                  backgroundColor: statusFilter === f.id ? "#e63b7a" : "transparent",
-                  color: statusFilter === f.id ? "#ffffff" : "#334155",
-                  fontWeight: statusFilter === f.id ? "800" : "600",
-                  fontSize: "12.5px",
-                  cursor: "pointer",
-                  textAlign: "left"
-                }}
-              >
-                <span>{f.icon} {f.label}</span>
-                <span style={{ fontSize: "10.5px", padding: "1px 6px", borderRadius: "8px", backgroundColor: statusFilter === f.id ? "rgba(255,255,255,0.25)" : "#e2e8f0", color: statusFilter === f.id ? "#ffffff" : "#475569" }}>
-                  {f.count}
-                </span>
-              </button>
-            ))}
-
-            <div style={{ fontSize: "10px", fontWeight: "800", color: "#94a3b8", padding: "14px 10px 4px 10px", textTransform: "uppercase", letterSpacing: "0.5px" }}>Channels</div>
-            <div style={{ padding: "6px 10px", fontSize: "12px", color: "#475569", fontWeight: "600", display: "flex", alignItems: "center", gap: "6px" }}>
-              <span>🌐</span> Website Chat <span style={{ marginLeft: "auto", fontSize: "10px", color: "#059669", fontWeight: "800" }}>Active</span>
+            <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+              {[
+                { id: "All", label: `All (${totalCount})` },
+                { id: "Open", label: `Open (${openCount})` },
+                { id: "Pending", label: `Pending (${pendingCount})` },
+                { id: "Resolved", label: `Done (${resolvedCount})` }
+              ].map(f => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStatusFilter(f.id as any)}
+                  style={{
+                    flex: "1 1 auto",
+                    padding: "4px 6px",
+                    borderRadius: "6px",
+                    border: "1px solid",
+                    borderColor: statusFilter === f.id ? "#e63b7a" : "#e2e8f0",
+                    backgroundColor: statusFilter === f.id ? "#e63b7a" : "#ffffff",
+                    color: statusFilter === f.id ? "#ffffff" : "#475569",
+                    fontWeight: "700",
+                    fontSize: "11px",
+                    cursor: "pointer",
+                  }}
+                >
+                  {f.label}
+                </button>
+              ))}
             </div>
-            <div style={{ padding: "6px 10px", fontSize: "12px", color: "#475569", fontWeight: "600", display: "flex", alignItems: "center", gap: "6px" }}>
-              <span>🟢</span> Tawk.to Widget <span style={{ marginLeft: "auto", fontSize: "10px", color: "#059669", fontWeight: "800" }}>Free</span>
-            </div>
-          </div>
-        </div>
-
-        {/* PANEL 2: THREAD LIST (Middle - 300px) */}
-        <div style={{ width: "300px", flexShrink: 0, borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column" }}>
-          <div style={{ padding: "12px 16px", borderBottom: "1px solid #e2e8f0", backgroundColor: "#ffffff", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "13px", fontWeight: "800", color: "#0f172a" }}>
-              {statusFilter === "All" ? "All Conversations" : `${statusFilter} Conversations`}
-            </span>
-            <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>{filteredThreads.length}</span>
           </div>
 
           <div style={{ flex: 1, overflowY: "auto" }}>
@@ -15075,7 +14801,7 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
               <div style={{ padding: "60px 20px", textAlign: "center" }}>
                 <div style={{ fontSize: "32px", marginBottom: "8px" }}>💬</div>
                 <div style={{ color: "#475569", fontSize: "13px", fontWeight: "700" }}>No conversations found</div>
-                <div style={{ color: "#94a3b8", fontSize: "11px", marginTop: "4px" }}>Customer live chats will appear here</div>
+                <div style={{ color: "#94a3b8", fontSize: "11px", marginTop: "4px" }}>Website left-side customer chats appear here</div>
               </div>
             ) : (
               filteredThreads.map((thread) => {
@@ -15110,16 +14836,16 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
                             {formatDate(thread.updatedAt)}
                           </span>
                         </div>
-                        <div style={{ fontSize: "11px", color: thread.lastSender === "Customer" ? "#334155" : "#059669", fontWeight: "600", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: "2px" }}>
+                        <div style={{ fontSize: "11.5px", color: thread.lastSender === "Customer" ? "#334155" : "#059669", fontWeight: "600", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: "2px" }}>
                           {thread.lastSender === "Admin" ? "You: " : ""}
-                          {thread.lastMessage?.startsWith("data:image") ? "📷 Image" : thread.lastMessage?.substring(0, 35)}
+                          {thread.lastMessage?.startsWith("data:image") ? "📷 Image" : thread.lastMessage?.substring(0, 42)}
                         </div>
                         <div style={{ display: "flex", gap: "6px", alignItems: "center", marginTop: "4px" }}>
-                          <span style={{ fontSize: "9px", fontWeight: "800", padding: "1px 5px", borderRadius: "4px", backgroundColor: status === "Resolved" ? "#dcfce7" : status === "Pending" ? "#fef3c7" : "#dbeafe", color: status === "Resolved" ? "#166534" : status === "Pending" ? "#92400e" : "#1e40af" }}>
+                          <span style={{ fontSize: "9.5px", fontWeight: "800", padding: "1px 6px", borderRadius: "4px", backgroundColor: status === "Resolved" ? "#dcfce7" : status === "Pending" ? "#fef3c7" : "#dbeafe", color: status === "Resolved" ? "#166534" : status === "Pending" ? "#92400e" : "#1e40af" }}>
                             {status}
                           </span>
                           {thread.lastSender === "Customer" && (
-                            <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "9px", fontWeight: "800", padding: "1px 5px", borderRadius: "4px" }}>
+                            <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "9.5px", fontWeight: "800", padding: "1px 6px", borderRadius: "4px" }}>
                               NEW
                             </span>
                           )}
@@ -15133,50 +14859,56 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
           </div>
         </div>
 
-        {/* PANEL 3: CONVERSATION & CUSTOMER PROFILE (Right - Flex 1) */}
+        {/* RIGHT COLUMN: FULL-WIDTH CONVERSATION WORKSPACE */}
         <div style={{ flex: 1, display: "flex", minWidth: 0, backgroundColor: "#f8fafc" }}>
           {!selectedChatId ? (
             <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "40px" }}>
               <div style={{ fontSize: "48px" }}>💬</div>
               <div style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b" }}>Select a conversation to reply</div>
-              <div style={{ fontSize: "13px", color: "#64748b", textAlign: "center", maxWidth: "340px" }}>
-                Choose any customer from the list on the left to start live messaging or view their support profile.
+              <div style={{ fontSize: "13px", color: "#64748b", textAlign: "center", maxWidth: "380px" }}>
+                Choose any website customer chat from the left list to reply with full message history and quick templates.
               </div>
             </div>
           ) : (
             <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-              {/* Conversation Top Header */}
+              {/* Conversation Top Header with Inline Call/WhatsApp & Controls */}
               <div style={{ padding: "12px 18px", backgroundColor: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-                <div style={{ width: "36px", height: "36px", borderRadius: "50%", backgroundColor: "#e63b7a", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", fontWeight: "800" }}>
+                <div style={{ width: "38px", height: "38px", borderRadius: "50%", backgroundColor: "#e63b7a", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", fontWeight: "800", flexShrink: 0 }}>
                   {(selectedThread?.customerName ? selectedThread.customerName.trim().charAt(0) : "C").toUpperCase()}
                 </div>
                 <div>
-                  <div style={{ fontWeight: "800", fontSize: "13.5px", color: "#0f172a" }}>
+                  <div style={{ fontWeight: "800", fontSize: "14px", color: "#0f172a" }}>
                     {selectedThread?.customerName || selectedThread?.displayName || "Customer"}
                   </div>
-                  <div style={{ fontSize: "11px", color: "#059669", fontWeight: "700", display: "flex", alignItems: "center", gap: "6px" }}>
-                    <span style={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: "#059669", display: "inline-block" }} />
-                    {selectedThread?.customerPhone ? `Mobile: ${selectedThread.customerPhone}` : "Customer Session Active"}
+                  <div style={{ fontSize: "11.5px", color: "#059669", fontWeight: "700", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <span>
+                      <span style={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: "#059669", display: "inline-block", marginRight: "5px" }} />
+                      {selectedThread?.customerPhone ? selectedThread.customerPhone : "Website Live Chat"}
+                    </span>
+                    {selectedThread?.customerPhone && (
+                      <>
+                        <a href={`tel:${selectedThread.customerPhone}`} style={{ color: "#1d4ed8", textDecoration: "none", fontWeight: "800" }}>Call</a>
+                        <a href={`https://wa.me/880${selectedThread.customerPhone.replace(/^0+/, "")}`} target="_blank" rel="noreferrer" style={{ color: "#047857", textDecoration: "none", fontWeight: "800" }}>WhatsApp</a>
+                      </>
+                    )}
                   </div>
                 </div>
 
                 <div style={{ marginLeft: "auto", display: "flex", gap: "8px", alignItems: "center" }}>
-                  {/* Status Dropdown */}
                   <select
                     value={currentStatus}
                     onChange={e => updateThreadStatus(selectedChatId, e.target.value as any)}
-                    style={{ padding: "5px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700", backgroundColor: "#fff", cursor: "pointer" }}
+                    style={{ padding: "6px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700", backgroundColor: "#fff", cursor: "pointer" }}
                   >
                     <option value="Open">Status: Open</option>
                     <option value="Pending">Status: Pending</option>
                     <option value="Resolved">Status: Resolved</option>
                   </select>
 
-                  {/* Assign Staff */}
                   <select
                     value={assignedAgents[selectedChatId || ""] || ""}
                     onChange={e => updateAssignedAgent(selectedChatId, e.target.value)}
-                    style={{ padding: "5px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700", backgroundColor: "#fff", cursor: "pointer" }}
+                    style={{ padding: "6px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700", backgroundColor: "#fff", cursor: "pointer" }}
                   >
                     <option value="">👤 Assign Agent</option>
                     {staffList && staffList.length > 0 ? (
@@ -15194,41 +14926,41 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
 
                   <button
                     onClick={() => setSelectedChatId(null)}
-                    style={{ background: "#f1f5f9", border: "1px solid #cbd5e1", padding: "5px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer", color: "#475569" }}
+                    style={{ background: "#f1f5f9", border: "1px solid #cbd5e1", padding: "6px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer", color: "#475569" }}
                   >
                     ✕
                   </button>
                 </div>
               </div>
 
-              {/* Messages Body */}
-              <div style={{ flex: 1, overflowY: "auto", padding: "16px", display: "flex", flexDirection: "column", gap: "10px" }}>
+              {/* Wide Messages Body */}
+              <div style={{ flex: 1, overflowY: "auto", padding: "18px 22px", display: "flex", flexDirection: "column", gap: "12px" }}>
                 {chatHistory.length === 0 ? (
-                  <div style={{ textAlign: "center", marginTop: "50px", color: "#94a3b8", fontSize: "13px", fontWeight: "600" }}>No messages yet in this conversation</div>
+                  <div style={{ textAlign: "center", marginTop: "60px", color: "#94a3b8", fontSize: "13px", fontWeight: "600" }}>No messages yet in this conversation</div>
                 ) : (
                   chatHistory.map((msg, idx) => {
                     const isAdmin = msg.sender === "Admin";
                     const isImg = msg.message?.startsWith("data:image/");
                     return (
                       <div key={msg.id || idx} style={{ display: "flex", flexDirection: "column", alignItems: isAdmin ? "flex-end" : "flex-start" }}>
-                        <div style={{ fontSize: "10px", color: "#64748b", fontWeight: "700", marginBottom: "3px", padding: "0 4px" }}>
+                        <div style={{ fontSize: "10.5px", color: "#64748b", fontWeight: "700", marginBottom: "3px", padding: "0 4px" }}>
                           {isAdmin ? "You (Admin)" : (selectedThread?.customerName || "Customer")} • {formatTime(msg.createdAt)}
                         </div>
                         <div style={{
                           backgroundColor: isAdmin ? "#e63b7a" : "#ffffff",
                           color: isAdmin ? "#ffffff" : "#1e293b",
-                          padding: isImg ? "6px" : "10px 14px",
+                          padding: isImg ? "6px" : "10px 15px",
                           borderRadius: isAdmin ? "12px 2px 12px 12px" : "2px 12px 12px 12px",
-                          maxWidth: "70%",
-                          fontSize: "13px",
+                          maxWidth: "78%",
+                          fontSize: "13.5px",
                           fontWeight: "500",
-                          lineHeight: "1.5",
+                          lineHeight: "1.55",
                           border: isAdmin ? "none" : "1px solid #e2e8f0",
                           wordBreak: "break-word",
                           boxShadow: "0 1px 2px rgba(0,0,0,0.04)"
                         }}>
                           {isImg ? (
-                            <img src={msg.message} alt="Attachment" style={{ maxWidth: "200px", maxHeight: "200px", borderRadius: "6px", display: "block", objectFit: "cover" }} />
+                            <img src={msg.message} alt="Attachment" style={{ maxWidth: "240px", maxHeight: "240px", borderRadius: "6px", display: "block", objectFit: "cover" }} />
                           ) : msg.message}
                         </div>
                       </div>
@@ -15238,15 +14970,15 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
                 <div ref={chatBottomRef} />
               </div>
 
-              {/* Quick Reply / Auto Reply Templates Bar (Including Sub-Area) */}
-              <div style={{ padding: "8px 16px", backgroundColor: "#fdf2f8", borderTop: "1px solid #fbcfe8", display: "flex", gap: "8px", overflowX: "auto", alignItems: "center" }}>
+              {/* Quick Reply / Auto Reply Templates Bar */}
+              <div style={{ padding: "8px 18px", backgroundColor: "#fdf2f8", borderTop: "1px solid #fbcfe8", display: "flex", gap: "8px", overflowX: "auto", alignItems: "center" }}>
                 <span style={{ fontSize: "11px", fontWeight: "800", color: "#e63b7a", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "4px" }}>
                   ⚡ Auto Replies:
                 </span>
                 {[
-                  { label: "🚚 ডেলিভারি চার্জ ও সময় (সব এরিয়া)", text: "আসসালামু আলাইকুম। ঢাকার ভেতরে ডেলিভারি চার্জ ৭০ টাকা (১-২ দিন), সাব-এরিয়া (সাভার, গাজীপুর, কেরানীগঞ্জ, নারায়ণগঞ্জ) ১০০ টাকা (২-৩ দিন) এবং ঢাকার বাইরে ১৩০ টাকা (২-৩ দিন)। ক্যাশ অন ডেলিভারি (Cash on Delivery) সুবিধা আছে।" },
-                  { label: "💯 ১০০% অরিজিনাল কিনা", text: "জি, GlowGoodly-এর প্রতিটি পণ্য শতভাগ আসল ও অথেন্টিক। আমরা সরাসরি অফিসিয়াল ব্র্যান্ড ও অনুমোদিত সোর্স থেকে পণ্য আমদানি করি।" },
-                  { label: "💳 পেমেন্ট পদ্ধতি", text: "আমরা ক্যাশ অন ডেলিভারি (Cash on Delivery) এবং বিকাশ (bKash) পেমেন্ট সুবিধা দিচ্ছি।" },
+                  { label: "🚚 ডেলিভারি চার্জ ও সময়", text: "আসসালামু আলাইকুম। ঢাকার ভেতরে ডেলিভারি চার্জ ৭০ টাকা (১-২ দিন), সাব-এরিয়া (সাভার, গাজীপুর, কেরানীগঞ্জ, নারায়ণগঞ্জ) ১০০ টাকা (২-৩ দিন) এবং ঢাকার বাইরে ১৩০ টাকা (২-৩ দিন)। ক্যাশ অন ডেলিভারি (Cash on Delivery) সুবিধা আছে।" },
+                  { label: "💯 ১০০% অরিজিনাল", text: "জি, GlowGoodly-এর প্রতিটি পণ্য শতভাগ আসল ও অথেন্টিক। আমরা সরাসরি অফিসিয়াল ব্র্যান্ড ও অনুমোদিত সোর্স থেকে পণ্য আমদানি করি।" },
+                  { label: "💳 পেমেন্ট পদ্ধতি", text: "আমরা ক্যাশ অন ডেলিভারি (Cash on Delivery) এবং বাংলা QR পেমেন্ট সুবিধা দিচ্ছি।" },
                   { label: "📦 অর্ডার করার নিয়ম", text: "অর্ডার নিশ্চিত করতে অনুগ্রহ করে আপনার নাম, সম্পূর্ণ ঠিকানা এবং সচল মোবাইল নম্বরটি লিখে পাঠিয়ে দিন।" },
                   { label: "🌸 অর্ডার কনফার্মেশন", text: "আপনার অর্ডারটি সফলভাবে গ্রহণ করা হয়েছে। খুব শীঘ্রই আমাদের প্রতিনিধি আপনার সাথে যোগাযোগ করবেন। ধন্যবাদ!" },
                   { label: "👋 বিদায় / ধন্যবাদ", text: "GlowGoodly-এর সাথে থাকার জন্য ধন্যবাদ! আপনার আর কোনো জিজ্ঞাসা থাকলে নির্দ্বিধায় জানান।" }
@@ -15276,79 +15008,23 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
                 ))}
               </div>
 
-              {/* Reply Input Form */}
-              <form onSubmit={handleSendReply} style={{ padding: "12px 16px", backgroundColor: "#fff", borderTop: "1px solid #e2e8f0", display: "flex", gap: "10px", alignItems: "center" }}>
+              {/* Spacious Reply Input Form */}
+              <form onSubmit={handleSendReply} style={{ padding: "12px 18px", backgroundColor: "#fff", borderTop: "1px solid #e2e8f0", display: "flex", gap: "10px", alignItems: "center" }}>
                 <input
                   type="text"
                   placeholder="Type your reply to customer..."
                   value={replyText}
                   onChange={e => setReplyText(e.target.value)}
-                  style={{ flex: 1, padding: "10px 16px", borderRadius: "6px", border: "1.5px solid #cbd5e1", fontSize: "13px", fontWeight: "500", outline: "none", backgroundColor: "#ffffff", color: "#1e293b" }}
+                  style={{ flex: 1, padding: "11px 16px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13.5px", fontWeight: "500", outline: "none", backgroundColor: "#ffffff", color: "#1e293b" }}
                 />
                 <button
                   type="submit"
                   disabled={isSending || !replyText.trim()}
-                  style={{ height: "40px", padding: "0 18px", borderRadius: "6px", backgroundColor: replyText.trim() ? "#e63b7a" : "#e2e8f0", color: replyText.trim() ? "#ffffff" : "#94a3b8", border: "none", cursor: replyText.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", fontWeight: "700", fontSize: "13px" }}
+                  style={{ height: "42px", padding: "0 20px", borderRadius: "8px", backgroundColor: replyText.trim() ? "#e63b7a" : "#e2e8f0", color: replyText.trim() ? "#ffffff" : "#94a3b8", border: "none", cursor: replyText.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", fontWeight: "700", fontSize: "13px" }}
                 >
                   <Send size={15} /> Send
                 </button>
               </form>
-            </div>
-          )}
-
-          {/* Customer Dossier Drawer (Rightmost Column when thread selected) */}
-          {selectedChatId && selectedThread && (
-            <div style={{ width: "240px", flexShrink: 0, borderLeft: "1px solid #e2e8f0", backgroundColor: "#ffffff", padding: "16px", display: "flex", flexDirection: "column", gap: "16px", overflowY: "auto" }}>
-              <div>
-                <div style={{ fontSize: "11px", fontWeight: "800", color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.5px" }}>Customer Profile</div>
-                <div style={{ fontSize: "14px", fontWeight: "800", color: "#0f172a", marginTop: "4px" }}>
-                  {selectedThread.customerName || selectedThread.displayName || "Anonymous Customer"}
-                </div>
-                {selectedThread.customerPhone && (
-                  <div style={{ fontSize: "12px", color: "#2563eb", fontWeight: "700", marginTop: "2px" }}>
-                    📞 {selectedThread.customerPhone}
-                  </div>
-                )}
-                <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px", fontFamily: "monospace" }}>
-                  ID: {selectedThread.chatId}
-                </div>
-              </div>
-
-              {selectedThread.customerPhone && (
-                <div style={{ display: "flex", gap: "6px" }}>
-                  <a
-                    href={`tel:${selectedThread.customerPhone}`}
-                    style={{ flex: 1, textAlign: "center", padding: "6px 8px", borderRadius: "6px", backgroundColor: "#eff6ff", color: "#1d4ed8", fontSize: "11px", fontWeight: "800", textDecoration: "none" }}
-                  >
-                    Call Customer
-                  </a>
-                  <a
-                    href={`https://wa.me/880${selectedThread.customerPhone.replace(/^0+/, "")}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ flex: 1, textAlign: "center", padding: "6px 8px", borderRadius: "6px", backgroundColor: "#ecfdf5", color: "#047857", fontSize: "11px", fontWeight: "800", textDecoration: "none" }}
-                  >
-                    WhatsApp
-                  </a>
-                </div>
-              )}
-
-              <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "12px" }}>
-                <div style={{ fontSize: "11px", fontWeight: "800", color: "#94a3b8", textTransform: "uppercase" }}>Channel Info</div>
-                <div style={{ fontSize: "12px", color: "#334155", fontWeight: "600", marginTop: "4px" }}>
-                  🌐 GlowGoodly Storefront Chat
-                </div>
-                <div style={{ fontSize: "11px", color: "#059669", marginTop: "2px" }}>
-                  Socket.IO Active Room: <code style={{ fontSize: "10px" }}>chat_{selectedThread.chatId}</code>
-                </div>
-              </div>
-
-              <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "12px" }}>
-                <div style={{ fontSize: "11px", fontWeight: "800", color: "#94a3b8", textTransform: "uppercase" }}>Assigned Agent</div>
-                <div style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a", marginTop: "4px" }}>
-                  {assignedAgents[selectedThread.chatId] || "Unassigned"}
-                </div>
-              </div>
             </div>
           )}
         </div>
@@ -16133,44 +15809,110 @@ function PluginManagerPanel() {
 // ═══════════════════════════════════════════
 function AuditLogsPanel({ token }: { token: string | null }) {
   const [logs, setLogs] = useState<any[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState<boolean>(false);
+  const [query, setQuery] = useState<string>("");
+
+  const fetchLogs = async () => {
+    setLoadingLogs(true);
+    try {
+      const res = await fetch(`${API_BASE}/admin/audit-logs?limit=250`, {
+        headers: getAuthHeader(token),
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setLogs(Array.isArray(data) ? data : []);
+      }
+    } catch {
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchLogs = async () => {
-      try {
-        const res = await fetch(`${API_BASE}/admin/audit-logs`, {
-          headers: getAuthHeader(token)
-        });
-        if (res.ok) setLogs(await res.json());
-      } catch (e) { }
-    };
     fetchLogs();
   }, [token]);
 
+  const filteredLogs = logs.filter((l) => {
+    if (!query.trim()) return true;
+    const hay = `${l.actorEmail || l.userName || ""} ${l.actorRole || l.userRole || ""} ${l.action || ""} ${l.summary || ""} ${l.resourceType || ""}`.toLowerCase();
+    return hay.includes(query.trim().toLowerCase());
+  });
+
   return (
     <div style={{ backgroundColor: "#fff", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "24px" }}>
-      <h2 style={{ fontSize: "18px", fontWeight: "800", marginBottom: "16px" }}>🛡️ Admin Activity & Audit Logs</h2>
-      <table className="admin-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-        <thead>
-          <tr style={{ backgroundColor: "#f8fafc", textAlign: "left" }}>
-            <th style={{ padding: "10px" }}>User</th>
-            <th style={{ padding: "10px" }}>Action Perform</th>
-            <th style={{ padding: "10px" }}>Details</th>
-            <th style={{ padding: "10px" }}>IP Address</th>
-            <th style={{ padding: "10px" }}>Timestamp</th>
-          </tr>
-        </thead>
-        <tbody>
-          {logs.map((l) => (
-            <tr key={l.id} style={{ borderBottom: "1px solid #edf2f7" }}>
-              <td style={{ padding: "10px", fontWeight: "700" }}>{l.userName} ({l.userRole})</td>
-              <td style={{ padding: "10px", fontWeight: "700", color: "#e63b7a" }}>{l.action}</td>
-              <td style={{ padding: "10px" }}>{l.details}</td>
-              <td style={{ padding: "10px", fontFamily: "monospace" }}>{l.ipAddress}</td>
-              <td style={{ padding: "10px", fontSize: "11px", color: "#64748b" }}>{new Date(l.timestamp).toLocaleString()}</td>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+        <div>
+          <h2 style={{ fontSize: "18px", fontWeight: "800", margin: 0, color: "#0f172a" }}>🛡️ Security Audit Logs (SuperAdmin Only)</h2>
+          <p style={{ fontSize: "12px", color: "#64748b", margin: "4px 0 0 0" }}>
+            Tracks product CRUD, variant images, RBAC role/permission changes, status updates &amp; orders. Passwords &amp; secrets are automatically redacted.
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+          <input
+            type="text"
+            placeholder="Filter by action or user..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{ padding: "7px 12px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12.5px" }}
+          />
+          <button
+            type="button"
+            onClick={fetchLogs}
+            disabled={loadingLogs}
+            style={{ padding: "7px 14px", backgroundColor: "#0f172a", color: "#fff", border: "none", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
+          >
+            {loadingLogs ? "Loading..." : "🔄 Refresh"}
+          </button>
+        </div>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table className="admin-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "12.5px" }}>
+          <thead>
+            <tr style={{ backgroundColor: "#f8fafc", textAlign: "left", borderBottom: "2px solid #e2e8f0" }}>
+              <th style={{ padding: "10px" }}>Actor (Role)</th>
+              <th style={{ padding: "10px" }}>Action</th>
+              <th style={{ padding: "10px" }}>Resource</th>
+              <th style={{ padding: "10px" }}>Summary &amp; Redacted Details</th>
+              <th style={{ padding: "10px" }}>IP</th>
+              <th style={{ padding: "10px" }}>Timestamp</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {filteredLogs.length === 0 ? (
+              <tr>
+                <td colSpan={6} style={{ padding: "24px", textAlign: "center", color: "#94a3b8" }}>
+                  No audit events recorded yet.
+                </td>
+              </tr>
+            ) : (
+              filteredLogs.map((l) => (
+                <tr key={l.id} style={{ borderBottom: "1px solid #edf2f7" }}>
+                  <td style={{ padding: "10px", fontWeight: "700", color: "#0f172a" }}>
+                    {l.actorEmail || l.userName || "system"} <span style={{ color: "#64748b", fontWeight: "600" }}>({l.actorRole || l.userRole || "System"})</span>
+                  </td>
+                  <td style={{ padding: "10px", fontWeight: "800", color: "#e63b7a" }}>{l.action}</td>
+                  <td style={{ padding: "10px", color: "#334155", fontWeight: "600" }}>
+                    {l.resourceType || "System"}{l.resourceId ? ` (${String(l.resourceId).slice(0, 14)})` : ""}
+                  </td>
+                  <td style={{ padding: "10px", color: "#334155" }}>
+                    <div>{l.summary || ""}</div>
+                    {l.details && (
+                      <div style={{ fontSize: "10.5px", color: "#64748b", marginTop: "2px", fontFamily: "monospace" }}>
+                        {typeof l.details === "string" ? l.details : JSON.stringify(l.details)}
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ padding: "10px", fontFamily: "monospace", fontSize: "11px" }}>{l.ip || l.ipAddress || "—"}</td>
+                  <td style={{ padding: "10px", fontSize: "11px", color: "#64748b", whiteSpace: "nowrap" }}>
+                    {l.timestamp ? new Date(l.timestamp).toLocaleString() : "—"}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

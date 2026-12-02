@@ -181,15 +181,62 @@ interface QueuedCampaignEmail {
   sentAt?: string;
 }
 
-const campaignEmailQueue: QueuedCampaignEmail[] = [];
+const MARKETING_QUEUE_KEY = "MARKETING_EMAIL_QUEUE_STORED_DATA";
+let campaignEmailQueue: QueuedCampaignEmail[] = [];
+let queueHydrated = false;
 let isQueueProcessing = false;
 
-// Process campaign queue in batches with hosting rate limit protection
+async function hydrateEmailQueue(): Promise<QueuedCampaignEmail[]> {
+  if (queueHydrated) return campaignEmailQueue;
+  try {
+    const row = await prisma.setting.findUnique({ where: { key: MARKETING_QUEUE_KEY } });
+    if (row?.value) {
+      const parsed = JSON.parse(row.value);
+      if (Array.isArray(parsed)) {
+        // Recover any interrupted "sending" jobs back to "queued" on restart
+        campaignEmailQueue = parsed.map((item: any) =>
+          item.status === "sending" ? { ...item, status: "queued" } : item
+        );
+      }
+    }
+  } catch (err) {
+    console.warn("[Marketing Queue Hydrate Warning]:", err);
+  }
+  queueHydrated = true;
+  if (campaignEmailQueue.some(item => item.status === "queued" && item.attempts < item.maxAttempts)) {
+    setTimeout(processEmailQueue, 1500);
+  }
+  return campaignEmailQueue;
+}
+
+async function persistEmailQueue() {
+  try {
+    // Keep all active/failed items plus most recent 400 historical sent entries to fit MySQL TEXT bounds safely
+    const active = campaignEmailQueue.filter(i => i.status !== "sent");
+    const sent = campaignEmailQueue.filter(i => i.status === "sent").slice(-400);
+    const trimmed = [...sent, ...active];
+    await prisma.setting.upsert({
+      where: { key: MARKETING_QUEUE_KEY },
+      update: { value: JSON.stringify(trimmed) },
+      create: { key: MARKETING_QUEUE_KEY, value: JSON.stringify(trimmed) }
+    });
+  } catch (err) {
+    console.warn("[Marketing Queue Persist Warning]:", err);
+  }
+}
+
+// Recover pending queue jobs upon backend startup
+setTimeout(() => {
+  hydrateEmailQueue().catch(() => {});
+}, 1000);
+
+// Process campaign queue in batches with hosting rate limit protection & DB persistence
 async function processEmailQueue() {
   if (isQueueProcessing) return;
   isQueueProcessing = true;
 
   try {
+    await hydrateEmailQueue();
     const pending = campaignEmailQueue.filter(item => item.status === "queued" && item.attempts < item.maxAttempts);
     if (pending.length === 0) {
       isQueueProcessing = false;
@@ -199,8 +246,22 @@ async function processEmailQueue() {
     // Process in batches of 5
     const batch = pending.slice(0, 5);
     for (const item of batch) {
+      // Duplicate protection: skip if already sent for this campaignId + email
+      const alreadySent = campaignEmailQueue.some(
+        existing => existing.id !== item.id &&
+          existing.campaignId === item.campaignId &&
+          existing.toEmail.toLowerCase() === item.toEmail.toLowerCase() &&
+          existing.status === "sent"
+      );
+      if (alreadySent) {
+        item.status = "sent";
+        item.sentAt = item.sentAt || new Date().toISOString();
+        continue;
+      }
+
       item.status = "sending";
       item.attempts += 1;
+      await persistEmailQueue();
 
       try {
         const snap = await db.collection("email_campaigns").doc(item.campaignId).get();
@@ -219,12 +280,16 @@ async function processEmailQueue() {
 
           item.status = "sent";
           item.sentAt = new Date().toISOString();
+          item.lastError = undefined;
 
           await db.collection("email_campaigns").doc(item.campaignId).update({
             sentCount: (campaignData.sentCount || 0) + 1,
             status: "Completed",
             lastSentAt: new Date().toISOString()
           }).catch(() => {});
+        } else {
+          item.status = "failed";
+          item.lastError = "Campaign record no longer exists";
         }
       } catch (err: any) {
         item.status = item.attempts >= item.maxAttempts ? "failed" : "queued";
@@ -240,11 +305,12 @@ async function processEmailQueue() {
         }
       }
 
+      await persistEmailQueue();
       await new Promise(r => setTimeout(r, 400));
     }
   } finally {
     isQueueProcessing = false;
-    const remaining = campaignEmailQueue.some(item => item.status === "queued");
+    const remaining = campaignEmailQueue.some(item => item.status === "queued" && item.attempts < item.maxAttempts);
     if (remaining) {
       setTimeout(processEmailQueue, 1000);
     }
@@ -399,11 +465,21 @@ router.post("/admin/campaigns/:id/send", authenticateJWT as any, requireRole(["S
       return res.status(400).json({ error: "No eligible recipients found for this audience segment" });
     }
 
+    await hydrateEmailQueue();
+    const cId = String(req.params.id);
+    const existingSet = new Set(
+      campaignEmailQueue
+        .filter(item => item.campaignId === cId && (item.status === "queued" || item.status === "sending" || item.status === "sent"))
+        .map(item => item.toEmail.toLowerCase())
+    );
+
     const now = new Date().toISOString();
+    let enqueuedCount = 0;
     for (const r of recipients) {
+      if (existingSet.has(r.email.toLowerCase())) continue;
       campaignEmailQueue.push({
         id: `queue_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-        campaignId: String(req.params.id),
+        campaignId: cId,
         toEmail: r.email,
         recipientName: r.name,
         subject: campaign.subject || campaign.title,
@@ -412,20 +488,27 @@ router.post("/admin/campaigns/:id/send", authenticateJWT as any, requireRole(["S
         maxAttempts: 3,
         queuedAt: now
       });
+      enqueuedCount++;
     }
 
+    await persistEmailQueue();
+
     await campaignDoc.ref.update({
-      status: "Processing",
+      status: enqueuedCount > 0 ? "Processing" : "Completed",
       totalRecipients: recipients.length,
       startedAt: now
     });
 
-    setImmediate(processEmailQueue);
+    if (enqueuedCount > 0) {
+      setImmediate(processEmailQueue);
+    }
 
     res.json({
       success: true,
-      message: `Successfully queued ${recipients.length} campaign emails for background delivery via hosting SMTP!`,
-      recipientCount: recipients.length
+      message: enqueuedCount > 0
+        ? `Successfully queued ${enqueuedCount} campaign emails for background delivery via hosting SMTP!`
+        : `All ${recipients.length} recipients were already queued or delivered for this campaign.`,
+      recipientCount: enqueuedCount
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -435,6 +518,7 @@ router.post("/admin/campaigns/:id/send", authenticateJWT as any, requireRole(["S
 // GET /api/marketing/admin/email-queue
 router.get("/admin/email-queue", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    await hydrateEmailQueue();
     const queuedCount = campaignEmailQueue.filter(i => i.status === "queued").length;
     const sendingCount = campaignEmailQueue.filter(i => i.status === "sending").length;
     const sentCount = campaignEmailQueue.filter(i => i.status === "sent").length;
@@ -456,15 +540,18 @@ router.get("/admin/email-queue", authenticateJWT as any, requireRole(["SuperAdmi
 // POST /api/marketing/admin/email-queue/retry
 router.post("/admin/email-queue/retry", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    await hydrateEmailQueue();
     let resetCount = 0;
     for (const item of campaignEmailQueue) {
       if (item.status === "failed") {
         item.status = "queued";
         item.attempts = 0;
+        item.lastError = undefined;
         resetCount++;
       }
     }
     if (resetCount > 0) {
+      await persistEmailQueue();
       setImmediate(processEmailQueue);
     }
     res.json({ success: true, message: `Re-queued ${resetCount} failed emails for retry` });

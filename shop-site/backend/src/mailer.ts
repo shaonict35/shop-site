@@ -3,13 +3,53 @@ import fs from "fs";
 import path from "path";
 import db from "./firebase";
 
+const extractSenderEmail = (fromAddress?: string, fallbackUser?: string) => {
+  const match = (fromAddress || "").match(/<([^>]+)>/);
+  return (match?.[1] || fallbackUser || "support@glowgoodly.com").trim();
+};
+
+const buildMessageId = (prefix: string, senderEmail: string) => {
+  const domain = (senderEmail.split("@")[1] || "glowgoodly.com").trim();
+  const nonce = Math.random().toString(36).slice(2, 8);
+  return `<${prefix}-${Date.now()}-${nonce}@${domain}>`;
+};
+
+const wrapHtmlDocument = (title: string, innerHtml: string) => `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  ${innerHtml}
+</body>
+</html>`;
+
+const htmlToPlainText = (html: string) =>
+  html
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h1|h2|h3|h4|tr|li)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&copy;/gi, "(c)")
+    .replace(/&amp;/gi, "&")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+
+const sanitizeSubject = (subject: string) =>
+  subject.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").replace(/!{2,}/g, "!").trim();
+
 // Helper to get active SMTP configuration (checks database settings first, then falls back to process.env)
 export const getActiveSmtpConfig = async () => {
   let host = process.env.SMTP_HOST || "mail.glowgoodly.com";
   let port = parseInt(process.env.SMTP_PORT || "465", 10);
   let user = process.env.SMTP_USER || "support@glowgoodly.com";
   let pass = process.env.SMTP_PASS || "";
-  let fromAddress = process.env.SMTP_FROM_EMAIL || `"GlowGoodly Official" <${user}>`;
+  let fromAddress = process.env.SMTP_FROM_EMAIL || process.env.MAIL_FROM || `"GlowGoodly Official" <${user}>`;
 
   try {
     if (db) {
@@ -20,7 +60,7 @@ export const getActiveSmtpConfig = async () => {
         if (data?.key === "SMTP_PORT" && data.value) port = parseInt(data.value.trim(), 10) || 465;
         if (data?.key === "SMTP_USER" && data.value) user = data.value.trim();
         if (data?.key === "SMTP_PASS" && data.value) pass = data.value.trim();
-        if (data?.key === "SMTP_FROM_EMAIL" && data.value) fromAddress = data.value.trim();
+        if ((data?.key === "SMTP_FROM_EMAIL" || data?.key === "MAIL_FROM") && data.value) fromAddress = data.value.trim();
       });
     }
   } catch (err) {
@@ -64,32 +104,38 @@ export async function testSmtpConnection(testRecipient: string, customConfig?: {
   await transporter.verify();
 
   // 2. Send test verification email
-  const from = active.fromAddress || `"GlowGoodly System Test" <${active.user || "support@glowgoodly.com"}>`;
-  const info = await transporter.sendMail({
-    from,
-    to: testRecipient,
-    subject: "✅ GlowGoodly Hosting SMTP Connection Successful!",
-    html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+  const senderEmail = extractSenderEmail(active.fromAddress, active.user);
+  const from = active.fromAddress || `"GlowGoodly Support" <${senderEmail}>`;
+  const testHtml = wrapHtmlDocument("GlowGoodly SMTP Verification", `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
         <div style="background: linear-gradient(135deg, #059669, #10b981); padding: 24px; text-align: center; color: #ffffff;">
-          <h2 style="margin: 0; font-size: 22px;">⚡ SMTP Connection Verified</h2>
-          <p style="margin: 6px 0 0 0; font-size: 14px; opacity: 0.95;">GlowGoodly Hosting Email Gateway is working perfectly!</p>
+          <h2 style="margin: 0; font-size: 22px;">GlowGoodly SMTP Connection Verified</h2>
+          <p style="margin: 6px 0 0 0; font-size: 14px; opacity: 0.95;">Your store email gateway is configured cleanly.</p>
         </div>
         <div style="padding: 24px; color: #334155; line-height: 1.6;">
           <p>Hello Admin,</p>
-          <p>This is a test email confirming that your <strong>Hosting SMTP configuration</strong> is successfully linked and operational.</p>
+          <p>This message confirms that your hosting SMTP configuration is linked and operational.</p>
           <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; padding: 14px; border-radius: 8px; font-size: 13px;">
             <p style="margin: 4px 0;"><strong>SMTP Host:</strong> ${active.host}</p>
             <p style="margin: 4px 0;"><strong>SMTP Port:</strong> ${active.port} (${active.port === 465 ? "SSL" : "TLS"})</p>
-            <p style="margin: 4px 0;"><strong>User / Sender:</strong> ${active.user}</p>
-            <p style="margin: 4px 0;"><strong>Handshake Time:</strong> ${new Date().toLocaleString()}</p>
+            <p style="margin: 4px 0;"><strong>Sender Mailbox:</strong> ${senderEmail}</p>
+            <p style="margin: 4px 0;"><strong>Verified At:</strong> ${new Date().toISOString()}</p>
           </div>
           <p style="margin-top: 16px; font-size: 13px; color: #059669; font-weight: bold;">
-            Customer purchase invoice receipts will now be delivered automatically from this hosting mailbox.
+            Customer receipts and account emails will now send from this authenticated mailbox.
           </p>
         </div>
       </div>
-    `
+    `);
+  const info = await transporter.sendMail({
+    from,
+    to: testRecipient,
+    replyTo: senderEmail,
+    messageId: buildMessageId("smtp-test", senderEmail),
+    envelope: { from: senderEmail, to: [testRecipient] },
+    subject: "GlowGoodly Hosting SMTP Connection Verified",
+    text: htmlToPlainText(testHtml),
+    html: testHtml,
   });
 
   return info;
@@ -102,10 +148,11 @@ export async function sendWelcomeUserEmail(toEmail: string, name: string, tempPa
   try {
     const config = await getActiveSmtpConfig();
     const transporter = getTransporter(config);
-    const fromAddress = config.fromAddress || `"GlowGoodly Support" <${config.user || "support@glowgoodly.com"}>`;
+    const senderEmail = extractSenderEmail(config.fromAddress, config.user);
+    const fromAddress = config.fromAddress || `"GlowGoodly Support" <${senderEmail}>`;
 
-    const htmlContent = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+    const htmlContent = wrapHtmlDocument("Your GlowGoodly Account Access", `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
         <div style="background: linear-gradient(135deg, #e63b7a, #ff758c); padding: 24px; text-align: center; color: #ffffff;">
           <h1 style="margin: 0; font-size: 24px; font-weight: 800;">GlowGoodly Portal Access</h1>
           <p style="margin-top: 6px; font-size: 14px; opacity: 0.9;">Welcome to the GlowGoodly Team</p>
@@ -127,21 +174,20 @@ export async function sendWelcomeUserEmail(toEmail: string, name: string, tempPa
           </div>
         </div>
         <div style="background-color: #f1f5f9; padding: 16px; text-align: center; font-size: 12px; color: #64748b;">
-          &copy; 2026 GlowGoodly Bangladesh. All rights reserved. | Contact: support@glowgoodly.com
+          &copy; 2026 GlowGoodly Bangladesh. All rights reserved. | Contact: ${senderEmail}
         </div>
       </div>
-    `;
+    `);
 
     await transporter.sendMail({
       from: fromAddress,
       to: toEmail,
-      subject: "🔑 Your GlowGoodly Account Login Credentials",
+      replyTo: senderEmail,
+      messageId: buildMessageId("staff-welcome", senderEmail),
+      envelope: { from: senderEmail, to: [toEmail] },
+      subject: "Your GlowGoodly Staff Portal Access",
+      text: htmlToPlainText(htmlContent),
       html: htmlContent,
-      replyTo: config.user || "support@glowgoodly.com",
-      headers: {
-        "X-Mailer": "Nodemailer GlowGoodly Engine",
-        "X-Priority": "1 (Highest)"
-      }
     });
 
     console.log(`Welcome email successfully sent to ${toEmail}`);
@@ -157,11 +203,12 @@ export async function sendAdminInviteActivationEmail(toEmail: string, name: stri
   try {
     const config = await getActiveSmtpConfig();
     const transporter = getTransporter(config);
-    const fromAddress = config.fromAddress || `"GlowGoodly Official" <${config.user || "support@glowgoodly.com"}>`;
+    const senderEmail = extractSenderEmail(config.fromAddress, config.user);
+    const fromAddress = config.fromAddress || `"GlowGoodly Official" <${senderEmail}>`;
     const activationUrl = `https://shop.glowgoodly.com/valobasa?action=activate&token=${activationToken}`;
 
-    const htmlContent = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+    const htmlContent = wrapHtmlDocument("Activate Your GlowGoodly Staff Account", `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
         <div style="background: linear-gradient(135deg, #7c3aed, #9333ea); padding: 26px; text-align: center; color: #ffffff;">
           <h1 style="margin: 0; font-size: 22px; font-weight: 800;">GlowGoodly Staff Invitation</h1>
           <p style="margin-top: 6px; font-size: 13.5px; opacity: 0.95;">Welcome to the GlowGoodly Administration Team</p>
@@ -192,14 +239,17 @@ export async function sendAdminInviteActivationEmail(toEmail: string, name: stri
           &copy; 2026 GlowGoodly Bangladesh • Security Administration
         </div>
       </div>
-    `;
+    `);
 
     return await transporter.sendMail({
       from: fromAddress,
       to: toEmail,
-      subject: "🛡️ Activate Your GlowGoodly Staff Account",
+      replyTo: senderEmail,
+      messageId: buildMessageId("staff-invite", senderEmail),
+      envelope: { from: senderEmail, to: [toEmail] },
+      subject: "Activate Your GlowGoodly Staff Account",
+      text: htmlToPlainText(htmlContent),
       html: htmlContent,
-      headers: { "X-Mailer": "GlowGoodly Staff Auth Mailer", "X-Priority": "1 (Highest)" }
     });
   } catch (err) {
     console.error("Failed to send staff activation email:", err);
@@ -213,22 +263,23 @@ export async function sendCustomerSignupWelcomeEmail(toEmail: string, name: stri
   try {
     const config = await getActiveSmtpConfig();
     const transporter = getTransporter(config);
-    const fromAddress = config.fromAddress || `"GlowGoodly" <${config.user || "support@glowgoodly.com"}>`;
+    const senderEmail = extractSenderEmail(config.fromAddress, config.user);
+    const fromAddress = config.fromAddress || `"GlowGoodly" <${senderEmail}>`;
     const loginUrl = `https://shop.glowgoodly.com/login`;
 
-    const htmlContent = `
-      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+    const htmlContent = wrapHtmlDocument("Welcome to GlowGoodly", `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 20px auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
         <div style="background: linear-gradient(135deg, #e63b7a 0%, #be185d 100%); padding: 28px 24px; text-align: center; color: #ffffff;">
           <h1 style="margin: 0; font-size: 26px; font-weight: 900; letter-spacing: 1px;">GLOWGOODLY</h1>
-          <p style="margin: 6px 0 0 0; font-size: 14px; font-weight: 600; opacity: 0.95;">Welcome to the World of Authentic Beauty</p>
+          <p style="margin: 6px 0 0 0; font-size: 14px; font-weight: 600; opacity: 0.95;">Authentic Cosmetics & Skincare</p>
         </div>
         <div style="padding: 28px 24px; color: #334155;">
-          <h2 style="font-size: 18px; color: #0f172a; margin-top: 0;">Welcome, ${name || "Valued Customer"}! ✨</h2>
+          <h2 style="font-size: 18px; color: #0f172a; margin-top: 0;">Welcome, ${name || "Valued Customer"}</h2>
           <p style="font-size: 14px; line-height: 1.6; color: #475569;">
-            We're thrilled to have you join the GlowGoodly family! Your account has been registered with <strong>${toEmail}</strong>.
+            Thank you for registering at GlowGoodly Bangladesh. Your account has been created with <strong>${toEmail}</strong>.
           </p>
           <p style="font-size: 14px; line-height: 1.6; color: #475569;">
-            Discover over 15,000+ 100% genuine cosmetics, premium skincare routines, and exclusive member discounts.
+            You can now browse genuine cosmetics, track your orders in real time, and manage delivery preferences in your account dashboard.
           </p>
           <div style="text-align: center; margin: 26px 0;">
             <a href="${loginUrl}" style="background-color: #e63b7a; color: #ffffff; padding: 13px 32px; text-decoration: none; border-radius: 8px; font-weight: 900; font-size: 13.5px; display: inline-block; text-transform: uppercase;">
@@ -236,21 +287,24 @@ export async function sendCustomerSignupWelcomeEmail(toEmail: string, name: stri
             </a>
           </div>
           <p style="font-size: 12.5px; color: #64748b; line-height: 1.5; text-align: center;">
-            Need beauty advice or help with an order? Reach our team anytime at <a href="mailto:support@glowgoodly.com" style="color: #e63b7a; text-decoration: none;">support@glowgoodly.com</a> or WhatsApp <strong>+8801609013011</strong>.
+            Need beauty advice or help with an order? Reach our team anytime at <a href="mailto:${senderEmail}" style="color: #e63b7a; text-decoration: none;">${senderEmail}</a> or WhatsApp <strong>+8801609013011</strong>.
           </p>
         </div>
         <div style="background-color: #f8fafc; padding: 16px; text-align: center; font-size: 11.5px; color: #64748b; border-top: 1px solid #e2e8f0;">
-          &copy; 2026 GlowGoodly Bangladesh • 100% Authentic Cosmetics & Skincare
+          &copy; 2026 GlowGoodly Bangladesh • 1162 East Monipur, Mirpur-2, Dhaka-1216
         </div>
       </div>
-    `;
+    `);
 
     return await transporter.sendMail({
       from: fromAddress,
       to: toEmail,
-      subject: "✨ Welcome to GlowGoodly! 100% Authentic Beauty Awaits",
+      replyTo: senderEmail,
+      messageId: buildMessageId("welcome", senderEmail),
+      envelope: { from: senderEmail, to: [toEmail] },
+      subject: "Welcome to GlowGoodly - Your Account Is Ready",
+      text: htmlToPlainText(htmlContent),
       html: htmlContent,
-      headers: { "X-Mailer": "GlowGoodly Welcome Engine", "X-Priority": "3 (Normal)" }
     });
   } catch (err) {
     console.error("Failed to send customer signup welcome email:", err);
@@ -492,7 +546,7 @@ Warehouse: 1162, East Monipur, Mirpur-2, Dhaka-1216, Bangladesh
       subject: `Order Receipt #${order.orderNumber} - GlowGoodly`,
       text: plainTextReceipt,
       html: htmlContent,
-      replyTo: "support@glowgoodly.com",
+      replyTo: senderEmail,
       sender: senderEmail,
       messageId: messageId,
       attachments: attachments.length > 0 ? attachments : undefined,
@@ -500,18 +554,6 @@ Warehouse: 1162, East Monipur, Mirpur-2, Dhaka-1216, Bangladesh
       envelope: {
         from: senderEmail,
         to: hasValidCustomerEmail ? [customerEmail, storeSupportEmail] : [storeSupportEmail]
-      },
-      headers: {
-        "X-Mailer": "GlowGoodly Hosting Mailer 2.0",
-        "X-Priority": "3 (Normal)",
-        "Importance": "Normal",
-        "Auto-Submitted": "auto-generated",
-        "Precedence": "bulk",
-        "X-Auto-Response-Suppress": "All",
-        "Feedback-ID": "order-receipt:glowgoodly:transactional",
-        "List-Unsubscribe": "<mailto:support@glowgoodly.com?subject=Unsubscribe>",
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-        "Return-Path": senderEmail
       }
     };
 
@@ -548,8 +590,8 @@ GlowGoodly Team
 https://glowgoodly.com
     `.trim();
 
-    const htmlContent = `
-      <div style="font-family: Arial, sans-serif; max-width: 580px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
+    const htmlContent = wrapHtmlDocument(`GlowGoodly Verification Code: ${otpCode}`, `
+      <div style="font-family: Arial, sans-serif; max-width: 580px; margin: 20px auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
         <div style="background: linear-gradient(135deg, #e63b7a 0%, #be185d 100%); padding: 24px; text-align: center; color: #ffffff;">
           <h1 style="margin: 0; font-size: 24px; font-weight: 800; letter-spacing: 1px;">GLOWGOODLY</h1>
           <p style="margin-top: 6px; font-size: 14px; opacity: 0.95;">Account Security & Email Verification</p>
@@ -573,23 +615,21 @@ https://glowgoodly.com
         </div>
         <div style="background-color: #f8fafc; padding: 16px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0;">
           &copy; 2026 GlowGoodly Bangladesh • 100% Authentic Cosmetics & Skincare<br/>
-          Support Hotline: +8801609013011 | Email: support@glowgoodly.com
+          Support Hotline: +8801609013011 | Email: ${senderEmail}
         </div>
       </div>
-    `;
+    `);
 
-    console.log(`[OTP Mailer] Sending verification OTP ${otpCode} to ${toEmail}...`);
+    console.log(`[OTP Mailer] Sending verification OTP to ${toEmail}...`);
     const info = await transporter.sendMail({
       from: fromAddress,
       to: toEmail,
-      subject: `🔑 ${otpCode} is your GlowGoodly verification code`,
+      subject: `GlowGoodly Verification Code: ${otpCode}`,
       text: plainText,
       html: htmlContent,
-      replyTo: "support@glowgoodly.com",
-      headers: {
-        "X-Mailer": "GlowGoodly Auth OTP Engine",
-        "X-Priority": "1 (Highest)"
-      }
+      replyTo: senderEmail,
+      messageId: buildMessageId("otp", senderEmail),
+      envelope: { from: senderEmail, to: [toEmail] },
     });
 
     console.log(`[OTP Mailer] Verification OTP sent successfully! Message ID: ${info.messageId}`);
@@ -621,10 +661,13 @@ export async function sendMarketingCampaignEmail(
 ) {
   const config = await getActiveSmtpConfig();
   const transporter = getTransporter(config);
-  const fromAddress = config.fromAddress || `"GlowGoodly Official" <${config.user || "support@glowgoodly.com"}>`;
+  const senderEmail = extractSenderEmail(config.fromAddress, config.user);
+  const fromAddress = config.fromAddress || `"GlowGoodly Official" <${senderEmail}>`;
   const ctaUrl = campaign.ctaUrl || "https://shop.glowgoodly.com";
   const ctaText = campaign.ctaText || "SHOP SPECIAL OFFERS";
   const unsubscribeUrl = `https://shop.glowgoodly.com/unsubscribe?email=${encodeURIComponent(toEmail)}&token=${unsubscribeToken || "direct"}`;
+  const cleanSubject = sanitizeSubject(campaign.subject || campaign.title || "GlowGoodly Update");
+  const plainTextCampaign = `${campaign.heading}\n\n${campaign.description}\n\n${ctaText}: ${ctaUrl}\n\nGlowGoodly Bangladesh • 1162 East Monipur, Mirpur-2, Dhaka-1216\nUnsubscribe: ${unsubscribeUrl}`;
 
   const htmlContent = `
     <!DOCTYPE html>
@@ -682,10 +725,13 @@ export async function sendMarketingCampaignEmail(
   return await transporter.sendMail({
     from: fromAddress,
     to: toEmail,
-    subject: campaign.subject || campaign.title,
+    replyTo: senderEmail,
+    messageId: buildMessageId("campaign", senderEmail),
+    envelope: { from: senderEmail, to: [toEmail] },
+    subject: cleanSubject,
+    text: plainTextCampaign,
     html: htmlContent,
     headers: {
-      "X-Mailer": "GlowGoodly Campaign Engine 2.0",
       "List-Unsubscribe": `<${unsubscribeUrl}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"
     }
@@ -703,7 +749,8 @@ export async function sendAbandonedCartReminderEmail(
 ) {
   const config = await getActiveSmtpConfig();
   const transporter = getTransporter(config);
-  const fromAddress = config.fromAddress || `"GlowGoodly" <${config.user || "support@glowgoodly.com"}>`;
+  const senderEmail = extractSenderEmail(config.fromAddress, config.user);
+  const fromAddress = config.fromAddress || `"GlowGoodly" <${senderEmail}>`;
   const cartUrl = "https://shop.glowgoodly.com/cart";
   const unsubscribeUrl = `https://shop.glowgoodly.com/unsubscribe?email=${encodeURIComponent(toEmail)}`;
 
@@ -714,16 +761,16 @@ export async function sendAbandonedCartReminderEmail(
     </div>
   `).join("");
 
-  const htmlContent = `
+  const htmlContent = wrapHtmlDocument("Complete Your GlowGoodly Order", `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
       <div style="background: linear-gradient(135deg, #e63b7a 0%, #be185d 100%); padding: 24px; text-align: center; color: #ffffff;">
         <h1 style="margin: 0; font-size: 24px; font-weight: 900; letter-spacing: 1px;">GLOWGOODLY</h1>
-        <p style="margin: 4px 0 0 0; font-size: 13.5px; opacity: 0.95;">Did you forget something in your bag?</p>
+        <p style="margin: 4px 0 0 0; font-size: 13.5px; opacity: 0.95;">Your shopping bag items are saved</p>
       </div>
       <div style="padding: 26px 24px; color: #334155;">
-        <h2 style="font-size: 18px; color: #0f172a; margin-top: 0;">Hello ${customerName || "Beauty Enthusiast"},</h2>
+        <h2 style="font-size: 18px; color: #0f172a; margin-top: 0;">Hello ${customerName || "Valued Customer"},</h2>
         <p style="font-size: 14px; line-height: 1.6; color: #475569;">
-          We noticed you left some authentic beauty favorites in your shopping bag. Your reserved items are waiting for you:
+          You left the following items in your GlowGoodly shopping bag:
         </p>
         <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 18px; margin: 18px 0;">
           ${itemsHtml}
@@ -734,21 +781,30 @@ export async function sendAbandonedCartReminderEmail(
         </div>
         <div style="text-align: center; margin: 26px 0;">
           <a href="${cartUrl}" style="background-color: #f02c69; color: #ffffff; padding: 13px 34px; text-decoration: none; border-radius: 8px; font-weight: 900; font-size: 13.5px; display: inline-block; letter-spacing: 0.5px; text-transform: uppercase;">
-            COMPLETE YOUR ORDER
+            VIEW SHOPPING BAG
           </a>
         </div>
       </div>
-      <div style="background-color: #f8fafc; padding: 14px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0;">
-        <a href="${unsubscribeUrl}" style="color: #94a3b8; text-decoration: underline;">Unsubscribe from reminder emails</a>
+      <div style="background-color: #f8fafc; padding: 14px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0;">
+        GlowGoodly Bangladesh · 1162 East Monipur, Mirpur-2, Dhaka-1216<br/>
+        <a href="${unsubscribeUrl}" style="color: #64748b; text-decoration: underline;">Unsubscribe from reminder emails</a>
       </div>
     </div>
-  `;
+  `);
 
   return await transporter.sendMail({
     from: fromAddress,
     to: toEmail,
-    subject: "💄 Your GlowGoodly shopping bag misses you! Complete your order",
-    html: htmlContent
+    replyTo: senderEmail,
+    messageId: buildMessageId("cart-reminder", senderEmail),
+    envelope: { from: senderEmail, to: [toEmail] },
+    subject: "Items saved in your GlowGoodly shopping bag",
+    text: htmlToPlainText(htmlContent) + `\n\nView bag: ${cartUrl}\nUnsubscribe: ${unsubscribeUrl}`,
+    html: htmlContent,
+    headers: {
+      "List-Unsubscribe": `<${unsubscribeUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"
+    }
   });
 }
 

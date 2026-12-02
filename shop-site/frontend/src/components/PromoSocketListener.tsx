@@ -33,57 +33,12 @@ export default function PromoSocketListener() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const socket: Socket = io(API_ROOT, {
-      transports: ["polling", "websocket"],   // polling first (more reliable), upgrade if possible
-      reconnection: true,
-      reconnectionAttempts: 3,               // max 3 retries — no infinite spam
-      reconnectionDelay: 5000,               // 5s between retries
-      reconnectionDelayMax: 15000,           // max 15s
-      timeout: 8000,
-    });
-
-    socket.on("connect", () => {
-      if (process.env.NODE_ENV === "development") {
-        console.log("⚡ Connected to GlowGoodly Socket.io Promo Server");
-      }
-    });
-
-    socket.on("connect_error", () => {
-      // Silently suppress — backend may not be running locally
-    });
-
-    socket.on("reconnect_failed", () => {
-      socket.disconnect(); // Stop after max attempts
-    });
-
-    socket.on("promo:message", (data: PromoData) => {
-      if (data && data.title) {
-        setPromo(data);
-      }
-    });
-
-    socket.on("promo:clear", (data?: { id?: string }) => {
-      if (!data || !data.id) {
-        setPromo(null);
-      } else {
-        setPromo((curr) => (curr && curr.id === data.id ? null : curr));
-      }
-    });
-
-    const handleSync = (data?: any) => {
-      try {
-        clearAllCache();
-        triggerGlobalDataSync();
-      } catch (e) {
-        console.warn("Socket sync trigger error:", e);
-      }
-    };
-
-    socket.on("storefront:updated", handleSync);
-    socket.on("data:sync", handleSync);
-    socket.on("glowgoodly:data-sync", handleSync);
-    socket.on("content_updated", handleSync);
-    socket.on("data_sync", handleSync);
+    let isUnmounted = false;
+    let socket: Socket | null = null;
+    let handlePageHide: (() => void) | null = null;
+    let handlePageShow: ((e: PageTransitionEvent) => void) | null = null;
+    let handleFreeze: (() => void) | null = null;
+    let handleResume: (() => void) | null = null;
 
     const handleTestPromo = (e: any) => {
       if (e.detail) {
@@ -92,49 +47,119 @@ export default function PromoSocketListener() {
     };
     window.addEventListener("gg_test_promo", handleTestPromo);
 
-    // ── BFCache (Back-Forward Cache) and Page Lifecycle Handling ──
-    const handlePageHide = () => {
+    const handleSync = () => {
       try {
-        socket.disconnect();
-      } catch (_) {}
+        clearAllCache();
+        triggerGlobalDataSync();
+      } catch (e) {
+        console.warn("Socket sync trigger error:", e);
+      }
     };
 
-    const handlePageShow = (e: PageTransitionEvent) => {
-      try {
-        if (e.persisted && !socket.connected) {
-          socket.connect();
+    const connectTimer = setTimeout(() => {
+      if (isUnmounted) return;
+      socket = io(API_ROOT, {
+        transports: ["polling", "websocket"],   // polling first (more reliable), upgrade if possible
+        reconnection: true,
+        reconnectionAttempts: 3,               // max 3 retries — no infinite spam
+        reconnectionDelay: 5000,               // 5s between retries
+        reconnectionDelayMax: 15000,           // max 15s
+        timeout: 8000,
+      });
+
+      socket.on("connect", () => {
+        if (process.env.NODE_ENV === "development") {
+          console.log("⚡ Connected to GlowGoodly Socket.io Promo Server");
         }
-      } catch (_) {}
-    };
+      });
 
-    const handleFreeze = () => {
-      try {
-        socket.disconnect();
-      } catch (_) {}
-    };
+      socket.on("connect_error", () => {
+        // Silently suppress — backend may not be running locally
+      });
 
-    const handleResume = () => {
-      try {
-        if (!socket.connected) {
-          socket.connect();
+      socket.on("reconnect_failed", () => {
+        socket?.disconnect(); // Stop after max attempts
+      });
+
+      socket.on("promo:message", (data: PromoData) => {
+        if (data && data.title) {
+          setPromo(data);
         }
-      } catch (_) {}
-    };
+      });
 
-    window.addEventListener("pagehide", handlePageHide);
-    window.addEventListener("pageshow", handlePageShow);
-    document.addEventListener("freeze", handleFreeze);
-    document.addEventListener("resume", handleResume);
+      socket.on("promo:clear", (data?: { id?: string }) => {
+        if (!data || !data.id) {
+          setPromo(null);
+        } else {
+          setPromo((curr) => (curr && curr.id === data.id ? null : curr));
+        }
+      });
+
+      socket.on("storefront:updated", handleSync);
+      socket.on("data:sync", handleSync);
+      socket.on("glowgoodly:data-sync", handleSync);
+      socket.on("content_updated", handleSync);
+      socket.on("data_sync", handleSync);
+
+      // ── BFCache (Back-Forward Cache) and Page Lifecycle Handling ──
+      handlePageHide = () => {
+        try {
+          if (socket?.connected) socket.disconnect();
+        } catch (_) {}
+      };
+
+      handlePageShow = (e: PageTransitionEvent) => {
+        try {
+          if (e.persisted && socket && !socket.connected) {
+            socket.connect();
+          }
+        } catch (_) {}
+      };
+
+      handleFreeze = () => {
+        try {
+          if (socket?.connected) socket.disconnect();
+        } catch (_) {}
+      };
+
+      handleResume = () => {
+        try {
+          if (socket && !socket.connected) {
+            socket.connect();
+          }
+        } catch (_) {}
+      };
+
+      window.addEventListener("pagehide", handlePageHide);
+      window.addEventListener("pageshow", handlePageShow);
+      document.addEventListener("freeze", handleFreeze);
+      document.addEventListener("resume", handleResume);
+    }, 250);
 
     return () => {
-      try {
-        socket.disconnect();
-      } catch (_) {}
+      isUnmounted = true;
+      clearTimeout(connectTimer);
       window.removeEventListener("gg_test_promo", handleTestPromo);
-      window.removeEventListener("pagehide", handlePageHide);
-      window.removeEventListener("pageshow", handlePageShow);
-      document.removeEventListener("freeze", handleFreeze);
-      document.removeEventListener("resume", handleResume);
+      if (handlePageHide) window.removeEventListener("pagehide", handlePageHide);
+      if (handlePageShow) window.removeEventListener("pageshow", handlePageShow);
+      if (handleFreeze) document.removeEventListener("freeze", handleFreeze);
+      if (handleResume) document.removeEventListener("resume", handleResume);
+      if (socket) {
+        socket.off();
+        if (socket.connected) {
+          try { socket.disconnect(); } catch (_) {}
+        } else {
+          try {
+            if (socket.io?.opts) socket.io.opts.reconnection = false;
+            const s = socket;
+            const safeClose = () => {
+              try { s.disconnect(); } catch (_) {}
+            };
+            socket.once("connect", safeClose);
+            socket.once("connect_error", safeClose);
+          } catch (_) {}
+        }
+      }
     };
   }, []);
 

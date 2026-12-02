@@ -3,12 +3,15 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import db, { invalidatePrismaCache } from "../firebase";
 import { PrismaClient } from "@prisma/client";
-import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middleware/auth";
+import { authenticateJWT, requireRole, requirePermission, AuthenticatedRequest, isTokenRevoked } from "../middleware/auth";
 import { sendOrderReceiptEmail } from "../mailer";
 import { sendCapiEvent } from "../services/capi";
 import { recordInventorySale } from "./inventory";
 import { clearProductsCache } from "./products";
 import pathaoRouter from "./pathao";
+import { mapAdminStatusToCustomerDisplay, sanitizeOrderForCustomer, filterActivitiesForCustomer, emitOrderSyncAndNotify } from "../utils/orderSync";
+import { getJwtSecret } from "../config/jwt";
+import { recordAuditLog } from "../utils/auditLogger";
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -19,8 +22,6 @@ setInterval(() => {
     if (now - v.timestamp > 15 * 60 * 1000) idempotencyMap.delete(k);
   }
 }, 60000);
-
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
 
 // POST /api/orders (Checkout - public or authenticated)
 router.post("/", async (req: AuthenticatedRequest, res: Response) => {
@@ -57,29 +58,61 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
     
     const emailValue = customerEmail || (customerPhone ? `${customerPhone.replace(/[^0-9]/g, "")}@glowgoodly.customer` : "guest@glowgoodly.com");
 
-    // Security Hardening: Verify staff credentials if a manual order or price override is attempted
+    // Security Hardening: Verify JWT credentials for both Staff (manual orders) and Authenticated Customers (auto-bind customerId)
     let isAuthorizedStaff = false;
+    let verifiedAuthUserId: string | null = null;
     let authHeader = req.headers.authorization;
     if (!authHeader && req.headers["x-access-token"]) {
       authHeader = `Bearer ${req.headers["x-access-token"]}`;
     }
     if (authHeader && authHeader.startsWith("Bearer ")) {
       const token = authHeader.split(" ")[1];
-      try {
-        const decoded: any = jwt.verify(token, JWT_SECRET);
-        if (decoded && ["superadmin", "admin", "manager", "salesman"].includes((decoded.role || "").toLowerCase())) {
-          isAuthorizedStaff = true;
-          req.user = decoded;
-        }
-      } catch (_) { }
+      if (token && !isTokenRevoked(token)) {
+        try {
+          const decoded: any = jwt.verify(token, getJwtSecret());
+          if (decoded && decoded.id) {
+            verifiedAuthUserId = String(decoded.id);
+            req.user = decoded;
+            if (["superadmin", "admin", "manager", "salesman"].includes((decoded.role || "").toLowerCase())) {
+              isAuthorizedStaff = true;
+            }
+          }
+        } catch (_) { }
+      }
     }
 
-    // Security Rule: Only authorized staff (SuperAdmin, Admin, Manager, Salesman) may place manual orders or custom price overrides.
-    // Public customer orders can NEVER set isManualOrder = true to override pricing.
     const isManualOrder = Boolean(req.body.isManualOrder) && isAuthorizedStaff;
+    const resolvedCustomerId = isAuthorizedStaff
+      ? (customerId || verifiedAuthUserId || null)
+      : (verifiedAuthUserId || null);
 
     if (!customerName || !customerPhone || !address || !items || items.length === 0) {
       return res.status(400).json({ error: "Missing required checkout fields" });
+    }
+
+    // Security & Business Guard: Reject bKash gateway checkout while temporarily disabled
+    const rawPayMethodUpper = String(paymentMethod || "").toUpperCase();
+    if (process.env.ENABLE_BKASH_CHECKOUT !== "true" && rawPayMethodUpper.includes("BKASH")) {
+      return res.status(400).json({
+        error: "bKash online gateway is temporarily disabled. Please choose Bangla QR or Cash on Delivery."
+      });
+    }
+
+    // Security & Fraud Guard: Reject duplicate Bangla QR Transaction ID submissions on active orders
+    const submittedTrxId = String(trxId || transactionId || "").trim().toUpperCase();
+    if ((rawPayMethodUpper.includes("BANGLA_QR") || rawPayMethodUpper.includes("BANGLA QR") || rawPayMethodUpper.includes("QR")) && submittedTrxId) {
+      const existingTrx = await prisma.order.findFirst({
+        where: {
+          OR: [{ trxId: submittedTrxId }, { transactionId: submittedTrxId }],
+          orderStatus: { not: "Cancelled" }
+        },
+        select: { id: true, orderNumber: true }
+      }).catch(() => null);
+      if (existingTrx) {
+        return res.status(400).json({
+          error: `Transaction ID "${submittedTrxId}" has already been submitted for another active order. Please verify your TrxID.`
+        });
+      }
     }
 
     // Security Pentest Defense: Validate Bangladesh phone number format for public customer orders
@@ -444,20 +477,26 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
     // Collision-resistant unique Order Number (timestamp suffix + random digits)
     const orderNumber = "GG-" + Date.now().toString().slice(-5) + Math.floor(10 + Math.random() * 90);
 
-    // Commit variant stock deductions to Firestore in a batch write
+    // Commit variant stock deductions (docRef sync already persists variants into Prisma via mockSetPrisma)
+    const syncedPrismaVariantIds = new Set<string>();
     const batch = db.batch();
     productUpdates.forEach(update => {
       if (update.docRef) {
         batch.set(update.docRef, update.productData);
+        if (Array.isArray(update.productData?.variants)) {
+          update.productData.variants.forEach((v: any) => {
+            if (v?.id) syncedPrismaVariantIds.add(String(v.id));
+          });
+        }
       }
     });
     if (productUpdates.size > 0) {
       await batch.commit().catch(() => { });
     }
 
-    // Also deduct stock in Prisma for resolved items
+    // Deduct stock in Prisma only for resolved variants not already updated by batch.commit()
     for (const rItem of resolvedItems) {
-      if (rItem.variantId && !rItem.isCombo) {
+      if (rItem.variantId && !rItem.isCombo && !syncedPrismaVariantIds.has(String(rItem.variantId))) {
         try {
           await prisma.variant.update({
             where: { id: rItem.variantId },
@@ -479,25 +518,37 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
     const baseNotes = req.body.notes || (req.body.isManualOrder ? "POS / Manual Order by Admin" : "");
     const fullNotes = `${baseNotes} [GUEST_TOKEN_HASH:${guestTokenHash}:EXP:${guestTokenExpiresAt}]`.trim();
 
+    let finalPaymentMethod = "Cash on Delivery (COD)";
+    let finalPaymentStatus = "Pending";
+    const pMethod = (paymentMethod || "").toUpperCase();
+    if (pMethod.includes("BANGLA_QR") || pMethod.includes("BANGLA QR") || pMethod.includes("QR")) {
+      finalPaymentMethod = "Bangla QR Payment";
+      finalPaymentStatus = (trxId || transactionId) ? "Pending Verification" : "Pending";
+    } else if (pMethod.includes("BKASH")) {
+      finalPaymentMethod = "bKash Online Gateway";
+      finalPaymentStatus = "Pending";
+    }
+
     // Create order document in Firestore
     const orderRef = db.collection("orders").doc();
     const order = {
       orderNumber,
-      customerId: customerId || null,
+      customerId: resolvedCustomerId,
       customerName,
-      customerEmail,
-      customerPhone,
+      customerEmail: emailValue,
+      customerPhone: sanitizedPhone,
       address,
-      zone,
+      zone: zoneValue,
       deliveryCharge,
       subTotal,
       discount,
       total,
-      paymentMethod: paymentMethod || "Cash on Delivery",
-      paymentStatus: req.body.paymentStatus || ((paymentMethod === "COD" || paymentMethod === "Cash on Delivery") ? "Pending" : (paymentMethod?.toLowerCase().includes("bkash") && (trxId || transactionId) ? "PAID" : "Pending")),
-      transactionId: trxId || transactionId || null,
+      paymentMethod: finalPaymentMethod,
+      paymentStatus: isManualOrder && req.body.paymentStatus ? req.body.paymentStatus : finalPaymentStatus,
+      transactionId: (trxId || transactionId || "").trim().toUpperCase() || null,
+      trxId: (trxId || transactionId || "").trim().toUpperCase() || null,
       senderPhone: senderPhone || senderNumber || null,
-      orderStatus: req.body.orderStatus || "Pending",
+      orderStatus: "Pending",
       notes: fullNotes,
       isManualOrder: Boolean(req.body.isManualOrder),
       paidAmount: req.body.paidAmount !== undefined ? Number(req.body.paidAmount) : undefined,
@@ -511,19 +562,6 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
 
     // Mirror to MySQL / Prisma relational database
     try {
-      let finalPaymentMethod = paymentMethod || "Cash on Delivery (COD)";
-      let finalPaymentStatus = "Pending";
-      const pMethod = (paymentMethod || "").toUpperCase();
-      if (pMethod.includes("BANGLA_QR") || pMethod.includes("BANGLA QR")) {
-        finalPaymentMethod = "Bangla QR Payment";
-        finalPaymentStatus = "Pending Verification";
-      } else if (pMethod.includes("BKASH")) {
-        finalPaymentMethod = "bKash Online Gateway";
-        finalPaymentStatus = (trxId || transactionId) ? "Pending Verification" : "Pending";
-      } else {
-        finalPaymentMethod = "Cash on Delivery (COD)";
-        finalPaymentStatus = "Pending";
-      }
 
       const safeOrderItems = [];
       for (const item of resolvedItems) {
@@ -548,7 +586,7 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
         data: {
           id: orderRef.id,
           orderNumber,
-          customerId: customerId || undefined,
+          customerId: resolvedCustomerId || undefined,
           customerName,
           customerEmail: emailValue,
           customerPhone: sanitizedPhone,
@@ -616,19 +654,7 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
       sourceUrl: req.get("referer") || "https://shop.glowgoodly.com/checkout"
     }).catch(console.error);
 
-    // Add loyalty points if customer is registered
-    if (customerId) {
-      const userDocRef = db.collection("users").doc(customerId);
-      const userDoc = await userDocRef.get();
-      if (userDoc.exists) {
-        const userData = userDoc.data() as any;
-        const currentPoints = userData.points || 0;
-        const pointsEarned = Math.floor(total * 0.05);
-        await userDocRef.update({
-          points: currentPoints + pointsEarned
-        });
-      }
-    }
+    // Loyalty Points Policy: Awarded strictly once upon 'Delivered' status (prevents premature/duplicate credits)
 
     res.status(201).json({
       message: "Order placed successfully",
@@ -639,7 +665,7 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
   }
 });
 
-// GET /api/orders/my-orders (Authenticated customer order history)
+// GET /api/orders/my-orders (Authenticated customer order history with mapped labels & privacy filtering)
 router.get("/my-orders", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Unauthorized" });
@@ -650,7 +676,7 @@ router.get("/my-orders", authenticateJWT as any, async (req: AuthenticatedReques
 
     const orders: any[] = [];
     snapshot.forEach(doc => {
-      orders.push({ id: doc.id, ...doc.data() });
+      orders.push(sanitizeOrderForCustomer({ id: doc.id, ...doc.data() }));
     });
 
     // Sort in memory by createdAt descending
@@ -661,7 +687,7 @@ router.get("/my-orders", authenticateJWT as any, async (req: AuthenticatedReques
   }
 });
 
-// GET /api/orders/track/:orderNumber (Public order tracking)
+// GET /api/orders/track/:orderNumber (Ownership-verified customer tracking & timeline)
 router.get("/track/:orderNumber", async (req: Request, res: Response) => {
   try {
     const rawOrderNum = String(req.params.orderNumber || "").trim();
@@ -709,10 +735,44 @@ router.get("/track/:orderNumber", async (req: Request, res: Response) => {
       return res.status(404).json({ error: "Order not found" });
     }
 
-    // Fetch chronological activities for live customer tracking timeline
+    // Security & Ownership Verification: Require owning customer JWT, staff JWT, or valid guest x-order-token
+    let isAuthorized = false;
+    const authHeader = req.headers.authorization || (req.headers["x-access-token"] ? `Bearer ${req.headers["x-access-token"]}` : undefined);
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+      try {
+        const token = authHeader.split(" ")[1];
+        if (token && !isTokenRevoked(token)) {
+          const decoded: any = jwt.verify(token, getJwtSecret());
+          const role = (decoded.role || "").toLowerCase();
+          if (["superadmin", "admin", "manager", "salesman"].includes(role)) {
+            isAuthorized = true;
+          } else if (decoded?.id && (order.customerId === decoded.id || (!order.customerId && order.customerEmail && order.customerEmail === decoded.email))) {
+            isAuthorized = true;
+          }
+        }
+      } catch (_) {}
+    }
+
+    const clientToken = String(req.headers["x-order-token"] || "").trim();
+    if (!isAuthorized && clientToken && order.notes) {
+      const clientHash = crypto.createHash("sha256").update(clientToken).digest("hex");
+      const hashMatch = order.notes.match(/\[GUEST_TOKEN_HASH:([a-f0-9]{64})(?::EXP:(\d+))?\]/);
+      if (hashMatch && hashMatch[1] === clientHash) {
+        const exp = hashMatch[2] ? parseInt(hashMatch[2], 10) : Infinity;
+        if (Date.now() <= exp) isAuthorized = true;
+      }
+    }
+
+    if (!isAuthorized) {
+      return res.status(403).json({
+        error: "Access denied. Please sign in to the customer account that placed this order to track it."
+      });
+    }
+
+    // Fetch chronological activities for live customer tracking timeline (sanitized of private admin/call notes)
     let activities: any[] = [];
     try {
-      activities = await prisma.orderActivity.findMany({
+      const rawActivities = await prisma.orderActivity.findMany({
         where: {
           OR: [
             { orderId: order.id },
@@ -721,22 +781,13 @@ router.get("/track/:orderNumber", async (req: Request, res: Response) => {
         },
         orderBy: { createdAt: "asc" }
       });
+      activities = filterActivitiesForCustomer(rawActivities);
     } catch (_) {}
 
+    const safe = sanitizeOrderForCustomer(order);
     res.json({
-      orderNumber: order.orderNumber,
-      customerName: order.customerName,
-      createdAt: order.createdAt,
-      orderStatus: order.orderStatus,
-      paymentStatus: order.paymentStatus,
-      paymentMethod: order.paymentMethod,
-      total: order.total,
-      scheduledDate: order.scheduledDate || null,
-      deliveryTimeSlot: order.deliveryTimeSlot || null,
-      consignmentId: order.consignmentId || order.courierConsignmentId || null,
-      courierName: order.courierName || (order.consignmentId ? "Pathao Courier" : null),
-      trackingLink: order.trackingLink || (order.consignmentId ? `https://merchant.pathao.com/tracking?consignment_id=${order.consignmentId}` : null),
-      items: order.orderItems,
+      ...safe,
+      items: safe.orderItems,
       activities
     });
   } catch (error: any) {
@@ -775,10 +826,11 @@ router.get("/receipt/:orderNumber", async (req: Request, res: Response) => {
     if (authHeader && authHeader.startsWith("Bearer ")) {
       try {
         const token = authHeader.split(" ")[1];
-        const jwtSecret = process.env.JWT_SECRET || "fallback_secret_key_glowgoodly";
-        const decoded: any = jwt.verify(token, jwtSecret);
-        if (decoded?.id && order.customerId && decoded.id === order.customerId) {
-          isAuthorized = true;
+        if (token && !isTokenRevoked(token)) {
+          const decoded: any = jwt.verify(token, getJwtSecret());
+          if (decoded?.id && order.customerId && decoded.id === order.customerId) {
+            isAuthorized = true;
+          }
         }
       } catch (_) {}
     }
@@ -858,10 +910,11 @@ router.post("/cancel-customer", async (req: Request, res: Response) => {
     if (authHeader && authHeader.startsWith("Bearer ")) {
       try {
         const jwtToken = authHeader.split(" ")[1];
-        const jwtSecret = process.env.JWT_SECRET || "fallback_secret_key_glowgoodly";
-        const decoded: any = jwt.verify(jwtToken, jwtSecret);
-        if (decoded?.id && order.customerId && decoded.id === order.customerId) {
-          isAuthorized = true;
+        if (jwtToken && !isTokenRevoked(jwtToken)) {
+          const decoded: any = jwt.verify(jwtToken, getJwtSecret());
+          if (decoded?.id && order.customerId && decoded.id === order.customerId) {
+            isAuthorized = true;
+          }
         }
       } catch (_) {}
     }
@@ -963,7 +1016,7 @@ router.post("/cancel-customer", async (req: Request, res: Response) => {
 });
 
 // GET /api/orders/all (Admin order listing)
-router.get("/all", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: Request, res: Response) => {
+router.get("/all", authenticateJWT as any, requirePermission("orders.view") as any, async (req: Request, res: Response) => {
   try {
     const snapshot = await db.collection("orders").get();
     const orders: any[] = [];
@@ -982,6 +1035,7 @@ const VALID_ORDER_STATUSES = [
   "Pending",
   "Calling",
   "No Answer",
+  "Confirm Details",
   "Confirmed",
   "Scheduled",
   "Processing",
@@ -992,7 +1046,7 @@ const VALID_ORDER_STATUSES = [
 ];
 
 // GET /api/orders/scheduled (Filter orders by scheduled delivery date)
-router.get("/scheduled", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: Request, res: Response) => {
+router.get("/scheduled", authenticateJWT as any, requirePermission("orders.view") as any, async (req: Request, res: Response) => {
   try {
     const filterType = (req.query.date as string || "all").toLowerCase();
     const now = new Date();
@@ -1023,11 +1077,31 @@ router.get("/scheduled", authenticateJWT as any, requireRole(["SuperAdmin", "Man
   }
 });
 
-// GET /api/orders/:id/activity (Order Activity Timeline & Audit Log)
+// GET /api/orders/:id/activity (Order Activity Timeline & Audit Log - Ownership Verified)
 router.get("/:id/activity", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const cleanId = String(id).trim();
+    const role = (req.user?.role || "").toLowerCase();
+    const isStaff = ["superadmin", "admin", "manager", "salesman"].includes(role);
+
+    const order = await prisma.order.findFirst({
+      where: {
+        OR: [
+          { id: cleanId },
+          { orderNumber: cleanId },
+          { orderNumber: "GG-" + cleanId }
+        ]
+      },
+      select: { id: true, customerId: true, customerEmail: true }
+    });
+
+    if (!isStaff) {
+      const isOwner = order && req.user?.id && (order.customerId === req.user.id || (!order.customerId && order.customerEmail === req.user.email));
+      if (!isOwner) {
+        return res.status(403).json({ error: "Access denied. Unauthorized activity access." });
+      }
+    }
 
     const activities = await prisma.orderActivity.findMany({
       where: {
@@ -1040,14 +1114,14 @@ router.get("/:id/activity", authenticateJWT as any, async (req: AuthenticatedReq
       orderBy: { createdAt: "desc" }
     });
 
-    res.json(activities);
+    res.json(isStaff ? activities : filterActivitiesForCustomer(activities));
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
 // POST /api/orders/:id/call-attempt (Calling & No Answer Workflow)
-router.post("/:id/call-attempt", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/:id/call-attempt", authenticateJWT as any, requirePermission("orders.update") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { action, callNotes } = req.body; // action: "START_CALLING" | "NO_ANSWER"
@@ -1085,9 +1159,12 @@ router.post("/:id/call-attempt", authenticateJWT as any, requireRole(["SuperAdmi
         }
       });
 
+      const updatedOrder = { ...order, ...updates };
+      await emitOrderSyncAndNotify(req.app, updatedOrder, "Calling");
+
       return res.json({
         message: "Order marked as Calling",
-        order: { ...order, ...updates }
+        order: updatedOrder
       });
     } else if (action === "NO_ANSWER") {
       const newAttempts = (order.callAttempts || 0) + 1;
@@ -1118,9 +1195,12 @@ router.post("/:id/call-attempt", authenticateJWT as any, requireRole(["SuperAdmi
         }
       });
 
+      const updatedOrder = { ...order, ...updates };
+      await emitOrderSyncAndNotify(req.app, updatedOrder, "No Answer");
+
       return res.json({
         message: `Call attempt #${newAttempts} recorded (No Answer)`,
-        order: { ...order, ...updates }
+        order: updatedOrder
       });
     } else {
       return res.status(400).json({ error: "Invalid action. Allowed values: START_CALLING, NO_ANSWER" });
@@ -1131,10 +1211,10 @@ router.post("/:id/call-attempt", authenticateJWT as any, requireRole(["SuperAdmi
 });
 
 // POST /api/orders/:id/confirm (Confirmed Workflow)
-router.post("/:id/confirm", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/:id/confirm", authenticateJWT as any, requirePermission("orders.update") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const { notes } = req.body;
+    const { notes, stage } = req.body || {};
 
     const docRef = db.collection("orders").doc(id as string);
     const doc = await docRef.get();
@@ -1143,46 +1223,62 @@ router.post("/:id/confirm", authenticateJWT as any, requireRole(["SuperAdmin", "
     }
 
     const order = doc.data() as any;
-    const now = new Date();
     const prevStatus = order.orderStatus || order.status || "Pending";
+    if (["Cancelled", "Delivered"].includes(prevStatus)) {
+      return res.status(400).json({ error: `Cannot confirm order in '${prevStatus}' status.` });
+    }
+    if (!order.customerName || !order.customerPhone || !order.address) {
+      return res.status(400).json({ error: "Customer name, phone, and address are required before confirmation." });
+    }
+
+    const now = new Date();
     const adminName = req.user?.name || req.user?.email || "Admin Staff";
+    const targetStatus = stage === "CONFIRM_DETAILS" ? "Confirm Details" : "Confirmed";
+
+    // Preserve cryptographic guest token tags in notes
+    const tokenTags = (order.notes || "").match(/\[GUEST_TOKEN_HASH:[^\]]+\]/g)?.join(" ") || "";
+    const combinedNotes = notes ? `${String(notes).trim()} ${tokenTags}`.trim() : order.notes;
 
     const updates: any = {
-      status: "Confirmed",
-      orderStatus: "Confirmed",
-      confirmedAt: now.toISOString(),
+      status: targetStatus,
+      orderStatus: targetStatus,
+      confirmedAt: targetStatus === "Confirmed" ? now.toISOString() : (order.confirmedAt || null),
       confirmedBy: adminName,
       updatedAt: now.toISOString()
     };
-    if (notes) updates.notes = notes;
+    if (notes) updates.notes = combinedNotes;
     await docRef.update(updates);
 
     await prisma.orderActivity.create({
       data: {
         orderId: order.id || id,
         previousStatus: prevStatus,
-        newStatus: "Confirmed",
-        action: "CUSTOMER_CONFIRMED",
+        newStatus: targetStatus,
+        action: targetStatus === "Confirm Details" ? "CONFIRM_DETAILS_STARTED" : "CUSTOMER_CONFIRMED",
         adminId: req.user?.id || null,
         adminName,
-        notes: notes || "Order successfully verified and confirmed by customer"
+        notes: notes || (targetStatus === "Confirm Details" ? "Started order details confirmation" : "Order successfully verified and confirmed by customer")
       }
     });
 
+    const updatedOrder = { ...order, ...updates };
+    await emitOrderSyncAndNotify(req.app, updatedOrder, targetStatus);
+
     res.json({
-      message: "Order successfully confirmed",
-      order: { ...order, ...updates }
+      message: targetStatus === "Confirm Details" ? "Order marked as Confirm Details" : "Order successfully confirmed",
+      order: updatedOrder
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// POST /api/orders/:id/schedule (Delivery Scheduling Workflow)
-router.post("/:id/schedule", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// POST /api/orders/:id/schedule (Delivery Scheduling & Rescheduling Workflow)
+router.post("/:id/schedule", authenticateJWT as any, requirePermission("orders.update") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const { scheduledDate, deliveryTimeSlot, notes } = req.body;
+    const { scheduledDate, deliveryTimeSlot, scheduleNotes, notes } = req.body;
+    const finalScheduleNote = (scheduleNotes || notes || "").trim() || null;
 
     if (!scheduledDate) {
       return res.status(400).json({ error: "Scheduled delivery date is required" });
@@ -1192,6 +1288,14 @@ router.post("/:id/schedule", authenticateJWT as any, requireRole(["SuperAdmin", 
       return res.status(400).json({ error: "Invalid date format for scheduledDate" });
     }
 
+    const todayMidnight = new Date();
+    todayMidnight.setHours(0, 0, 0, 0);
+    const chosenDayMidnight = new Date(parsedDate);
+    chosenDayMidnight.setHours(0, 0, 0, 0);
+    if (chosenDayMidnight.getTime() < todayMidnight.getTime()) {
+      return res.status(400).json({ error: "Past dates cannot be selected for delivery scheduling." });
+    }
+
     const docRef = db.collection("orders").doc(id as string);
     const doc = await docRef.get();
     if (!doc.exists) {
@@ -1202,26 +1306,35 @@ router.post("/:id/schedule", authenticateJWT as any, requireRole(["SuperAdmin", 
     const prevStatus = order.orderStatus || order.status || "Pending";
     const adminName = req.user?.name || req.user?.email || "Admin Staff";
 
-    // Business rule: Order must be Confirmed before scheduling delivery (or if already Scheduled/Processing)
-    if (prevStatus !== "Confirmed" && prevStatus !== "Scheduled" && prevStatus !== "Processing") {
+    // Business rule: Order must be Confirmed before scheduling delivery (or already Scheduled/Processing/Confirm Details)
+    if (!["Confirmed", "Scheduled", "Processing", "Confirm Details"].includes(prevStatus)) {
       return res.status(400).json({
         error: `Order must be Confirmed by customer before scheduling delivery. Current status is '${prevStatus}'.`
       });
     }
 
     const isReschedule = Boolean(order.scheduledDate);
+    const prevDateFormatted = order.scheduledDate
+      ? new Date(order.scheduledDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+      : null;
+    const prevSlotStr = order.deliveryTimeSlot ? ` (${order.deliveryTimeSlot})` : "";
+
     const updates: any = {
       status: "Scheduled",
       orderStatus: "Scheduled",
       scheduledDate: parsedDate.toISOString(),
       deliveryTimeSlot: deliveryTimeSlot || null,
-      scheduleNotes: notes || null,
+      scheduleNotes: finalScheduleNote,
       updatedAt: new Date().toISOString()
     };
     await docRef.update(updates);
 
     const dateFormatted = parsedDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     const slotStr = deliveryTimeSlot ? ` (${deliveryTimeSlot})` : "";
+    const activityDesc = isReschedule && prevDateFormatted
+      ? `Rescheduled from ${prevDateFormatted}${prevSlotStr} to ${dateFormatted}${slotStr}${finalScheduleNote ? ` — ${finalScheduleNote}` : ""}`
+      : `Delivery scheduled for ${dateFormatted}${slotStr}${finalScheduleNote ? ` — ${finalScheduleNote}` : ""}`;
+
     await prisma.orderActivity.create({
       data: {
         orderId: order.id || id,
@@ -1230,15 +1343,78 @@ router.post("/:id/schedule", authenticateJWT as any, requireRole(["SuperAdmin", 
         action: isReschedule ? "SCHEDULE_CHANGED" : "DELIVERY_SCHEDULED",
         adminId: req.user?.id || null,
         adminName,
-        notes: notes 
-          ? `${isReschedule ? 'Rescheduled' : 'Scheduled'} for ${dateFormatted}${slotStr}: ${notes}` 
-          : `Delivery ${isReschedule ? 'rescheduled' : 'scheduled'} for ${dateFormatted}${slotStr}`
+        notes: activityDesc
       }
     });
 
+    const updatedOrder = { ...order, ...updates };
+    await emitOrderSyncAndNotify(req.app, updatedOrder, "Scheduled");
+
     res.json({
-      message: `Delivery ${isReschedule ? 'rescheduled' : 'scheduled'} for ${dateFormatted}`,
-      order: { ...order, ...updates }
+      message: isReschedule ? `Delivery rescheduled to ${dateFormatted}${slotStr}` : `Delivery scheduled for ${dateFormatted}${slotStr}`,
+      order: updatedOrder
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/orders/:id/note (Add Internal Admin Note or Customer-Visible Update Note)
+router.post("/:id/note", authenticateJWT as any, requirePermission("orders.update") as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { note, isCustomerVisible } = req.body || {};
+    const cleanNote = String(note || "").trim();
+    if (!cleanNote) {
+      return res.status(400).json({ error: "Note content cannot be empty." });
+    }
+
+    const docRef = db.collection("orders").doc(id as string);
+    const doc = await docRef.get();
+    if (!doc.exists) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+
+    const order = doc.data() as any;
+    const currentStatus = order.orderStatus || order.status || "Pending";
+    const adminName = req.user?.name || req.user?.email || "Admin Staff";
+
+    const existingNotes = String(order.notes || "");
+    const safeTag = cleanNote.replace(/[\[\]]/g, "");
+    const updatedNotes = isCustomerVisible
+      ? `${existingNotes} [CUSTOMER_NOTE:${safeTag}]`.trim()
+      : `${existingNotes} [ADMIN_NOTE:${safeTag}]`.trim();
+
+    const updates: any = {
+      notes: updatedNotes,
+      updatedAt: new Date().toISOString()
+    };
+    await docRef.update(updates);
+
+    await prisma.orderActivity.create({
+      data: {
+        orderId: order.id || id,
+        previousStatus: currentStatus,
+        newStatus: currentStatus,
+        action: isCustomerVisible ? "CUSTOMER_NOTE" : "INTERNAL_NOTE",
+        adminId: req.user?.id || null,
+        adminName,
+        notes: isCustomerVisible ? `[Customer Update] ${cleanNote}` : cleanNote
+      }
+    });
+
+    const updatedOrder = { ...order, ...updates };
+    if (isCustomerVisible) {
+      await emitOrderSyncAndNotify(req.app, updatedOrder, currentStatus, `Order #${order.orderNumber} update: ${cleanNote}`);
+    } else {
+      const io = req.app?.get?.("io");
+      if (io) io.to("admin_staff").emit("content_updated", { type: "orders", action: "note", id: order.id });
+    }
+
+    res.json({
+      success: true,
+      message: isCustomerVisible ? "Customer update note added and synced!" : "Internal admin note saved.",
+      order: updatedOrder
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -1246,7 +1422,7 @@ router.post("/:id/schedule", authenticateJWT as any, requireRole(["SuperAdmin", 
 });
 
 // PUT /api/orders/:id/status (Full 10-Status Admin Order Workflow Update)
-router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.put("/:id/status", authenticateJWT as any, requirePermission("orders.update") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { status, notes, scheduledDate, deliveryTimeSlot } = req.body;
@@ -1303,7 +1479,11 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
       orderStatus: matchedStatus,
       updatedAt: new Date().toISOString()
     };
-    if (notes) updates.notes = notes;
+    if (notes) {
+      const existingTokenTags = (order.notes || "").match(/\[GUEST_TOKEN_HASH:[^\]]+\]/g)?.join(" ") || "";
+      const existingCustomerTags = (order.notes || "").match(/\[CUSTOMER_NOTE:[^\]]+\]/g)?.join(" ") || "";
+      updates.notes = `${String(notes).trim()} ${existingCustomerTags} ${existingTokenTags}`.trim();
+    }
     if (scheduledDate) {
       const parsed = new Date(scheduledDate);
       if (!isNaN(parsed.getTime())) updates.scheduledDate = parsed.toISOString();
@@ -1336,6 +1516,10 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
             if (alreadyRestoredInPrisma) return;
 
             const newNotes = pOrder.notes ? `${pOrder.notes} [STOCK_RESTORED]` : "[STOCK_RESTORED]";
+            const baseUpdateNote = updates.notes !== undefined ? updates.notes : (order.notes || "");
+            if (!String(baseUpdateNote).includes("[STOCK_RESTORED]")) {
+              updates.notes = `${baseUpdateNote} [STOCK_RESTORED]`.trim();
+            }
             await tx.order.update({
               where: { id: pOrder.id },
               data: {
@@ -1417,19 +1601,18 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
       invalidatePrismaCache("products");
     }
 
-    // ─── REWARD POINTS: Award points upon Delivered status ───
+    // ─── REWARD POINTS: Award points strictly once upon Delivered (configurable policy) ───
     if (matchedStatus === "Delivered" && order.customerId) {
       try {
         const orderNum = order.orderNumber || id;
         const alreadyAwarded = await prisma.pointTransaction.findFirst({
-          where: {
-            orderNumber: orderNum,
-            type: "EARNED"
-          }
+          where: { orderNumber: orderNum, type: "EARNED" }
         });
 
         if (!alreadyAwarded) {
-          const pointsEarned = Math.floor(Number(order.total || 0) * 0.05);
+          const earnSetting = await prisma.setting.findUnique({ where: { key: "REWARD_POINTS_EARN_PERCENT" } }).catch(() => null);
+          const earnPercent = Number(earnSetting?.value) || 5;
+          const pointsEarned = Math.floor((Number(order.total || 0) * earnPercent) / 100);
           if (pointsEarned > 0) {
             await prisma.$transaction([
               prisma.pointTransaction.create({
@@ -1438,7 +1621,7 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
                   points: pointsEarned,
                   type: "EARNED",
                   orderNumber: orderNum,
-                  description: `5% Glow Points earned on delivered Order #${orderNum}`
+                  description: `${earnPercent}% Glow Points earned on delivered Order #${orderNum}`
                 }
               }),
               prisma.user.update({
@@ -1453,13 +1636,41 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
       }
     }
 
-    // Simulate Courier integration when moving to "Shipped"
-    if (matchedStatus === "Shipped" && !order.trackingLink) {
-      const courierDoc = await db.collection("settings").doc("COURIER_PROVIDER").get();
-      const provider = (courierDoc.exists ? courierDoc.data()?.value : "Steadfast") || "Steadfast";
-      const trackingId = "TRACK-" + Math.floor(1000000 + Math.random() * 9000000);
-      updates.trackingLink = `https://track.glowgoodly.com/${provider.toLowerCase()}/${trackingId}`;
+    // ─── REWARD POINTS REVERSAL: Reverse earned points if a Delivered order is Cancelled ───
+    if (matchedStatus === "Cancelled" && order.customerId) {
+      try {
+        const orderNum = order.orderNumber || id;
+        const earnedTx = await prisma.pointTransaction.findFirst({
+          where: { orderNumber: orderNum, type: "EARNED" }
+        });
+        const refundedTx = await prisma.pointTransaction.findFirst({
+          where: { orderNumber: orderNum, type: "REFUNDED" }
+        });
+        if (earnedTx && !refundedTx && earnedTx.points > 0) {
+          await prisma.$transaction(async (tx) => {
+            const u = await tx.user.findUnique({ where: { id: order.customerId }, select: { points: true } });
+            const nextBalance = Math.max(0, Number(u?.points || 0) - earnedTx.points);
+            await tx.pointTransaction.create({
+              data: {
+                userId: order.customerId,
+                points: -earnedTx.points,
+                type: "REFUNDED",
+                orderNumber: orderNum,
+                description: `Reversed ${earnedTx.points} Glow Points for cancelled Order #${orderNum}`
+              }
+            });
+            await tx.user.update({
+              where: { id: order.customerId },
+              data: { points: nextBalance }
+            });
+          });
+        }
+      } catch (revErr: any) {
+        console.warn("Points reversal on cancel warning:", revErr.message);
+      }
     }
+
+    // Note: Do NOT fabricate fake TRACK-... URLs on Shipped; real tracking links only come from verified courier dispatch.
 
     await docRef.update(updates);
 
@@ -1481,6 +1692,16 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
     }
 
     const updatedOrder = { ...order, ...updates };
+    await emitOrderSyncAndNotify(req.app, updatedOrder, matchedStatus);
+
+    await recordAuditLog({
+      req,
+      action: "ORDER_STATUS_UPDATE",
+      resourceType: "Order",
+      resourceId: String(id),
+      summary: `Order #${order.orderNumber || id} status changed from "${currentStatus}" to "${matchedStatus}"`,
+      details: { orderNumber: order.orderNumber, previousStatus: currentStatus, newStatus: matchedStatus },
+    });
 
     res.json({
       message: `Order status updated to ${matchedStatus}`,
@@ -1491,175 +1712,10 @@ router.put("/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Ma
   }
 });
 
-// POST /api/orders/:id/send-pathao (Dispatch order via Pathao Courier)
-router.post("/:id/send-pathao", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { id } = req.params;
-    const docRef = db.collection("orders").doc(id as string);
-    const doc = await docRef.get();
-    if (!doc.exists) {
-      return res.status(404).json({ error: "Order not found" });
-    }
-
-    const order = doc.data() as any;
-
-    // Fetch Pathao Credentials from settings
-    const snapshot = await db.collection("settings").get();
-    const settings: Record<string, string> = {};
-    snapshot.forEach(d => { settings[d.data().key] = d.data().value; });
-
-    const clientId = settings["PATHAO_CLIENT_ID"] || "";
-    const clientSecret = settings["PATHAO_CLIENT_SECRET"] || "";
-    const username = settings["PATHAO_CLIENT_EMAIL"] || "";
-    const password = settings["PATHAO_CLIENT_PASSWORD"] || "";
-    const storeId = settings["PATHAO_STORE_ID"] || "";
-    const baseUrl = (settings["PATHAO_BASE_URL"] || "https://api-hermes.pathao.com").replace(/\/$/, "");
-
-    let consignmentId = "";
-    let trackingLink = "";
-    let dispatchMethod = "simulation";
-    let liveError = "";
-
-    // If live credentials are provided, attempt real Pathao Aladdin API call
-    if (clientId && clientSecret && username && password) {
-      try {
-        console.log(`[Pathao API] Requesting issue-token for Order #${order.orderNumber}...`);
-        const tokenRes = await fetch(`${baseUrl}/aladdin/api/v1/issue-token`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GlowGoodly/1.0"
-          },
-          body: JSON.stringify({
-            client_id: clientId,
-            client_secret: clientSecret,
-            grant_type: "password",
-            username,
-            password
-          })
-        });
-
-        const tokenData: any = await tokenRes.json().catch(() => ({}));
-        if (tokenRes.ok && tokenData.access_token) {
-          const accessToken = tokenData.access_token;
-          console.log(`[Pathao API] Token obtained. Creating order consignment...`);
-
-          const recipientPhone = (order.customerPhone || order.phone || "").replace(/^\+88/, "").trim();
-          const amountToCollect = (order.paymentMethod === "COD" || order.paymentStatus !== "Paid")
-            ? Math.round(Number(order.total || order.totalAmount || 0))
-            : 0;
-
-          const itemDesc = (order.orderItems && order.orderItems.length > 0)
-            ? order.orderItems.map((i: any) => `${i.productName || i.name} x${i.quantity || 1}`).join(", ")
-            : "Cosmetics & Beauty Care";
-
-          const orderPayload = {
-            store_id: storeId ? (isNaN(Number(storeId)) ? storeId : Number(storeId)) : undefined,
-            merchant_order_id: String(order.orderNumber || order.id),
-            recipient_name: order.customerName || order.name || "Customer",
-            recipient_phone: recipientPhone,
-            recipient_address: order.address || order.customerAddress || "Dhaka, Bangladesh",
-            recipient_city: Number(settings["PATHAO_CITY_ID"]) || 1,
-            recipient_zone: Number(settings["PATHAO_ZONE_ID"]) || 1,
-            delivery_type: 48,
-            item_type: 2,
-            special_instruction: order.notes || "",
-            item_quantity: (order.orderItems && order.orderItems.length) ? order.orderItems.length : 1,
-            item_weight: 0.5,
-            amount_to_collect: amountToCollect,
-            item_description: itemDesc.slice(0, 250)
-          };
-
-          const createOrderRes = await fetch(`${baseUrl}/aladdin/api/v1/orders`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Accept": "application/json",
-              "Authorization": `Bearer ${accessToken}`,
-              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GlowGoodly/1.0"
-            },
-            body: JSON.stringify(orderPayload)
-          });
-
-          const createOrderData: any = await createOrderRes.json().catch(() => ({}));
-          if (createOrderRes.ok && (createOrderData.data?.consignment_id || createOrderData.consignment_id)) {
-            consignmentId = createOrderData.data?.consignment_id || createOrderData.consignment_id;
-            trackingLink = `https://pathao.com/courier/tracking?consignment_id=${consignmentId}`;
-            dispatchMethod = "live_api";
-            console.log(`[Pathao API] Order #${order.orderNumber} successfully created via Live API! Consignment: ${consignmentId}`);
-          } else {
-            console.warn(`[Pathao API] Order creation returned error:`, createOrderData);
-            liveError = createOrderData.message || (createOrderData.errors ? JSON.stringify(createOrderData.errors) : "Pathao rejected the order payload.");
-          }
-        } else {
-          console.warn(`[Pathao API] Token acquisition failed:`, tokenData);
-          liveError = tokenData.message || "Failed to authenticate with Pathao API.";
-        }
-      } catch (err: any) {
-        console.error(`[Pathao API Error]`, err);
-        liveError = err.message || "Failed to connect to Pathao API server.";
-      }
-    }
-
-    // If live API succeeded, save and return live consignment
-    if (dispatchMethod === "live_api") {
-      const updates = {
-        courierName: "Pathao Courier",
-        consignmentId,
-        courierStatus: "Dispatched",
-        trackingLink,
-        orderStatus: "Shipped",
-        courierDispatchedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      await docRef.update(updates);
-      return res.json({
-        message: `Order #${order.orderNumber} successfully sent to Pathao Courier via Live API! Consignment ID: ${consignmentId}`,
-        consignmentId,
-        trackingLink,
-        isLive: true,
-        order: { id, ...order, ...updates }
-      });
-    }
-
-    // If live credentials WERE provided and failed: return error so admin can adjust
-    if (clientId && username && liveError) {
-      return res.status(400).json({
-        error: `Pathao API Error: ${liveError}. Please verify Store ID, Phone number, or credentials in Settings -> Courier.`
-      });
-    }
-
-    // Fallback if credentials not entered yet
-    consignmentId = "PTH-" + Math.floor(10000000 + Math.random() * 90000000);
-    trackingLink = `https://pathao.com/courier/tracking?consignment_id=${consignmentId}`;
-
-    const updates = {
-      courierName: "Pathao Courier",
-      consignmentId,
-      courierStatus: "Dispatched",
-      trackingLink,
-      orderStatus: "Shipped",
-      courierDispatchedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    await docRef.update(updates);
-
-    res.json({
-      message: `Order #${order.orderNumber} dispatched! Consignment ID: ${consignmentId}. (Tip: Add your Pathao Store ID & Account Password in Settings -> Courier for live sync).`,
-      consignmentId,
-      trackingLink,
-      isLive: false,
-      order: { id, ...order, ...updates }
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-});
+// Pathao Dispatch & Tracking handled cleanly by authoritative pathaoRouter mounted at bottom of orders.ts
 
 // POST /api/orders/:id/send-steadfast or /:id/send-courier (Dispatch order via Steadfast Courier)
-router.post(["/:id/send-steadfast", "/:id/send-courier"], authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post(["/:id/send-steadfast", "/:id/send-courier"], authenticateJWT as any, requirePermission("orders.update") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const docRef = db.collection("orders").doc(id as string);
@@ -1706,7 +1762,7 @@ router.post(["/:id/send-steadfast", "/:id/send-courier"], authenticateJWT as any
 });
 
 // POST /api/orders/:id/send-redx (Dispatch order via REDX Courier)
-router.post("/:id/send-redx", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/:id/send-redx", authenticateJWT as any, requirePermission("orders.update") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const docRef = db.collection("orders").doc(id as string);
@@ -1751,7 +1807,7 @@ router.post("/:id/send-redx", authenticateJWT as any, requireRole(["SuperAdmin",
 });
 
 // POST /api/orders/:id/send-carrybee (Dispatch order via CarryBee Courier)
-router.post("/:id/send-carrybee", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/:id/send-carrybee", authenticateJWT as any, requirePermission("orders.update") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const docRef = db.collection("orders").doc(id as string);

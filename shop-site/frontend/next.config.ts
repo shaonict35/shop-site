@@ -38,10 +38,12 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+    const backendOrigin = process.env.BACKEND_ORIGIN || apiBase.replace(/\/api\/?$/, "") || "http://localhost:5000";
     return [
       {
         source: "/uploads/:path*",
-        destination: "http://localhost:5000/uploads/:path*",
+        destination: `${backendOrigin}/uploads/:path*`,
       },
     ];
   },

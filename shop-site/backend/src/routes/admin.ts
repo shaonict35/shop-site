@@ -2,14 +2,28 @@ import { emitStorefrontUpdate } from "../utils/socketSync";
 import { Router, Response } from "express";
 import db, { invalidatePrismaCache } from "../firebase";
 import prisma from "../prisma";
-import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middleware/auth";
+import { authenticateJWT, requireRole, requirePermission, AuthenticatedRequest } from "../middleware/auth";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
-import { sendWelcomeUserEmail } from "../mailer";
-import { clearProductsCache, resolveCategory, resolveBrand, MASTER_CATEGORIES_DATA, MASTER_BRANDS_DATA } from "./products";
+import { sendWelcomeUserEmail, sendAdminInviteActivationEmail } from "../mailer";
+import { clearProductsCache, generateSlug, resolveCategory, resolveBrand, resolveMultipleCategories, MASTER_CATEGORIES_DATA, MASTER_BRANDS_DATA } from "./products";
 import { invalidateHeroBannersCache } from "./hero-banners";
 import { invalidateBannersCache } from "./banners";
 import { deleteUploadedFile } from "../utils/file-cleanup";
 import { cleanAllDummyData } from "../clean-dummy-products";
+import {
+  ALL_PERMISSIONS,
+  checkPermissionList,
+  getUserCustomPermissions,
+  invalidateRbacCache,
+  isStaffRole,
+  normalizeRole,
+  resolveUserPermissions,
+  setUserCustomPermissions,
+} from "../config/rbac";
+import { saveProductVariantsMetadata } from "../config/variantMeta";
+import { saveProductExtraMeta } from "../config/productMeta";
+import { recordAuditLog } from "../utils/auditLogger";
 
 const router = Router();
 
@@ -20,8 +34,8 @@ router.post("/clean-dummy-data", authenticateJWT as any, requireRole(["SuperAdmi
   });
 });
 
-// GET /api/admin/reviews (Admin only - Get all or unapproved reviews)
-router.get("/reviews", authenticateJWT as any, requireRole(["SUPER_ADMIN", "ADMIN", "SuperAdmin", "Manager", "Admin", "Staff", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// GET /api/admin/reviews (Staff with reports/customers/products access)
+router.get("/reviews", authenticateJWT as any, requirePermission(["products.edit", "customers.view", "reports.view"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     let queryRef: any = db.collection("reviews");
     if (req.query.unapprovedOnly === "true") {
@@ -41,7 +55,7 @@ router.get("/reviews", authenticateJWT as any, requireRole(["SUPER_ADMIN", "ADMI
 });
 
 // PUT /api/admin/reviews/:id/approve (Admin only - Approve review)
-router.put("/reviews/:id/approve", authenticateJWT as any, requireRole(["SUPER_ADMIN", "ADMIN", "SuperAdmin", "Manager", "Admin", "Staff", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.put("/reviews/:id/approve", authenticateJWT as any, requirePermission(["products.edit", "customers.view", "reports.view"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const docRef = db.collection("reviews").doc(id as string);
@@ -62,7 +76,7 @@ router.put("/reviews/:id/approve", authenticateJWT as any, requireRole(["SUPER_A
 });
 
 // DELETE /api/admin/reviews/:id (Admin only - Reject/Delete review)
-router.delete("/reviews/:id", authenticateJWT as any, requireRole(["SUPER_ADMIN", "ADMIN", "SuperAdmin", "Manager", "Admin", "Staff", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.delete("/reviews/:id", authenticateJWT as any, requirePermission(["products.edit", "customers.view", "reports.view"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const docRef = db.collection("reviews").doc(id as string);
@@ -77,8 +91,11 @@ router.delete("/reviews/:id", authenticateJWT as any, requireRole(["SUPER_ADMIN"
   }
 });
 
-// GET /api/admin/dashboard-stats (Admin only)
-router.get("/dashboard-stats", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// GET /api/admin/dashboard-stats (Authenticated Admin/Staff)
+router.get("/dashboard-stats", authenticateJWT as any, async (req: AuthenticatedRequest, res: Response) => {
+  if (!req.user || !isStaffRole(req.user.role)) {
+    return res.status(403).json({ error: "Access denied: staff privileges required" });
+  }
   try {
     // 1. Total Products
     const productsSnapshot = await db.collection("products").get();
@@ -172,61 +189,70 @@ router.get("/dashboard-stats", authenticateJWT as any, requireRole(["SuperAdmin"
   }
 });
 
-// GET /api/admin/staff (Admin only)
-router.get("/staff", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// GET /api/admin/staff (Users & Permissions Manager)
+router.get("/staff", authenticateJWT as any, requirePermission("users.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const snapshot = await db.collection("users")
-      .where("role", "in", ["SuperAdmin", "Manager", "Salesman", "Rider"])
-      .get();
-      
+    const snapshot = await db.collection("users").get();
     const staff: any[] = [];
-    snapshot.forEach(doc => {
+    for (const doc of snapshot.docs) {
       const data = doc.data() as any;
-      staff.push({
-        id: doc.id,
-        name: data.name,
-        email: data.email,
-        phone: data.phone,
-        role: data.role,
-        status: data.status,
-        createdAt: data.createdAt,
-      });
-    });
+      const effRole = normalizeRole(data.role);
+      if (isStaffRole(effRole)) {
+        const permissions = await resolveUserPermissions(doc.id, effRole);
+        const customPerms = await getUserCustomPermissions(doc.id);
+        staff.push({
+          id: doc.id,
+          name: data.name,
+          email: data.email,
+          phone: data.phone,
+          role: effRole,
+          permissions,
+          hasCustomPermissions: customPerms !== null,
+          status: data.status || "Active",
+          createdAt: data.createdAt,
+        });
+      }
+    }
     res.json(staff);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// GET /api/admin/users (SuperAdmin & Manager & Admin)
-router.get("/users", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// GET /api/admin/users (Users & Permissions Manager)
+router.get("/users", authenticateJWT as any, requirePermission("users.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const snapshot = await db.collection("users").get();
     const usersList: any[] = [];
-    snapshot.forEach(doc => {
+    for (const doc of snapshot.docs) {
       const data = doc.data() as any;
+      const effRole = normalizeRole(data.role || "Customer");
+      const permissions = await resolveUserPermissions(doc.id, effRole);
+      const customPerms = await getUserCustomPermissions(doc.id);
       usersList.push({
         id: doc.id,
         name: data.name,
         email: data.email,
         phone: data.phone,
-        role: data.role || "Customer",
+        role: effRole,
+        permissions,
+        hasCustomPermissions: customPerms !== null,
         status: data.status || "Active",
         avatarUrl: data.avatarUrl || data.imageUrl || data.photoURL || data.image || null,
         points: data.points || 0,
         createdAt: data.createdAt,
       });
-    });
+    }
     res.json(usersList);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// POST /api/admin/staff & /api/admin/users (SuperAdmin & Manager & Admin)
-router.post(["/staff", "/users"], authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// POST /api/admin/staff & /api/admin/users
+router.post(["/staff", "/users"], authenticateJWT as any, requirePermission("users.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { name, email, password, phone, role, status, avatarUrl, imageUrl, points } = req.body;
+    const { name, email, password, phone, role, status, avatarUrl, imageUrl, points, permissions } = req.body;
     
     // Strict Validation
     if (!name || !name.trim()) {
@@ -242,14 +268,23 @@ router.post(["/staff", "/users"], authenticateJWT as any, requireRole(["SuperAdm
     if (!phone || !phone.trim()) {
       return res.status(400).json({ error: "Phone Number is required." });
     }
-    if (!password || !password.trim()) {
-      return res.status(400).json({ error: "Password is required." });
-    }
-    if (password.trim().length < 6) {
-      return res.status(400).json({ error: "Password must be at least 6 characters long." });
-    }
     if (!role || !role.trim()) {
       return res.status(400).json({ error: "User Role is required." });
+    }
+
+    const userRole = normalizeRole(role.trim()) || (req.path.includes("staff") ? "SupportStaff" : "Customer");
+    const staffAccount = isStaffRole(userRole);
+
+    // Only SuperAdmin may create another SuperAdmin
+    if (userRole === "SuperAdmin" && normalizeRole(req.user?.role) !== "SuperAdmin") {
+      return res.status(403).json({ error: "Only a SuperAdmin can create another SuperAdmin account." });
+    }
+
+    if ((!password || !password.trim()) && !staffAccount) {
+      return res.status(400).json({ error: "Password is required." });
+    }
+    if (password && password.trim() && password.trim().length < 6) {
+      return res.status(400).json({ error: "Password must be at least 6 characters long." });
     }
 
     // Duplicate Email Check in both Prisma & Firestore mock
@@ -263,22 +298,10 @@ router.post(["/staff", "/users"], authenticateJWT as any, requireRole(["SuperAdm
       return res.status(400).json({ error: "User with this email already exists." });
     }
 
-    // Role Normalization (supports SUPER_ADMIN, ADMIN, STAFF, CUSTOMER, etc.)
-    const normalizedRoleMap: Record<string, string> = {
-      SUPER_ADMIN: "SuperAdmin",
-      SUPERADMIN: "SuperAdmin",
-      ADMIN: "Admin",
-      STAFF: "Manager",
-      MANAGER: "Manager",
-      SALESMAN: "Salesman",
-      CUSTOMER: "Customer",
-      RIDER: "Rider",
-    };
-    const roleKey = (role || "").trim().toUpperCase();
-    const userRole = normalizedRoleMap[roleKey] || (req.path.includes("staff") ? "Salesman" : (role.trim() || "Customer"));
-
-    // Secure Password Hashing with bcrypt
-    const passwordHash = await bcrypt.hash(password.trim(), 10);
+    // Secure Password Hashing with bcrypt (for invite without plaintext password, lock account with random unguessable secret until activation link completed)
+    const rawInitialPassword = (password && password.trim()) ? password.trim() : crypto.randomBytes(32).toString("hex");
+    const passwordHash = await bcrypt.hash(rawInitialPassword, 10);
+    const initialStatus = status || ((staffAccount && !(password && password.trim())) ? "Pending Activation" : "Active");
     const docId = `user_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const defaultAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(name.trim())}&background=${["Admin", "SuperAdmin"].includes(userRole) ? "7c3aed" : "e63b7a"}&color=fff&bold=true`;
     const finalAvatar = avatarUrl || imageUrl || defaultAvatar;
@@ -292,10 +315,16 @@ router.post(["/staff", "/users"], authenticateJWT as any, requireRole(["SuperAdm
         passwordHash,
         phone: phone.trim(),
         role: userRole,
-        status: status || "Active",
+        status: initialStatus,
         points: Number(points || 0),
       }
     });
+
+    // Save custom permissions if explicitly provided by SuperAdmin
+    if (Array.isArray(permissions)) {
+      await setUserCustomPermissions(docId, permissions);
+    }
+    const resolvedPermissions = await resolveUserPermissions(docId, userRole);
 
     // 2. Keep in-memory mock collection synced
     const docRef = db.collection("users").doc(docId);
@@ -306,7 +335,7 @@ router.post(["/staff", "/users"], authenticateJWT as any, requireRole(["SuperAdm
       passwordHash,
       phone: phone.trim(),
       role: userRole,
-      status: status || "Active",
+      status: initialStatus,
       points: Number(points || 0),
       avatarUrl: finalAvatar,
       createdAt: new Date().toISOString(),
@@ -314,12 +343,40 @@ router.post(["/staff", "/users"], authenticateJWT as any, requireRole(["SuperAdm
     await docRef.set(userObj);
     invalidatePrismaCache("users");
 
+    // Send secure single-use account activation email for staff/admin accounts (never send plain-text password)
+    if (staffAccount) {
+      try {
+        const activationToken = crypto.randomBytes(32).toString("hex");
+        const tokenHash = crypto.createHash("sha256").update(activationToken).digest("hex");
+        const expiresAt = Date.now() + 24 * 60 * 60 * 1000; // 24 hours
+        await prisma.setting.upsert({
+          where: { key: `ADMIN_ACTIVATION_${tokenHash}` },
+          update: { value: JSON.stringify({ userId: docId, email: cleanEmail, expiresAt }) },
+          create: { key: `ADMIN_ACTIVATION_${tokenHash}`, value: JSON.stringify({ userId: docId, email: cleanEmail, expiresAt }) }
+        });
+        sendAdminInviteActivationEmail(cleanEmail, userObj.name, userRole, activationToken).catch(console.error);
+      } catch (invErr) {
+        console.warn("Staff activation email setup note:", invErr);
+      }
+    }
+
+    await recordAuditLog({
+      req,
+      action: "USER_CREATE",
+      resourceType: "User",
+      resourceId: docId,
+      summary: `Created user ${cleanEmail} with role "${userRole}" and status "${initialStatus}"`,
+      details: { email: cleanEmail, role: userRole, status: initialStatus, permissions: resolvedPermissions },
+    });
+
     res.status(201).json({
       id: docId,
       name: userObj.name,
       email: userObj.email,
       phone: userObj.phone,
       role: userObj.role,
+      permissions: resolvedPermissions,
+      hasCustomPermissions: Array.isArray(permissions),
       status: userObj.status,
       avatarUrl: userObj.avatarUrl,
       points: userObj.points,
@@ -334,24 +391,9 @@ router.post(["/staff", "/users"], authenticateJWT as any, requireRole(["SuperAdm
 const handleUpdateUserOrStaff = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
-    const { name, email, password, phone, role, status, avatarUrl, imageUrl, points } = req.body;
+    const { name, email, password, phone, role, status, avatarUrl, imageUrl, points, permissions } = req.body;
     
-    // Normalize role if provided
-    let updatedRole = role;
-    if (role) {
-      const rKey = String(role).trim().toUpperCase();
-      const rMap: Record<string, string> = {
-        SUPER_ADMIN: "SuperAdmin",
-        SUPERADMIN: "SuperAdmin",
-        ADMIN: "Admin",
-        STAFF: "Manager",
-        MANAGER: "Manager",
-        SALESMAN: "Salesman",
-        CUSTOMER: "Customer",
-        RIDER: "Rider",
-      };
-      updatedRole = rMap[rKey] || role;
-    }
+    const updatedRole = role ? normalizeRole(String(role).trim()) : undefined;
 
     // Find doc by ID or Email
     let docRef = db.collection("users").doc(id as string);
@@ -366,20 +408,28 @@ const handleUpdateUserOrStaff = async (req: AuthenticatedRequest, res: Response)
       }
     }
 
-    // Allow user to edit their own profile OR SuperAdmin/Manager to edit any user
     const currentUserId = req.user?.id;
-    const currentUserRole = req.user?.role || "Customer";
+    const currentUserRole = normalizeRole(req.user?.role || "Customer");
     const isSelf = currentUserId === id || (doc.exists && doc.data()?.email === req.user?.email);
-    const isAuthorizedRole = ["SuperAdmin", "Manager", "Admin"].includes(currentUserRole);
+    const hasUsersPerm = checkPermissionList(currentUserRole, req.user?.permissions, "users.manage");
 
-    if (!isSelf && !isAuthorizedRole) {
-      return res.status(403).json({ error: "Access denied. You can only update your own account." });
+    if (!isSelf && !hasUsersPerm) {
+      return res.status(403).json({ error: "Access denied. Missing users.manage permission." });
+    }
+    if (!hasUsersPerm && (points !== undefined || role !== undefined || status !== undefined || permissions !== undefined)) {
+      return res.status(403).json({ error: "Access denied. Only authorized user managers can modify points, role, permissions, or account status." });
     }
 
     const userData = doc.exists ? (doc.data() as any) : {};
+    const targetPrevRole = normalizeRole(userData.role || "Customer");
+
+    // Non-SuperAdmin cannot modify an existing SuperAdmin or grant SuperAdmin role
+    if (currentUserRole !== "SuperAdmin" && (targetPrevRole === "SuperAdmin" || updatedRole === "SuperAdmin")) {
+      return res.status(403).json({ error: "Only SuperAdmin can assign or modify SuperAdmin accounts." });
+    }
 
     // Prevent removing the last SuperAdmin
-    if (updatedRole && updatedRole !== "SuperAdmin" && userData.role === "SuperAdmin") {
+    if (updatedRole && updatedRole !== "SuperAdmin" && targetPrevRole === "SuperAdmin") {
       const superAdminsSnapshot = await db.collection("users").where("role", "==", "SuperAdmin").get();
       if (superAdminsSnapshot.size <= 1) {
         return res.status(400).json({ error: "Cannot change role of the last SuperAdmin." });
@@ -390,11 +440,28 @@ const handleUpdateUserOrStaff = async (req: AuthenticatedRequest, res: Response)
       updatedAt: new Date().toISOString()
     };
     if (name) updatePayload.name = name.trim();
-    if (email) updatePayload.email = email.trim().toLowerCase();
+    if (email && hasUsersPerm) updatePayload.email = email.trim().toLowerCase();
     if (phone !== undefined) updatePayload.phone = phone ? String(phone).trim() : null;
-    if (updatedRole && isAuthorizedRole) updatePayload.role = updatedRole;
-    if (status && isAuthorizedRole) updatePayload.status = status;
-    if (points !== undefined) updatePayload.points = Number(points);
+    if (updatedRole && hasUsersPerm) updatePayload.role = updatedRole;
+    if (status && hasUsersPerm) updatePayload.status = status;
+    // Security Fix: Only authorized user managers can adjust customer/user reward points directly
+    if (points !== undefined && hasUsersPerm) {
+      const nextPoints = Math.max(0, Math.round(Number(points)));
+      const prevPoints = Number(userData.points || 0);
+      updatePayload.points = nextPoints;
+      if (nextPoints !== prevPoints) {
+        try {
+          await prisma.pointTransaction.create({
+            data: {
+              userId: docRef.id,
+              points: nextPoints - prevPoints,
+              type: "ADJUSTED",
+              description: `Admin balance adjustment by ${req.user?.email || "Admin"} (${prevPoints} -> ${nextPoints})`
+            }
+          });
+        } catch (_) {}
+      }
+    }
     if (avatarUrl || imageUrl) updatePayload.avatarUrl = avatarUrl || imageUrl;
     if (password && password.trim().length > 0) {
       updatePayload.passwordHash = await bcrypt.hash(password.trim(), 10);
@@ -430,6 +497,11 @@ const handleUpdateUserOrStaff = async (req: AuthenticatedRequest, res: Response)
       console.warn("Prisma user direct update fallback note:", pErr);
     }
 
+    if (hasUsersPerm && permissions !== undefined) {
+      await setUserCustomPermissions(docRef.id, Array.isArray(permissions) ? permissions : null);
+    }
+    invalidateRbacCache();
+
     if (doc.exists) {
       await docRef.update(updatePayload);
     } else {
@@ -440,7 +512,29 @@ const handleUpdateUserOrStaff = async (req: AuthenticatedRequest, res: Response)
       await docRef.set(updatePayload);
     }
 
-    res.json({ id: docRef.id, message: "User updated successfully!", ...userData, ...updatePayload });
+    const finalRole = updatePayload.role || targetPrevRole;
+    const finalPerms = await resolveUserPermissions(docRef.id, finalRole);
+    const { passwordHash: _ignoredHash, ...safeUserData } = { ...userData, ...updatePayload };
+
+    if (hasUsersPerm && (updatedRole || status || permissions !== undefined)) {
+      await recordAuditLog({
+        req,
+        action: status && status !== userData.status ? "USER_STATUS_CHANGE" : "USER_ROLE_PERMISSION_UPDATE",
+        resourceType: "User",
+        resourceId: docRef.id,
+        summary: `Updated user ${safeUserData.email || docRef.id} (role=${finalRole}, status=${safeUserData.status || "Active"})`,
+        details: {
+          email: safeUserData.email,
+          previousRole: targetPrevRole,
+          newRole: finalRole,
+          previousStatus: userData.status,
+          newStatus: safeUserData.status,
+          permissions: finalPerms,
+        },
+      });
+    }
+
+    res.json({ id: docRef.id, message: "User updated successfully!", ...safeUserData, permissions: finalPerms });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -450,8 +544,88 @@ router.put("/staff/:id", authenticateJWT as any, handleUpdateUserOrStaff as any)
 router.put("/users/:id", authenticateJWT as any, handleUpdateUserOrStaff as any);
 router.patch("/users/:id", authenticateJWT as any, handleUpdateUserOrStaff as any);
 
-// DELETE /api/admin/staff/:id & /api/admin/users/:id (SuperAdmin & Admin)
-router.delete(["/staff/:id", "/users/:id"], authenticateJWT as any, requireRole(["SuperAdmin", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// PUT / PATCH /api/admin/users/:id/permissions (SuperAdmin or users.manage)
+const handleUpdateUserPermissions = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const targetId = String(req.params.id || "");
+    const { permissions, role, status } = req.body || {};
+
+    const userRow = await prisma.user.findUnique({ where: { id: targetId } }).catch(() => null);
+    const docSnap = await db.collection("users").doc(targetId).get();
+    if (!userRow && !docSnap.exists) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const currentRole = normalizeRole(userRow?.role || docSnap.data()?.role || "Customer");
+    const actorRole = normalizeRole(req.user?.role);
+
+    if (currentRole === "SuperAdmin" && actorRole !== "SuperAdmin") {
+      return res.status(403).json({ error: "Only SuperAdmin can edit SuperAdmin permissions." });
+    }
+
+    const nextRole = role ? normalizeRole(String(role)) : currentRole;
+    if (nextRole === "SuperAdmin" && actorRole !== "SuperAdmin") {
+      return res.status(403).json({ error: "Only SuperAdmin can assign SuperAdmin role." });
+    }
+
+    if (role || status) {
+      await prisma.user.update({
+        where: { id: targetId },
+        data: {
+          ...(role ? { role: nextRole } : {}),
+          ...(status ? { status: String(status) } : {}),
+        },
+      }).catch(() => null);
+      if (docSnap.exists) {
+        await db.collection("users").doc(targetId).update({
+          ...(role ? { role: nextRole } : {}),
+          ...(status ? { status: String(status) } : {}),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      invalidatePrismaCache("users");
+    }
+
+    if (permissions !== undefined) {
+      await setUserCustomPermissions(targetId, Array.isArray(permissions) ? permissions : null);
+    }
+    invalidateRbacCache();
+
+    const effectivePermissions = await resolveUserPermissions(targetId, nextRole);
+    const customCheck = await getUserCustomPermissions(targetId);
+
+    await recordAuditLog({
+      req,
+      action: "USER_PERMISSION_UPDATE",
+      resourceType: "User",
+      resourceId: targetId,
+      summary: `Updated RBAC role/permissions for ${userRow?.email || targetId} (role=${nextRole}, status=${status || userRow?.status || "Active"})`,
+      details: {
+        email: userRow?.email || docSnap.data()?.email,
+        role: nextRole,
+        status: status || userRow?.status || "Active",
+        permissions: effectivePermissions,
+      },
+    });
+
+    res.json({
+      success: true,
+      id: targetId,
+      role: nextRole,
+      status: status || userRow?.status || docSnap.data()?.status || "Active",
+      permissions: effectivePermissions,
+      hasCustomPermissions: customCheck !== null,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed updating permissions" });
+  }
+};
+
+router.put("/users/:id/permissions", authenticateJWT as any, requirePermission("users.manage") as any, handleUpdateUserPermissions as any);
+router.patch("/users/:id/permissions", authenticateJWT as any, requirePermission("users.manage") as any, handleUpdateUserPermissions as any);
+
+// DELETE /api/admin/staff/:id & /api/admin/users/:id
+router.delete(["/staff/:id", "/users/:id"], authenticateJWT as any, requirePermission("users.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     if (id === "admin-master" || id === "local-superadmin") {
@@ -485,8 +659,8 @@ router.delete(["/staff/:id", "/users/:id"], authenticateJWT as any, requireRole(
   }
 });
 
-// GET /api/admin/customers (Fraud Tracking)
-router.get("/customers", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// GET /api/admin/customers (Fraud Tracking & Support Directory)
+router.get("/customers", authenticateJWT as any, requirePermission("customers.view") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const usersSnapshot = await db.collection("users").where("role", "==", "Customer").get();
     const ordersSnapshot = await db.collection("orders").get();
@@ -537,7 +711,7 @@ router.get("/customers", authenticateJWT as any, requireRole(["SuperAdmin", "Man
 });
 
 // PUT /api/admin/customers/:id/status
-router.put("/customers/:id/status", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.put("/customers/:id/status", authenticateJWT as any, requirePermission("users.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
@@ -558,7 +732,7 @@ router.put("/customers/:id/status", authenticateJWT as any, requireRole(["SuperA
 
 
 // GET /api/admin/inventory
-router.get("/inventory", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.get("/inventory", authenticateJWT as any, requirePermission("inventory.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const productsSnapshot = await db.collection("products").get();
     const inventoryLogsSnapshot = await db.collection("inventoryLogs").get();
@@ -603,7 +777,7 @@ router.get("/inventory", authenticateJWT as any, requireRole(["SuperAdmin", "Man
 });
 
 // POST /api/admin/inventory/adjust
-router.post("/inventory/adjust", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/inventory/adjust", authenticateJWT as any, requirePermission("inventory.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { variantId, quantity, reason } = req.body;
     if (!variantId || quantity === undefined || !reason) {
@@ -661,7 +835,7 @@ router.post("/inventory/adjust", authenticateJWT as any, requireRole(["SuperAdmi
 });
 
 // GET /api/admin/vendors
-router.get("/vendors", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.get("/vendors", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const snapshot = await db.collection("vendors").get();
     const vendors: any[] = [];
@@ -676,7 +850,7 @@ router.get("/vendors", authenticateJWT as any, requireRole(["SuperAdmin", "Manag
 });
 
 // POST /api/admin/vendors
-router.post("/vendors", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/vendors", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { name, contactName, email, phone, address, status } = req.body;
     if (!name) {
@@ -704,7 +878,7 @@ router.post("/vendors", authenticateJWT as any, requireRole(["SuperAdmin", "Mana
 });
 
 // PUT /api/admin/vendors/:id
-router.put("/vendors/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.put("/vendors/:id", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { name, contactName, email, phone, address, status } = req.body;
@@ -734,7 +908,7 @@ router.put("/vendors/:id", authenticateJWT as any, requireRole(["SuperAdmin", "M
 });
 
 // DELETE /api/admin/vendors/:id
-router.delete("/vendors/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.delete("/vendors/:id", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const docRef = db.collection("vendors").doc(id as string);
@@ -750,7 +924,7 @@ router.delete("/vendors/:id", authenticateJWT as any, requireRole(["SuperAdmin",
 });
 
 // GET /api/admin/coupons
-router.get("/coupons", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.get("/coupons", authenticateJWT as any, requirePermission(["settings.manage", "products.view"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const snapshot = await db.collection("coupons").get();
     const coupons: any[] = [];
@@ -765,7 +939,7 @@ router.get("/coupons", authenticateJWT as any, requireRole(["SuperAdmin", "Manag
 });
 
 // POST /api/admin/coupons
-router.post("/coupons", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/coupons", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { code, title, description, discountType, discountValue, minOrderValue, maxDiscount, expiryDate, usageLimit, tiers, isActive } = req.body;
     if (!code || !discountType || discountValue === undefined || !expiryDate) {
@@ -805,7 +979,7 @@ router.post("/coupons", authenticateJWT as any, requireRole(["SuperAdmin", "Mana
 });
 
 // PUT /api/admin/coupons/:id
-router.put("/coupons/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.put("/coupons/:id", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { title, description, discountType, discountValue, minOrderValue, maxDiscount, expiryDate, usageLimit, tiers, isActive } = req.body;
@@ -840,7 +1014,7 @@ router.put("/coupons/:id", authenticateJWT as any, requireRole(["SuperAdmin", "M
 });
 
 // PATCH /api/admin/coupons/:id/toggle
-router.patch("/coupons/:id/toggle", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.patch("/coupons/:id/toggle", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const docRef = db.collection("coupons").doc(id as string);
@@ -859,7 +1033,7 @@ router.patch("/coupons/:id/toggle", authenticateJWT as any, requireRole(["SuperA
 });
 
 // DELETE /api/admin/coupons/:id
-router.delete("/coupons/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.delete("/coupons/:id", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const docRef = db.collection("coupons").doc(id as string);
@@ -875,7 +1049,7 @@ router.delete("/coupons/:id", authenticateJWT as any, requireRole(["SuperAdmin",
 });
 
 // PUT /api/admin/categories/:id/image
-router.put("/categories/:id/image", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.put("/categories/:id/image", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { imageUrl } = req.body;
@@ -894,7 +1068,7 @@ router.put("/categories/:id/image", authenticateJWT as any, requireRole(["SuperA
 });
 
 // PUT /api/admin/brands/:id/logo
-router.put("/brands/:id/logo", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.put("/brands/:id/logo", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { logoUrl } = req.body;
@@ -938,7 +1112,7 @@ router.post("/contact", async (req: any, res: any) => {
 });
 
 // GET /api/admin/contact-messages (Admin - View all contact messages)
-router.get("/contact-messages", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Salesman", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.get("/contact-messages", authenticateJWT as any, requirePermission("customers.view") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const snapshot = await db.collection("contact_messages").get();
     const messages: any[] = [];
@@ -953,7 +1127,7 @@ router.get("/contact-messages", authenticateJWT as any, requireRole(["SuperAdmin
 });
 
 // DELETE /api/admin/contact-messages/:id (Admin - Delete contact message)
-router.delete("/contact-messages/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.delete("/contact-messages/:id", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const docRef = db.collection("contact_messages").doc(id as string);
@@ -989,7 +1163,7 @@ router.get("/categories", async (req: any, res: any) => {
 });
 
 // PUT /api/admin/categories/:id (Admin - Update category popup images and details)
-router.put("/categories/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.put("/categories/:id", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { popupImage1, popupImage2, name, description } = req.body;
@@ -1027,7 +1201,7 @@ router.get("/blogs", async (req: any, res: any) => {
 });
 
 // POST /api/admin/blogs
-router.post("/blogs", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
+router.post("/blogs", authenticateJWT as any, requirePermission("banners.manage") as any, async (req: any, res: any) => {
   try {
     const { id, title, description, imageUrl } = req.body || {};
     if (!title) return res.status(400).json({ error: "Title is required" });
@@ -1048,7 +1222,7 @@ router.post("/blogs", authenticateJWT as any, requireRole(["SuperAdmin", "Manage
 });
 
 // DELETE /api/admin/blogs/:id
-router.delete("/blogs/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
+router.delete("/blogs/:id", authenticateJWT as any, requirePermission("banners.manage") as any, async (req: any, res: any) => {
   try {
     const { id } = req.params;
     await db.collection("blogs").doc(id).delete();
@@ -1086,7 +1260,7 @@ router.get("/brands", async (req: any, res: any) => {
 });
 
 // POST /api/admin/brands (Add/Update Brand with image upload support)
-router.post("/brands", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
+router.post("/brands", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: any, res: any) => {
   try {
     const { id, name, logoUrl, originCountry } = req.body || {};
     if (!name) return res.status(400).json({ error: "Brand name is required" });
@@ -1185,11 +1359,11 @@ const handleUpdateBrand = async (req: any, res: any) => {
     res.status(500).json({ error: error.message });
   }
 };
-router.put("/brands/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, handleUpdateBrand);
-router.patch("/brands/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, handleUpdateBrand);
+router.put("/brands/:id", authenticateJWT as any, requirePermission("categories.manage") as any, handleUpdateBrand);
+router.patch("/brands/:id", authenticateJWT as any, requirePermission("categories.manage") as any, handleUpdateBrand);
 
 // DELETE /api/admin/brands/:id
-router.delete("/brands/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: any, res: any) => {
+router.delete("/brands/:id", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: any, res: any) => {
   try {
     const { id } = req.params;
     await db.collection("brands").doc(id).delete();
@@ -1204,8 +1378,8 @@ router.delete("/brands/:id", authenticateJWT as any, requireRole(["SuperAdmin", 
   }
 });
 
-// PATCH /api/admin/products/:id — Admin: update product name, description, images, categories
-router.patch("/products/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin", "Salesman"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+// PATCH /api/admin/products/:id — Admin: update product, specs, images & multi-image variants
+router.patch("/products/:id", authenticateJWT as any, requirePermission(["products.edit", "products.variants.manage", "products.publish"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { name, description, brandId, categoryId, subcategoryId, metaTitle, metaDescription, metaKeywords, campaignName, imageUrl, imageUrl2, imageUrl3, imageUrl4, price, discountPrice, costPrice, stock } = req.body;
@@ -1221,10 +1395,22 @@ router.patch("/products/:id", authenticateJWT as any, requireRole(["SuperAdmin",
     const updateData: any = { updatedAt: new Date().toISOString() };
 
     if (name !== undefined) updateData.name = name;
+    if (req.body.slug !== undefined && String(req.body.slug).trim()) updateData.slug = generateSlug(req.body.slug);
     if (description !== undefined) updateData.description = description;
+    if (req.body.shortDescription !== undefined) updateData.shortDescription = req.body.shortDescription;
+    if (req.body.tags !== undefined) updateData.tags = req.body.tags;
+    if (req.body.sku !== undefined) updateData.sku = req.body.sku;
+    if (req.body.isFeatured !== undefined) updateData.isFeatured = Boolean(req.body.isFeatured);
     if (metaTitle !== undefined) updateData.metaTitle = metaTitle;
     if (metaDescription !== undefined) updateData.metaDescription = metaDescription;
     if (metaKeywords !== undefined) updateData.metaKeywords = metaKeywords;
+    if (req.body.canonicalUrl !== undefined) updateData.canonicalUrl = req.body.canonicalUrl;
+    if (req.body.ogTitle !== undefined) updateData.ogTitle = req.body.ogTitle;
+    if (req.body.ogDescription !== undefined) updateData.ogDescription = req.body.ogDescription;
+    if (req.body.ogImage !== undefined) updateData.ogImage = req.body.ogImage;
+    if (req.body.imageAltText !== undefined) updateData.imageAltText = req.body.imageAltText;
+    if (req.body.robotsIndex !== undefined) updateData.robotsIndex = req.body.robotsIndex === "noindex" ? "noindex" : "index";
+    if (req.body.robotsFollow !== undefined) updateData.robotsFollow = req.body.robotsFollow === "nofollow" ? "nofollow" : "follow";
     if (campaignName !== undefined) updateData.campaignName = campaignName;
     if (req.body.status !== undefined) updateData.status = req.body.status;
     if (req.body.isActive !== undefined) updateData.isActive = Boolean(req.body.isActive);
@@ -1236,14 +1422,21 @@ router.patch("/products/:id", authenticateJWT as any, requireRole(["SuperAdmin",
       updateData.brand = resolvedBrand.brand;
     }
 
-    if (categoryId !== undefined || subcategoryId !== undefined) {
-      const targetCat = categoryId !== undefined ? categoryId : current.categoryId;
+    if (categoryId !== undefined || subcategoryId !== undefined || Array.isArray(req.body.categoryIds)) {
+      const targetCat = categoryId !== undefined ? categoryId : (Array.isArray(req.body.categoryIds) && req.body.categoryIds[0]) || current.categoryId;
       const targetSub = subcategoryId !== undefined ? subcategoryId : current.subcategoryId;
       const resolvedCat = await resolveCategory(targetCat, targetSub);
       updateData.categoryId = resolvedCat.categoryId || targetCat;
       updateData.subcategoryId = resolvedCat.subcategoryId || targetSub || null;
       updateData.category = resolvedCat.category;
       updateData.subcategory = resolvedCat.subcategory;
+      const multi = await resolveMultipleCategories(
+        req.body.categoryIds !== undefined ? req.body.categoryIds : current.categoryIds,
+        updateData.categoryId,
+        updateData.subcategoryId || undefined
+      );
+      updateData.categoryIds = multi.categoryIds;
+      updateData.categories = multi.categories;
     }
 
     const numPrice = price !== undefined && price !== null && !isNaN(Number(price)) ? Number(price) : current.price;
@@ -1261,41 +1454,88 @@ router.patch("/products/:id", authenticateJWT as any, requireRole(["SuperAdmin",
     if (imageUrl3 !== undefined) updateData.imageUrl3 = imageUrl3;
     if (imageUrl4 !== undefined) updateData.imageUrl4 = imageUrl4;
 
-    // Update variants (including per-shade/variant images)
+    // Update variants (including optionType & multi-image gallery per variant)
     if (req.body.variants && Array.isArray(req.body.variants)) {
-      const mappedVars = req.body.variants.map((v: any, idx: number) => ({
-        id: v.id || `var-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 5)}`,
-        name: v.name || "Default",
-        price: (idx === 0 && price !== undefined) ? numPrice : (v.price !== undefined && v.price !== null && !isNaN(Number(v.price)) ? parseFloat(v.price) : (numPrice || 0)),
-        discountPrice: (idx === 0 && discountPrice !== undefined) ? numDiscountPrice : (v.discountPrice ? parseFloat(v.discountPrice) : null),
-        costPrice: (idx === 0 && costPrice !== undefined) ? numCostPrice : (v.costPrice ? parseFloat(v.costPrice) : null),
-        stock: (idx === 0 && stock !== undefined) ? numStock : (v.stock !== undefined && v.stock !== null && !isNaN(Number(v.stock)) ? parseInt(v.stock) : (numStock || 50)),
-        shadeColor: v.shadeColor || null,
-        sizeValue: v.sizeValue || null,
-        imageUrl: v.imageUrl || null,
-        sku: v.sku || `SKU-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`
-      }));
+      const mappedVars = req.body.variants.map((v: any, idx: number) => {
+        const vImages: string[] = Array.from(
+          new Set(
+            [
+              ...(Array.isArray(v.images) ? v.images : []),
+              ...(v.imageUrl ? [v.imageUrl] : []),
+            ]
+              .map((u: any) => String(u || "").trim())
+              .filter(Boolean)
+          )
+        );
+        return {
+          id: v.id || `var-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 5)}`,
+          name: v.name || v.sizeValue || v.shadeColor || "Default",
+          optionType: v.optionType || (v.sizeValue ? "Size" : "Shade"),
+          colorHex: v.colorHex || null,
+          status: v.status || "Active",
+          price: (idx === 0 && price !== undefined) ? numPrice : (v.price !== undefined && v.price !== null && !isNaN(Number(v.price)) ? parseFloat(v.price) : (numPrice || 0)),
+          discountPrice: (idx === 0 && discountPrice !== undefined) ? numDiscountPrice : (v.discountPrice ? parseFloat(v.discountPrice) : null),
+          costPrice: (idx === 0 && costPrice !== undefined) ? numCostPrice : (v.costPrice ? parseFloat(v.costPrice) : null),
+          stock: (idx === 0 && stock !== undefined) ? numStock : (v.stock !== undefined && v.stock !== null && !isNaN(Number(v.stock)) ? parseInt(v.stock) : (numStock || 50)),
+          shadeColor: v.shadeColor || null,
+          sizeValue: v.sizeValue || null,
+          images: vImages,
+          imageUrl: vImages[0] || v.imageUrl || null,
+          sku: v.sku || `SKU-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`
+        };
+      });
       updateData.variants = mappedVars;
 
-      // Rebuild product images list strictly from main cover & active variants
+      // Rebuild product images list strictly from explicit gallery order + active variants
       const newImagesList: any[] = [];
-      const primaryUrl = req.body.imageUrl || current.imageUrl || current.images?.[0]?.url;
-      if (primaryUrl) {
-        newImagesList.push({ id: `img-primary-${id}`, url: primaryUrl, isPrimary: true });
+      if (Array.isArray(req.body.images) && req.body.images.length > 0) {
+        req.body.images.forEach((im: any, idx: number) => {
+          const u = typeof im === "string" ? im : im?.url;
+          if (u && !newImagesList.some((x) => x.url === u)) {
+            newImagesList.push({ id: im?.id || `img-${id}-${idx}`, url: u, isPrimary: Boolean(im?.isPrimary) });
+          }
+        });
+        if (newImagesList.length > 0 && !newImagesList.some((x) => x.isPrimary)) {
+          newImagesList[0].isPrimary = true;
+        }
+      } else {
+        const primaryUrl = req.body.imageUrl || current.imageUrl || current.images?.[0]?.url;
+        if (primaryUrl) {
+          newImagesList.push({ id: `img-primary-${id}`, url: primaryUrl, isPrimary: true });
+        }
+        const finalImg2 = imageUrl2 !== undefined ? imageUrl2 : current.imageUrl2;
+        if (finalImg2) newImagesList.push({ id: `img-2-${id}`, url: finalImg2, isPrimary: false });
+        const finalImg3 = imageUrl3 !== undefined ? imageUrl3 : current.imageUrl3;
+        if (finalImg3) newImagesList.push({ id: `img-3-${id}`, url: finalImg3, isPrimary: false });
+        const finalImg4 = imageUrl4 !== undefined ? imageUrl4 : current.imageUrl4;
+        if (finalImg4) newImagesList.push({ id: `img-4-${id}`, url: finalImg4, isPrimary: false });
       }
-      const finalImg2 = imageUrl2 !== undefined ? imageUrl2 : current.imageUrl2;
-      if (finalImg2) newImagesList.push({ id: `img-2-${id}`, url: finalImg2, isPrimary: false });
-      const finalImg3 = imageUrl3 !== undefined ? imageUrl3 : current.imageUrl3;
-      if (finalImg3) newImagesList.push({ id: `img-3-${id}`, url: finalImg3, isPrimary: false });
-      const finalImg4 = imageUrl4 !== undefined ? imageUrl4 : current.imageUrl4;
-      if (finalImg4) newImagesList.push({ id: `img-4-${id}`, url: finalImg4, isPrimary: false });
+      if (newImagesList[0]?.url && imageUrl === undefined) {
+        updateData.imageUrl = newImagesList[0].url;
+      }
 
       mappedVars.forEach((v: any, idx: number) => {
-        if (v.imageUrl && v.imageUrl.trim() !== "" && !newImagesList.some(img => img.url === v.imageUrl)) {
-          newImagesList.push({ id: `img-var-${v.id || idx}`, url: v.imageUrl, isPrimary: false });
-        }
+        const allVImgs = Array.isArray(v.images) && v.images.length > 0 ? v.images : (v.imageUrl ? [v.imageUrl] : []);
+        allVImgs.forEach((vImgUrl: string, iIdx: number) => {
+          if (vImgUrl && vImgUrl.trim() !== "" && !newImagesList.some(img => img.url === vImgUrl)) {
+            newImagesList.push({ id: `img-var-${v.id || idx}-${iIdx}`, url: vImgUrl, isPrimary: false });
+          }
+        });
       });
       updateData.images = newImagesList;
+    } else if (Array.isArray(req.body.images) && req.body.images.length > 0) {
+      const nextGallery = req.body.images
+        .map((im: any, idx: number) => {
+          const u = typeof im === "string" ? im : im?.url;
+          return u ? { id: im?.id || `img-${id}-${idx}`, url: u, isPrimary: Boolean(im?.isPrimary) } : null;
+        })
+        .filter(Boolean);
+      if (nextGallery.length > 0 && !nextGallery.some((x: any) => x.isPrimary)) {
+        nextGallery[0].isPrimary = true;
+      }
+      updateData.images = nextGallery;
+      const prim = nextGallery.find((x: any) => x.isPrimary) || nextGallery[0];
+      if (prim?.url) updateData.imageUrl = prim.url;
     } else if (price !== undefined || discountPrice !== undefined || costPrice !== undefined || stock !== undefined) {
       const variants = current.variants || [];
       if (variants.length > 0) {
@@ -1338,7 +1578,61 @@ router.patch("/products/:id", authenticateJWT as any, requireRole(["SuperAdmin",
           status: updateData.status || current.status || "Active"
         }
       }).catch(() => null);
+
+      if (Array.isArray(updateData.variants) && updateData.variants.length > 0) {
+        await prisma.variant.deleteMany({ where: { productId: String(id) } }).catch(() => null);
+        await (prisma.variant.createMany as any)({
+          data: updateData.variants.map((v: any, idx: number) => ({
+            id: v.id || `var-${id}-${idx}`,
+            productId: String(id),
+            name: v.name || "Default",
+            shadeColor: v.shadeColor || null,
+            sizeValue: v.sizeValue || null,
+            price: Number(v.price) || Number(updateData.price ?? current.price ?? 0),
+            discountPrice: v.discountPrice !== null && v.discountPrice !== undefined ? Number(v.discountPrice) : null,
+            costPrice: v.costPrice !== null && v.costPrice !== undefined ? Number(v.costPrice) : null,
+            stock: v.stock !== undefined ? Number(v.stock) : Number(updateData.stock ?? current.stock ?? 0),
+            sku: v.sku || `SKU-${id}-${idx + 1}`,
+            imageUrl: v.imageUrl || (Array.isArray(v.images) ? v.images[0] : null) || null,
+          })),
+          skipDuplicates: true,
+        }).catch(() => null);
+        await saveProductVariantsMetadata(String(id), updateData.variants).catch(() => null);
+      }
+      const finalVars = Array.isArray(updateData.variants) ? updateData.variants : (current.variants || []);
+      const varStatuses: Record<string, string> = {};
+      finalVars.forEach((v: any) => {
+        if (v.id && v.status) varStatuses[v.id] = v.status;
+      });
+      await saveProductExtraMeta(String(id), {
+        categoryIds: updateData.categoryIds || current.categoryIds,
+        categories: updateData.categories || current.categories,
+        shortDescription: updateData.shortDescription !== undefined ? updateData.shortDescription : current.shortDescription,
+        tags: updateData.tags !== undefined ? updateData.tags : current.tags,
+        isFeatured: updateData.isFeatured !== undefined ? updateData.isFeatured : current.isFeatured,
+        canonicalUrl: updateData.canonicalUrl !== undefined ? updateData.canonicalUrl : current.canonicalUrl,
+        ogTitle: updateData.ogTitle !== undefined ? updateData.ogTitle : current.ogTitle,
+        ogDescription: updateData.ogDescription !== undefined ? updateData.ogDescription : current.ogDescription,
+        ogImage: updateData.ogImage !== undefined ? updateData.ogImage : current.ogImage,
+        imageAltText: updateData.imageAltText !== undefined ? updateData.imageAltText : current.imageAltText,
+        robotsIndex: updateData.robotsIndex !== undefined ? updateData.robotsIndex : current.robotsIndex,
+        robotsFollow: updateData.robotsFollow !== undefined ? updateData.robotsFollow : current.robotsFollow,
+        images: updateData.images || current.images,
+        variantStatuses: varStatuses,
+      }).catch(() => null);
     } catch (_) {}
+
+    await recordAuditLog({
+      req,
+      action: Array.isArray(updateData.variants) ? "PRODUCT_AND_VARIANT_PATCH" : "PRODUCT_PATCH",
+      resourceType: "Product",
+      resourceId: String(id),
+      summary: `Patched product "${updateData.name || current.name}"`,
+      details: {
+        name: updateData.name || current.name,
+        variantCount: Array.isArray(updateData.variants) ? updateData.variants.length : (current.variants?.length || 0),
+      },
+    });
     clearProductsCache(); // Clear backend in-memory products cache immediately!
     invalidatePrismaCache("products");
     try {
@@ -1358,7 +1652,7 @@ router.patch("/products/:id", authenticateJWT as any, requireRole(["SuperAdmin",
 
 
 // POST /api/admin/courier/carrybee/issue-token
-router.post("/courier/carrybee/issue-token", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/courier/carrybee/issue-token", authenticateJWT as any, requirePermission(["orders.update", "settings.manage"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { client_id, client_secret, username, password, base_url } = req.body;
     const baseUrl = (base_url || "https://api.carrybee.com").replace(/\/$/, "");
@@ -1384,7 +1678,7 @@ router.post("/courier/carrybee/issue-token", authenticateJWT as any, requireRole
 });
 
 // POST /api/admin/courier/pathao/test
-router.post("/courier/pathao/test", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/courier/pathao/test", authenticateJWT as any, requirePermission(["orders.update", "settings.manage"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { client_id, client_secret, username, password, base_url } = req.body;
     const baseUrl = (base_url || "https://api-hermes.pathao.com").replace(/\/$/, "");
@@ -1420,7 +1714,7 @@ router.post("/courier/pathao/test", authenticateJWT as any, requireRole(["SuperA
 });
 
 // POST /api/admin/courier/steadfast/test
-router.post("/courier/steadfast/test", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/courier/steadfast/test", authenticateJWT as any, requirePermission(["orders.update", "settings.manage"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { api_key, secret_key, base_url } = req.body;
     const baseUrl = (base_url || "https://portal.packzy.com/api/v1").replace(/\/$/, "");
@@ -1443,7 +1737,7 @@ router.post("/courier/steadfast/test", authenticateJWT as any, requireRole(["Sup
 });
 
 // POST /api/admin/courier/redx/test
-router.post("/courier/redx/test", authenticateJWT as any, requireRole(["SuperAdmin", "Manager", "Admin"]) as any, async (req: AuthenticatedRequest, res: Response) => {
+router.post("/courier/redx/test", authenticateJWT as any, requirePermission(["orders.update", "settings.manage"]) as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { access_token, base_url } = req.body;
     const baseUrl = (base_url || "https://openapi.redx.com.bd/v1.0.0").replace(/\/$/, "");
@@ -1470,7 +1764,7 @@ router.post("/courier/redx/test", authenticateJWT as any, requireRole(["SuperAdm
 router.post(
   ["/orders/:id/send-courier", "/api/admin/orders/:id/send-courier"],
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Admin"]) as any,
+  requirePermission("orders.update") as any,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const orderId = String(req.params.id || "");
@@ -1604,7 +1898,7 @@ router.post(
 router.post(
   ["/clear-cache", "/api/admin/clear-cache"],
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Admin"]) as any,
+  requirePermission("settings.manage") as any,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       // 1. Purge memory caches
@@ -1664,7 +1958,7 @@ router.post(
 router.post(
   ["/users/bulk-delete", "/api/admin/users/bulk-delete"],
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Admin"]) as any,
+  requirePermission("users.manage") as any,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { ids } = req.body || {};
@@ -1746,7 +2040,7 @@ router.post(
 router.post(
   ["/coupons/bulk-delete", "/offers/bulk-delete", "/api/admin/coupons/bulk-delete"],
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Admin"]) as any,
+  requirePermission("settings.manage") as any,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { ids } = req.body || {};
@@ -1780,7 +2074,7 @@ router.post(
 router.get(
   ["/sales-report", "/api/admin/sales-report"],
   authenticateJWT as any,
-  requireRole(["SuperAdmin", "Manager", "Salesman", "Admin"]) as any,
+  requirePermission("reports.view") as any,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const items = await prisma.orderItem.findMany({
@@ -1853,6 +2147,44 @@ router.get(
     }
   }
 );
+
+// GET /api/admin/rewards/policy — Read configurable reward points policy
+router.get("/rewards/policy", authenticateJWT as any, requirePermission("settings.manage") as any, async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rows = await prisma.setting.findMany({
+      where: { key: { in: ["REWARD_POINTS_EARN_PERCENT", "REWARD_POINT_BDT_VALUE"] } }
+    });
+    const map: Record<string, string> = {};
+    rows.forEach(r => { map[r.key] = r.value; });
+    res.json({
+      earnPercent: Number(map["REWARD_POINTS_EARN_PERCENT"]) || 5,
+      pointBdtValue: Number(map["REWARD_POINT_BDT_VALUE"]) || 1
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PUT /api/admin/rewards/policy — Update configurable reward points policy
+router.put("/rewards/policy", authenticateJWT as any, requirePermission("settings.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const earnPercent = Math.max(0, Math.min(50, Number(req.body.earnPercent ?? 5)));
+    const pointBdtValue = Math.max(0.1, Math.min(100, Number(req.body.pointBdtValue ?? 1)));
+    await prisma.setting.upsert({
+      where: { key: "REWARD_POINTS_EARN_PERCENT" },
+      update: { value: String(earnPercent) },
+      create: { key: "REWARD_POINTS_EARN_PERCENT", value: String(earnPercent) }
+    });
+    await prisma.setting.upsert({
+      where: { key: "REWARD_POINT_BDT_VALUE" },
+      update: { value: String(pointBdtValue) },
+      create: { key: "REWARD_POINT_BDT_VALUE", value: String(pointBdtValue) }
+    });
+    res.json({ success: true, earnPercent, pointBdtValue });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 export default router;
 

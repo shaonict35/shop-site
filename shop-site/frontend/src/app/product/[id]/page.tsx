@@ -11,9 +11,8 @@ interface Props {
 const getProduct = cache(async (id: string) => {
   if (!id || id === "default" || id === "undefined") return null;
   try {
-    const apiBase = process.env.NEXT_PUBLIC_API_URL
-      ? process.env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "") + "/api"
-      : "http://localhost:5000/api";
+    const rawUrl = (process.env.NEXT_PUBLIC_API_URL || "https://api.glowgoodly.com").trim().replace(/\/+$/, "");
+    const apiBase = rawUrl.endsWith("/api") ? rawUrl : `${rawUrl}/api`;
 
     const res = await fetch(`${apiBase}/products/${encodeURIComponent(id)}`, {
       next: { revalidate: 60 },
@@ -49,6 +48,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     : `Buy authentic ${product.name} at GlowGoodly Bangladesh. 100% original guaranteed with fast delivery across BD.`;
 
   const rawImage =
+    product.ogImage ||
     product.images?.find((img: any) => img.isPrimary)?.url ||
     product.images?.[0]?.url;
   const primaryImage =
@@ -57,8 +57,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       : "/placeholder-product.svg";
 
   const productSlug = product.slug || id;
+  const canonicalUrl = product.canonicalUrl?.trim() || `https://shop.glowgoodly.com/product/${productSlug}`;
   const pageTitle = product.metaTitle?.trim() || `${product.name} — Authentic in Bangladesh`;
   const pageDescription = product.metaDescription?.trim() || description;
+  const ogTitle = product.ogTitle?.trim() || `${pageTitle} | GlowGoodly Bangladesh`;
+  const ogDescription = product.ogDescription?.trim() || pageDescription;
+  const imgAlt = product.imageAltText?.trim() || product.name;
+  const shouldIndex = product.robotsIndex !== "noindex" && product.status !== "Draft" && product.status !== "Inactive";
+  const shouldFollow = product.robotsFollow !== "nofollow";
 
   const keywordsList = product.metaKeywords
     ? (Array.isArray(product.metaKeywords) ? product.metaKeywords : String(product.metaKeywords).split(",").map((k: string) => k.trim()).filter(Boolean))
@@ -74,28 +80,32 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: pageTitle,
     description: pageDescription,
     keywords: keywordsList,
+    robots: {
+      index: shouldIndex,
+      follow: shouldFollow,
+    },
     alternates: {
-      canonical: `https://shop.glowgoodly.com/product/${productSlug}`,
+      canonical: canonicalUrl,
     },
     openGraph: {
-      title: `${pageTitle} | GlowGoodly Bangladesh`,
-      description: pageDescription,
-      url: `https://shop.glowgoodly.com/product/${productSlug}`,
+      title: ogTitle,
+      description: ogDescription,
+      url: canonicalUrl,
       siteName: "GlowGoodly",
       images: [
         {
           url: primaryImage,
           width: 800,
           height: 800,
-          alt: product.name,
+          alt: imgAlt,
         },
       ],
       type: "website",
     },
     twitter: {
       card: "summary_large_image",
-      title: pageTitle,
-      description: pageDescription,
+      title: ogTitle,
+      description: ogDescription,
       images: [primaryImage],
     },
   };
@@ -107,9 +117,9 @@ export default async function Page({ params }: Props) {
 
   let jsonLd = null;
   if (product) {
-    const primaryVariant = product.variants?.[0];
+    const primaryVariant = product.variants?.find((v: any) => v.status !== "Disabled") || product.variants?.[0];
     const price = primaryVariant?.discountPrice || primaryVariant?.price || 0;
-    const inStock = product.variants?.some((v: any) => v.stock > 0) ?? true;
+    const inStock = product.variants?.some((v: any) => v.status !== "Disabled" && v.status !== "OutOfStock" && (v.stock ?? 0) > 0) ?? true;
     const images = product.images?.map((img: any) => img.url) || [];
     const reviews = product.reviews || [];
     const reviewCount = reviews.length;
