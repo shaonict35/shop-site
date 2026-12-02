@@ -441,39 +441,89 @@ router.post("/login", async (req: any, res: Response) => {
       return res.status(403).json({ error: captchaResult.reason || "Security check failed. Please verify again." });
     }
 
-    // 3. Find user by phone number or email (with robust phone normalization)
+    // 3. Find user directly in Prisma first (always fresh, case-insensitive email, zero stale cache)
     const cleanedDigits = rawIdentifier.replace(/\D/g, "");
-    const normalizedPhone = cleanedDigits.startsWith("880") 
-      ? cleanedDigits.substring(2) 
+    const normalizedPhone = cleanedDigits.startsWith("880")
+      ? cleanedDigits.substring(2)
       : (cleanedDigits.startsWith("0") ? cleanedDigits : `0${cleanedDigits}`);
 
-    let snapshot = await db.collection("users").where("phone", "==", rawIdentifier).limit(1).get();
-    if (snapshot.empty) {
-      snapshot = await db.collection("users").where("phone", "==", loginIdentifier).limit(1).get();
-    }
-    if (snapshot.empty && cleanedDigits.length >= 10) {
-      snapshot = await db.collection("users").where("phone", "==", normalizedPhone).limit(1).get();
-    }
-    if (snapshot.empty && cleanedDigits.length >= 10) {
-      snapshot = await db.collection("users").where("phone", "==", cleanedDigits).limit(1).get();
-    }
-    if (snapshot.empty) {
-      snapshot = await db.collection("users").where("email", "==", loginIdentifier).limit(1).get();
-    }
-    if (snapshot.empty && cleanedDigits.length >= 10) {
-      snapshot = await db.collection("users").where("email", "==", `${normalizedPhone}@glowgoodly.com`).limit(1).get();
+    let matchedPrismaUsers: any[] = [];
+    try {
+      if (rawIdentifier.includes("@")) {
+        const directByEmail = await prisma.user.findUnique({ where: { email: loginIdentifier } });
+        if (directByEmail) {
+          matchedPrismaUsers = [directByEmail];
+        } else {
+          const allUsers = await prisma.user.findMany();
+          matchedPrismaUsers = allUsers.filter(
+            (u) => String(u.email || "").trim().toLowerCase() === loginIdentifier
+          );
+        }
+      } else {
+        const phoneCandidates = Array.from(
+          new Set(
+            [
+              rawIdentifier,
+              loginIdentifier,
+              ...(cleanedDigits.length >= 10 ? [normalizedPhone, cleanedDigits] : []),
+            ].filter(Boolean)
+          )
+        );
+        matchedPrismaUsers = await prisma.user.findMany({
+          where: {
+            OR: [
+              { phone: { in: phoneCandidates } },
+              { email: loginIdentifier },
+              ...(cleanedDigits.length >= 10 ? [{ email: `${normalizedPhone}@glowgoodly.com` }] : []),
+            ],
+          },
+        });
+      }
+    } catch (_) {
+      matchedPrismaUsers = [];
     }
 
-    if (snapshot.empty) {
+    let user: any = null;
+    let userId: string = "";
+
+    if (matchedPrismaUsers.length > 0) {
+      const preferred = matchedPrismaUsers.find((u) => {
+        const r = normalizeRole(u.role);
+        return Boolean(isAdminLogin) ? isStaffRole(r) : !isStaffRole(r);
+      });
+      user = preferred || matchedPrismaUsers[0];
+      userId = user.id;
+    } else {
+      let snapshot = await db.collection("users").where("email", "==", loginIdentifier).limit(1).get();
+      if (snapshot.empty) {
+        snapshot = await db.collection("users").where("phone", "==", rawIdentifier).limit(1).get();
+      }
+      if (snapshot.empty) {
+        snapshot = await db.collection("users").where("phone", "==", loginIdentifier).limit(1).get();
+      }
+      if (snapshot.empty && cleanedDigits.length >= 10) {
+        snapshot = await db.collection("users").where("phone", "==", normalizedPhone).limit(1).get();
+      }
+      if (snapshot.empty && cleanedDigits.length >= 10) {
+        snapshot = await db.collection("users").where("phone", "==", cleanedDigits).limit(1).get();
+      }
+      if (snapshot.empty && cleanedDigits.length >= 10) {
+        snapshot = await db.collection("users").where("email", "==", `${normalizedPhone}@glowgoodly.com`).limit(1).get();
+      }
+      if (!snapshot.empty) {
+        const userDoc = snapshot.docs[0];
+        user = userDoc.data() as any;
+        userId = userDoc.id;
+      }
+    }
+
+    if (!user || !userId) {
       recordFailedLogin(rateLimitKey);
       return res.status(400).json({ error: "No account found with this phone number/email. Please sign up first." });
     }
 
-    const userDoc = snapshot.docs[0];
-    const user = userDoc.data() as any;
-
-    if (user.status === "Fraud" || user.status === "Blocked" || !isAccountActive(user.status)) {
-      return res.status(403).json({ error: "Your account has been suspended, disabled, or blocked. Access denied." });
+    if (user.status === "Fraud" || user.status === "Blocked" || user.status === "Banned" || !isAccountActive(user.status)) {
+      return res.status(403).json({ error: "Your account has been banned, suspended, or disabled. Access denied." });
     }
 
     const effectiveRole = normalizeRole(user.role);
@@ -509,7 +559,7 @@ router.post("/login", async (req: any, res: Response) => {
         code = Math.floor(100000 + Math.random() * 900000).toString();
         const expires = new Date(Date.now() + 10 * 60 * 1000);
         await prisma.user.update({
-          where: { id: userDoc.id },
+          where: { id: userId },
           data: { verificationCode: code, codeExpiresAt: expires }
         });
         try {
@@ -524,16 +574,16 @@ router.post("/login", async (req: any, res: Response) => {
       });
     }
 
-    const permissions = await resolveUserPermissions(userDoc.id, effectiveRole);
+    const permissions = await resolveUserPermissions(userId, effectiveRole);
 
-    const token = jwt.sign({ id: userDoc.id, email: user.email, role: effectiveRole }, getJwtSecret(), {
+    const token = jwt.sign({ id: userId, email: user.email, role: effectiveRole }, getJwtSecret(), {
       expiresIn: "7d",
     });
 
     res.json({
       token,
       user: {
-        id: userDoc.id,
+        id: userId,
         name: user.name,
         email: user.email,
         phone: user.phone,

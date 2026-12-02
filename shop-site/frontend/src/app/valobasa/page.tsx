@@ -21,11 +21,7 @@ import { Home, ShoppingCart, Users, Package, Star, Image as ImageIcon, Settings,
 const getAuthHeader = (explicitToken?: string | null): Record<string, string> => {
   let activeToken = explicitToken;
   if (!activeToken && typeof window !== "undefined") {
-    activeToken =
-      localStorage.getItem("gg_admin_token") ||
-      localStorage.getItem("glowgoodly_token") ||
-      localStorage.getItem("glowgoodly_auth_token") ||
-      "";
+    activeToken = localStorage.getItem("gg_admin_token") || "";
   }
   if (activeToken === "null" || activeToken === "undefined") {
     activeToken = "";
@@ -109,6 +105,7 @@ export default function ValobasaAdminPanel() {
   const [token, setAdminToken] = useState<string | null>(null);
   const [mounted, setMounted] = useState<boolean>(false);
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [checkingAdminAuth, setCheckingAdminAuth] = useState<boolean>(true);
   const [userPermissions, setUserPermissions] = useState<string[] | null>(null);
 
   const effectiveRole = normalizeUiRole(user?.role);
@@ -2039,8 +2036,6 @@ export default function ValobasaAdminPanel() {
           sessionStorage.removeItem("glowgoodly_admin_logged_out");
           localStorage.setItem("gg_admin_token", data.token);
           localStorage.setItem("gg_admin_user", JSON.stringify(data.user));
-          localStorage.setItem("glowgoodly_token", data.token);
-          localStorage.setItem("glowgoodly_user", JSON.stringify(data.user));
         }
         resetAdminTurnstile();
         setAdminUser(data.user);
@@ -2048,6 +2043,7 @@ export default function ValobasaAdminPanel() {
         if (Array.isArray(data.user.permissions)) {
           setUserPermissions(data.user.permissions);
         }
+        setCheckingAdminAuth(false);
         setIsAdmin(true);
         setActiveTab("dashboard");
         fetchAdminOrders();
@@ -2081,14 +2077,13 @@ export default function ValobasaAdminPanel() {
               sessionStorage.removeItem("glowgoodly_admin_logged_out");
               localStorage.setItem("gg_admin_token", fbData.token);
               localStorage.setItem("gg_admin_user", JSON.stringify(fbData.user));
-              localStorage.setItem("glowgoodly_token", fbData.token);
-              localStorage.setItem("glowgoodly_user", JSON.stringify(fbData.user));
               resetAdminTurnstile();
               setAdminUser(fbData.user);
               setAdminToken(fbData.token);
               if (Array.isArray(fbData.user.permissions)) {
                 setUserPermissions(fbData.user.permissions);
               }
+              setCheckingAdminAuth(false);
               setIsAdmin(true);
               setActiveTab("dashboard");
               fetchAdminOrders();
@@ -2111,7 +2106,7 @@ export default function ValobasaAdminPanel() {
     }
   };
 
-  // Check admin session — strict auth guard (isolated from Customer tokens)
+  // Check admin session — strict auth guard (isolated from Customer tokens, requires verified staff JWT)
   useEffect(() => {
     setMounted(true);
     if (typeof window === "undefined") return;
@@ -2123,8 +2118,8 @@ export default function ValobasaAdminPanel() {
         setActivationToken(tok);
       }
     } catch { }
-    const savedToken = localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token");
-    const savedUserStr = localStorage.getItem("gg_admin_user") || localStorage.getItem("glowgoodly_user");
+    const savedToken = localStorage.getItem("gg_admin_token");
+    const savedUserStr = localStorage.getItem("gg_admin_user");
     const isLoggedOut = sessionStorage.getItem("glowgoodly_admin_logged_out") === "true";
 
     let savedUser: any = null;
@@ -2136,43 +2131,44 @@ export default function ValobasaAdminPanel() {
     const isAdminRole = Boolean(savedUser?.role) && normRole !== "Customer" && normRole !== "User";
 
     if (savedUser && isAdminRole && savedToken && !isLoggedOut) {
-      sessionStorage.setItem("glowgoodly_admin_session", "active");
-      sessionStorage.removeItem("glowgoodly_admin_logged_out");
-      setAdminUser(savedUser);
-      setAdminToken(savedToken);
-      setIsAdmin(true);
-      if (Array.isArray(savedUser.permissions)) {
-        setUserPermissions(savedUser.permissions);
-      }
-      // Refresh live role & permissions from /api/auth/me
+      // Verify live session & role/ban status with backend BEFORE unlocking Admin Panel
       fetch(`${API_BASE}/auth/me`, { headers: getAuthHeader(savedToken) })
         .then(async (r) => {
-          if (r.status === 401 || r.status === 403) {
+          if (r.status === 401 || r.status === 403 || !r.ok) {
             handleAdminLogout();
+            setCheckingAdminAuth(false);
             return;
           }
-          if (r.ok) {
-            const d = await r.json();
-            if (d?.user) {
-              const liveNormRole = normalizeUiRole(d.user.role);
-              if (liveNormRole === "Customer" || liveNormRole === "User") {
-                handleAdminLogout();
-                return;
-              }
-              setAdminUser(d.user);
-              if (Array.isArray(d.user.permissions)) {
-                setUserPermissions(d.user.permissions);
-              }
-              try {
-                localStorage.setItem("gg_admin_user", JSON.stringify(d.user));
-                localStorage.setItem("glowgoodly_user", JSON.stringify(d.user));
-              } catch { }
-            }
+          const d = await r.json().catch(() => null);
+          const liveUser = d?.user;
+          const liveNormRole = normalizeUiRole(liveUser?.role);
+          const liveStatus = String(liveUser?.status || "Active").trim().toLowerCase();
+          const blockedStatuses = ["disabled", "inactive", "suspended", "banned", "blocked", "fraud"];
+          if (!liveUser || liveNormRole === "Customer" || liveNormRole === "User" || blockedStatuses.includes(liveStatus)) {
+            handleAdminLogout();
+            setCheckingAdminAuth(false);
+            return;
           }
+          sessionStorage.setItem("glowgoodly_admin_session", "active");
+          sessionStorage.removeItem("glowgoodly_admin_logged_out");
+          setAdminUser(liveUser);
+          setAdminToken(savedToken);
+          if (Array.isArray(liveUser.permissions)) {
+            setUserPermissions(liveUser.permissions);
+          }
+          try {
+            localStorage.setItem("gg_admin_user", JSON.stringify(liveUser));
+          } catch { }
+          setIsAdmin(true);
+          setCheckingAdminAuth(false);
         })
-        .catch(() => { });
+        .catch(() => {
+          handleAdminLogout();
+          setCheckingAdminAuth(false);
+        });
     } else {
       setIsAdmin(false);
+      setCheckingAdminAuth(false);
     }
   }, []);
 
@@ -2385,7 +2381,7 @@ export default function ValobasaAdminPanel() {
   };
 
   const fetchData = async (bypass: boolean = false) => {
-    const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token")) : "");
+    const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_admin_token") : "");
     const authHeaders = activeToken ? { Authorization: `Bearer ${activeToken}` } : {};
     try {
       const [settingsRes, statsRes, ordersRes, catRes, brandRes, prodRes, bannerRes, blogRes, custRes, staffRes, notifRes, menuRes, pageRes, msgRes, couponRes, allUsersRes, careersRes, careersAppsRes] = await Promise.all([
@@ -2947,17 +2943,17 @@ export default function ValobasaAdminPanel() {
           };
           if (typeof window !== "undefined") {
             localStorage.setItem("gg_admin_user", JSON.stringify(updatedUser));
-            localStorage.setItem("glowgoodly_user", JSON.stringify(updatedUser));
             localStorage.setItem("glowgoodly_user_avatar", updatedUser.avatarUrl || "");
           }
           setAdminUser(updatedUser);
         }
 
         setEditingUser(null);
-        fetchData();
+        fetchData(true);
         triggerGlobalDataSync();
       } else {
-        alert("Failed to update user.");
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "Failed to update user.");
       }
     } catch (e) {
       alert("Error updating user.");
@@ -3036,7 +3032,7 @@ export default function ValobasaAdminPanel() {
 
   const fetchCareersAdmin = async () => {
     try {
-      const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+      const activeToken = token || (typeof window !== "undefined" ? localStorage.getItem("gg_admin_token") : "");
       let fetched = false;
       if (activeToken) {
         const adminRes = await safeFetch(`${API_BASE}/careers/admin/jobs`, { headers: getAuthHeader(activeToken) });
@@ -5093,6 +5089,14 @@ export default function ValobasaAdminPanel() {
     );
   }
 
+  if (checkingAdminAuth) {
+    return (
+      <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: "#f3f4f8", color: "#475569", fontSize: "14px", fontWeight: "700" }}>
+        Verifying admin session...
+      </main>
+    );
+  }
+
   // Login & Staff Activation Screen
   if (!isAdmin) {
     if (activationToken) {
@@ -5309,7 +5313,10 @@ export default function ValobasaAdminPanel() {
               <CloudflareTurnstile
                 autoTriggerWhenReady={Boolean(email.trim().length >= 4 && password.trim().length >= 4)}
                 resetSignal={turnstileResetKey}
-                onVerify={(token) => { setCaptchaToken(token); setLoginError(""); }}
+                onVerify={(token) => {
+                  setCaptchaToken(token);
+                  setLoginError((prev) => (/security|turnstile|verification|token/i.test(prev) ? "" : prev));
+                }}
                 onExpire={() => setCaptchaToken("")}
               />
             </div>
@@ -8809,13 +8816,24 @@ export default function ValobasaAdminPanel() {
                         </div>
 
                         <div>
-                          <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "4px" }}>Email Address / Contact *</label>
+                          <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "4px" }}>Email Address *</label>
                           <input
                             type="email"
                             required
                             value={staffForm.email}
-                            onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value, phone: e.target.value })}
+                            onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })}
                             placeholder="e.g. nusrat@glowgoodly.com"
+                            style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "14px" }}
+                          />
+                        </div>
+
+                        <div>
+                          <label style={{ fontSize: "12px", fontWeight: "700", color: "#334155", display: "block", marginBottom: "4px" }}>Phone Number (Optional)</label>
+                          <input
+                            type="text"
+                            value={staffForm.phone}
+                            onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })}
+                            placeholder="e.g. 01700000000"
                             style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "14px" }}
                           />
                         </div>
@@ -8974,12 +8992,19 @@ export default function ValobasaAdminPanel() {
                                   </span>
                                 </td>
                                 <td style={{ padding: "12px 14px" }}>
-                                  <span style={{ backgroundColor: st.status === "Disabled" ? "#fee2e2" : "#dcfce7", color: st.status === "Disabled" ? "#dc2626" : "#166534", padding: "2px 8px", borderRadius: "10px", fontWeight: "800", fontSize: "11px" }}>
+                                  <span style={{ backgroundColor: ["Disabled", "Banned", "Fraud", "Blocked"].includes(st.status || "") ? "#fee2e2" : "#dcfce7", color: ["Disabled", "Banned", "Fraud", "Blocked"].includes(st.status || "") ? "#dc2626" : "#166534", padding: "2px 8px", borderRadius: "10px", fontWeight: "800", fontSize: "11px" }}>
                                     {st.status || "Active"}
                                   </span>
                                 </td>
                                 <td style={{ padding: "12px 14px", textAlign: "center" }}>
-                                  <div style={{ display: "flex", gap: "6px", justifyContent: "center" }}>
+                                  <div style={{ display: "flex", gap: "6px", justifyContent: "center", flexWrap: "wrap" }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingUser({ ...st, permissions: stPerms })}
+                                      style={{ backgroundColor: "#e2e8f0", color: "#1e293b", border: "none", padding: "5px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}
+                                    >
+                                      Edit
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={() => setExpandedStaffRowId(isExpanded ? null : staffKey)}
@@ -8987,13 +9012,36 @@ export default function ValobasaAdminPanel() {
                                     >
                                       {isExpanded ? "Hide Work ▴" : "Work & Role ▾"}
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteUser(st.id, st.name || st.email)}
-                                      style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "5px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}
-                                    >
-                                      Delete
-                                    </button>
+                                    {st.id !== user?.id && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const isBanned = ["Banned", "Fraud", "Blocked", "Disabled"].includes(st.status || "");
+                                            handleUpdateUser(st.id, { status: isBanned ? "Active" : "Banned" });
+                                          }}
+                                          style={{
+                                            backgroundColor: ["Banned", "Fraud", "Blocked", "Disabled"].includes(st.status || "") ? "#dcfce7" : "#fef2f2",
+                                            color: ["Banned", "Fraud", "Blocked", "Disabled"].includes(st.status || "") ? "#166534" : "#b91c1c",
+                                            border: "1px solid #fecaca",
+                                            padding: "5px 10px",
+                                            borderRadius: "6px",
+                                            fontSize: "11.5px",
+                                            fontWeight: "800",
+                                            cursor: "pointer"
+                                          }}
+                                        >
+                                          {["Banned", "Fraud", "Blocked", "Disabled"].includes(st.status || "") ? "Unban" : "Ban"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteUser(st.id, st.name || st.email)}
+                                          style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "5px 10px", borderRadius: "6px", fontSize: "11.5px", fontWeight: "700", cursor: "pointer" }}
+                                        >
+                                          Delete
+                                        </button>
+                                      </>
+                                    )}
                                   </div>
                                 </td>
                               </tr>
@@ -13422,9 +13470,10 @@ export default function ValobasaAdminPanel() {
                   >
                     <option value="ALL">All Statuses</option>
                     <option value="ACTIVE">Active</option>
+                    <option value="BANNED">Banned</option>
                     <option value="DISABLED">Disabled</option>
                     <option value="SUSPICIOUS">Suspicious</option>
-                    <option value="FRAUD">Fraud / Banned</option>
+                    <option value="FRAUD">Fraud / Blocked</option>
                   </select>
                 </div>
 
@@ -13575,18 +13624,34 @@ export default function ValobasaAdminPanel() {
                                   >
                                     Edit &amp; Perms
                                   </button>
-                                  <button
-                                    onClick={() => handleUpdateUser(u.id, { status: (u.status || "Active") === "Disabled" ? "Active" : "Disabled" })}
-                                    style={{ backgroundColor: (u.status || "Active") === "Disabled" ? "#dcfce7" : "#fef3c7", color: (u.status || "Active") === "Disabled" ? "#166534" : "#92400e", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
-                                  >
-                                    {(u.status || "Active") === "Disabled" ? "Enable" : "Disable"}
-                                  </button>
-                                  <button
-                                    onClick={() => handleDeleteUser(u.id, u.name)}
-                                    style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
-                                  >
-                                    Delete
-                                  </button>
+                                  {u.id !== user?.id && (
+                                    <>
+                                      <button
+                                        onClick={() => {
+                                          const isBanned = ["Banned", "Fraud", "Blocked", "Disabled"].includes(u.status || "");
+                                          handleUpdateUser(u.id, { status: isBanned ? "Active" : "Banned" });
+                                        }}
+                                        style={{
+                                          backgroundColor: ["Banned", "Fraud", "Blocked", "Disabled"].includes(u.status || "") ? "#dcfce7" : "#fef2f2",
+                                          color: ["Banned", "Fraud", "Blocked", "Disabled"].includes(u.status || "") ? "#166534" : "#b91c1c",
+                                          border: "1px solid #fecaca",
+                                          padding: "4px 8px",
+                                          borderRadius: "4px",
+                                          fontSize: "11px",
+                                          fontWeight: "800",
+                                          cursor: "pointer"
+                                        }}
+                                      >
+                                        {["Banned", "Fraud", "Blocked", "Disabled"].includes(u.status || "") ? "Unban" : "Ban"}
+                                      </button>
+                                      <button
+                                        onClick={() => handleDeleteUser(u.id, u.name)}
+                                        style={{ backgroundColor: "#fee2e2", color: "#ef4444", border: "none", padding: "4px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: "700", cursor: "pointer" }}
+                                      >
+                                        Delete
+                                      </button>
+                                    </>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -13700,9 +13765,10 @@ export default function ValobasaAdminPanel() {
                       <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Status</label>
                       <select value={addUserForm.status} onChange={(e) => setAddUserForm({ ...addUserForm, status: e.target.value })} style={{ width: "100%", padding: "8px", border: "1.5px solid #cbd5e1", borderRadius: "6px", backgroundColor: "#fff" }}>
                         <option value="Active">Active</option>
+                        <option value="Banned">Banned</option>
                         <option value="Disabled">Disabled</option>
                         <option value="Suspicious">Suspicious</option>
-                        <option value="Fraud">Fraud / Banned</option>
+                        <option value="Fraud">Fraud / Blocked</option>
                       </select>
                     </div>
                   </div>
@@ -13827,9 +13893,10 @@ export default function ValobasaAdminPanel() {
                       <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Status</label>
                       <select value={editingUser.status || "Active"} onChange={(e) => setEditingUser({ ...editingUser, status: e.target.value })} style={{ width: "100%", padding: "8px", border: "1.5px solid #cbd5e1", borderRadius: "6px", backgroundColor: "#fff" }}>
                         <option value="Active">Active</option>
+                        <option value="Banned">Banned</option>
                         <option value="Disabled">Disabled</option>
                         <option value="Suspicious">Suspicious</option>
-                        <option value="Fraud">Banned / Fraud</option>
+                        <option value="Fraud">Fraud / Blocked</option>
                       </select>
                     </div>
                   </div>

@@ -156,7 +156,14 @@ export function isStaffRole(role?: string | null): boolean {
 
 export function isAccountActive(status?: string | null): boolean {
   const s = String(status || "Active").trim().toLowerCase();
-  return s !== "disabled" && s !== "inactive" && s !== "suspended" && s !== "banned";
+  return (
+    s !== "disabled" &&
+    s !== "inactive" &&
+    s !== "suspended" &&
+    s !== "banned" &&
+    s !== "blocked" &&
+    s !== "fraud"
+  );
 }
 
 interface RbacRegistry {

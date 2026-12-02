@@ -16,6 +16,7 @@ import {
   checkPermissionList,
   getUserCustomPermissions,
   invalidateRbacCache,
+  isAccountActive,
   isStaffRole,
   normalizeRole,
   resolveUserPermissions,
@@ -269,9 +270,7 @@ router.post(["/staff", "/users"], authenticateJWT as any, requirePermission("use
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({ error: "Please enter a valid email address." });
     }
-    if (!phone || !phone.trim()) {
-      return res.status(400).json({ error: "Phone Number is required." });
-    }
+    const cleanPhone = phone && String(phone).trim() ? String(phone).trim() : null;
     if (!role || !role.trim()) {
       return res.status(400).json({ error: "User Role is required." });
     }
@@ -284,10 +283,11 @@ router.post(["/staff", "/users"], authenticateJWT as any, requirePermission("use
       return res.status(403).json({ error: "Only a SuperAdmin can create another SuperAdmin account." });
     }
 
-    if ((!password || !password.trim()) && !staffAccount) {
+    const hasExplicitPassword = Boolean(password && String(password).trim());
+    if (!hasExplicitPassword && !staffAccount) {
       return res.status(400).json({ error: "Password is required." });
     }
-    if (password && password.trim() && password.trim().length < 6) {
+    if (hasExplicitPassword && String(password).trim().length < 6) {
       return res.status(400).json({ error: "Password must be at least 6 characters long." });
     }
 
@@ -303,9 +303,10 @@ router.post(["/staff", "/users"], authenticateJWT as any, requirePermission("use
     }
 
     // Secure Password Hashing with bcrypt (for invite without plaintext password, lock account with random unguessable secret until activation link completed)
-    const rawInitialPassword = (password && password.trim()) ? password.trim() : crypto.randomBytes(32).toString("hex");
+    const rawInitialPassword = hasExplicitPassword ? String(password).trim() : crypto.randomBytes(32).toString("hex");
     const passwordHash = await bcrypt.hash(rawInitialPassword, 10);
-    const initialStatus = status || ((staffAccount && !(password && password.trim())) ? "Pending Activation" : "Active");
+    const initialStatus = status || ((staffAccount && !hasExplicitPassword) ? "Pending Activation" : "Active");
+    const initialVerified = hasExplicitPassword || staffAccount;
     const docId = `user_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const defaultAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(name.trim())}&background=${["Admin", "SuperAdmin"].includes(userRole) ? "7c3aed" : "e63b7a"}&color=fff&bold=true`;
     const finalAvatar = avatarUrl || imageUrl || defaultAvatar;
@@ -319,9 +320,10 @@ router.post(["/staff", "/users"], authenticateJWT as any, requirePermission("use
         name: name.trim(),
         email: cleanEmail,
         passwordHash,
-        phone: phone.trim(),
+        phone: cleanPhone,
         role: userRole,
         status: initialStatus,
+        isVerified: initialVerified,
         points: finalPoints,
       }
     });
@@ -339,9 +341,10 @@ router.post(["/staff", "/users"], authenticateJWT as any, requirePermission("use
       name: name.trim(),
       email: cleanEmail,
       passwordHash,
-      phone: phone.trim(),
+      phone: cleanPhone,
       role: userRole,
       status: initialStatus,
+      isVerified: initialVerified,
       points: finalPoints,
       avatarUrl: finalAvatar,
       createdAt: new Date().toISOString(),
@@ -349,8 +352,8 @@ router.post(["/staff", "/users"], authenticateJWT as any, requirePermission("use
     await docRef.set(userObj);
     invalidatePrismaCache("users");
 
-    // Send secure single-use account activation email for staff/admin accounts (never send plain-text password)
-    if (staffAccount) {
+    // Send invite activation email only when created without an explicit password
+    if (staffAccount && !hasExplicitPassword) {
       try {
         const activationToken = crypto.randomBytes(32).toString("hex");
         const tokenHash = crypto.createHash("sha256").update(activationToken).digest("hex");
@@ -434,22 +437,40 @@ const handleUpdateUserOrStaff = async (req: AuthenticatedRequest, res: Response)
       return res.status(403).json({ error: "Only SuperAdmin can assign or modify SuperAdmin accounts." });
     }
 
-    // Prevent removing the last SuperAdmin
-    if (updatedRole && updatedRole !== "SuperAdmin" && targetPrevRole === "SuperAdmin") {
+    // Prevent locking out oneself via ban/disable
+    if (isSelf && status && !isAccountActive(String(status))) {
+      return res.status(400).json({ error: "You cannot ban or disable your own logged-in account." });
+    }
+
+    // Prevent removing or banning the last active SuperAdmin
+    if (
+      targetPrevRole === "SuperAdmin" &&
+      ((updatedRole && updatedRole !== "SuperAdmin") || (status && !isAccountActive(String(status))))
+    ) {
       const superAdminsSnapshot = await db.collection("users").where("role", "==", "SuperAdmin").get();
-      if (superAdminsSnapshot.size <= 1) {
-        return res.status(400).json({ error: "Cannot change role of the last SuperAdmin." });
+      const remainingActiveSuperAdmins = superAdminsSnapshot.docs.filter(
+        (d: any) => d.id !== docRef.id && isAccountActive(d.data()?.status)
+      );
+      if (remainingActiveSuperAdmins.length === 0) {
+        return res.status(400).json({ error: "Cannot demote or ban the last active SuperAdmin." });
       }
     }
 
     const updatePayload: any = {
       updatedAt: new Date().toISOString()
     };
-    if (name) updatePayload.name = name.trim();
-    if (email && hasUsersPerm) updatePayload.email = email.trim().toLowerCase();
-    if (phone !== undefined) updatePayload.phone = phone ? String(phone).trim() : null;
+    if (name && String(name).trim()) updatePayload.name = String(name).trim();
+    if (email && String(email).trim() && hasUsersPerm) {
+      const normalizedEmail = String(email).trim().toLowerCase();
+      const emailOwner = await prisma.user.findUnique({ where: { email: normalizedEmail } }).catch(() => null);
+      if (emailOwner && emailOwner.id !== docRef.id) {
+        return res.status(400).json({ error: "Another account already uses this email address." });
+      }
+      updatePayload.email = normalizedEmail;
+    }
+    if (phone !== undefined) updatePayload.phone = phone && String(phone).trim() ? String(phone).trim() : null;
     if (updatedRole && hasUsersPerm) updatePayload.role = updatedRole;
-    if (status && hasUsersPerm) updatePayload.status = status;
+    if (status && hasUsersPerm) updatePayload.status = String(status).trim();
     const targetFinalRole = updatedRole || targetPrevRole;
     const targetIsStaff = isStaffRole(targetFinalRole);
 
@@ -474,39 +495,44 @@ const handleUpdateUserOrStaff = async (req: AuthenticatedRequest, res: Response)
       }
     }
     if (avatarUrl || imageUrl) updatePayload.avatarUrl = avatarUrl || imageUrl;
-    if (password && password.trim().length > 0) {
-      updatePayload.passwordHash = await bcrypt.hash(password.trim(), 10);
+    if (password && String(password).trim().length > 0) {
+      if (String(password).trim().length < 6) {
+        return res.status(400).json({ error: "Password must be at least 6 characters long." });
+      }
+      updatePayload.passwordHash = await bcrypt.hash(String(password).trim(), 10);
+      updatePayload.isVerified = true;
+      if (!status && String(userData.status || "").toLowerCase() === "pending activation") {
+        updatePayload.status = "Active";
+      }
     }
 
-    // Update in Prisma User table
-    try {
-      const prismaUpdateData: any = {};
-      if (updatePayload.name) prismaUpdateData.name = updatePayload.name;
-      if (updatePayload.email) prismaUpdateData.email = updatePayload.email;
-      if (updatePayload.phone !== undefined) prismaUpdateData.phone = updatePayload.phone;
-      if (updatePayload.role) prismaUpdateData.role = updatePayload.role;
-      if (updatePayload.status) prismaUpdateData.status = updatePayload.status;
-      if (updatePayload.points !== undefined) prismaUpdateData.points = updatePayload.points;
-      if (updatePayload.passwordHash) prismaUpdateData.passwordHash = updatePayload.passwordHash;
+    // Update in Prisma User table directly (never silently swallow credential update errors)
+    const prismaUpdateData: any = {};
+    if (updatePayload.name !== undefined) prismaUpdateData.name = updatePayload.name;
+    if (updatePayload.email !== undefined) prismaUpdateData.email = updatePayload.email;
+    if (updatePayload.phone !== undefined) prismaUpdateData.phone = updatePayload.phone;
+    if (updatePayload.role !== undefined) prismaUpdateData.role = updatePayload.role;
+    if (updatePayload.status !== undefined) prismaUpdateData.status = updatePayload.status;
+    if (updatePayload.points !== undefined) prismaUpdateData.points = updatePayload.points;
+    if (updatePayload.passwordHash !== undefined) prismaUpdateData.passwordHash = updatePayload.passwordHash;
+    if (updatePayload.isVerified !== undefined) prismaUpdateData.isVerified = updatePayload.isVerified;
 
-      await prisma.user.upsert({
-        where: { id: docRef.id },
-        update: prismaUpdateData,
-        create: {
-          id: docRef.id,
-          name: updatePayload.name || "User",
-          email: updatePayload.email || `user_${docRef.id}@glowgoodly.com`,
-          passwordHash: updatePayload.passwordHash || "default_hash",
-          phone: updatePayload.phone || null,
-          role: updatePayload.role || "Customer",
-          status: updatePayload.status || "Active",
-          points: updatePayload.points || 0,
-        }
-      });
-      invalidatePrismaCache("users");
-    } catch (pErr) {
-      console.warn("Prisma user direct update fallback note:", pErr);
-    }
+    await prisma.user.upsert({
+      where: { id: docRef.id },
+      update: prismaUpdateData,
+      create: {
+        id: docRef.id,
+        name: updatePayload.name || userData.name || "User",
+        email: updatePayload.email || userData.email || `user_${docRef.id}@glowgoodly.com`,
+        passwordHash: updatePayload.passwordHash || userData.passwordHash || await bcrypt.hash(crypto.randomBytes(16).toString("hex"), 10),
+        phone: updatePayload.phone !== undefined ? updatePayload.phone : (userData.phone || null),
+        role: updatePayload.role || targetPrevRole || "Customer",
+        status: updatePayload.status || userData.status || "Active",
+        isVerified: updatePayload.isVerified !== undefined ? updatePayload.isVerified : Boolean(targetIsStaff || userData.isVerified),
+        points: updatePayload.points !== undefined ? updatePayload.points : 0,
+      }
+    });
+    invalidatePrismaCache("users");
 
     if (hasUsersPerm && permissions !== undefined) {
       await setUserCustomPermissions(docRef.id, Array.isArray(permissions) ? permissions : null);
@@ -638,32 +664,54 @@ router.patch("/users/:id/permissions", authenticateJWT as any, requirePermission
 // DELETE /api/admin/staff/:id & /api/admin/users/:id
 router.delete(["/staff/:id", "/users/:id"], authenticateJWT as any, requirePermission("users.manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id || "");
     if (id === "admin-master" || id === "local-superadmin") {
       return res.status(400).json({ error: "Master SuperAdmin account cannot be deleted." });
     }
-    const docRef = db.collection("users").doc(id as string);
+    if (req.user?.id && id === req.user.id) {
+      return res.status(400).json({ error: "You cannot delete your own logged-in account." });
+    }
+
+    const prismaUser = await prisma.user.findUnique({ where: { id } }).catch(() => null);
+    const docRef = db.collection("users").doc(id);
     const doc = await docRef.get();
-    if (!doc.exists) {
+    if (!prismaUser && !doc.exists) {
       return res.status(404).json({ error: "User not found" });
     }
-    const userData = doc.data() as any;
-    if (userData.role === "SuperAdmin") {
-      const superAdminsSnapshot = await db.collection("users").where("role", "==", "SuperAdmin").get();
-      if (superAdminsSnapshot.size <= 1) {
+
+    const userData = prismaUser || (doc.data() as any);
+    const targetRole = normalizeRole(userData?.role);
+    const actorRole = normalizeRole(req.user?.role);
+
+    if (targetRole === "SuperAdmin" && actorRole !== "SuperAdmin") {
+      return res.status(403).json({ error: "Only SuperAdmin can delete a SuperAdmin account." });
+    }
+
+    if (targetRole === "SuperAdmin") {
+      const allUsers = await prisma.user.findMany({ select: { id: true, role: true } });
+      const otherSuperAdmins = allUsers.filter((u) => u.id !== id && normalizeRole(u.role) === "SuperAdmin");
+      if (otherSuperAdmins.length === 0) {
         return res.status(400).json({ error: "Cannot delete the last SuperAdmin account." });
       }
     }
 
-    // Safely delete in Prisma (cascade/nullify)
-    try {
-      await prisma.user.deleteMany({ where: { id: String(id) } });
-    } catch (pErr) {
-      console.warn("Prisma user delete fallback note:", pErr);
-    }
-
-    await docRef.delete();
+    // Detach customer reference on orders & delete dependent records cleanly before deleting user
+    await prisma.order.updateMany({ where: { customerId: id }, data: { customerId: null } }).catch(() => null);
+    await prisma.user.deleteMany({ where: { id } });
+    await docRef.delete().catch(() => null);
+    await setUserCustomPermissions(id, null).catch(() => null);
     invalidatePrismaCache("users");
+    invalidateRbacCache();
+
+    await recordAuditLog({
+      req,
+      action: "USER_DELETE",
+      resourceType: "User",
+      resourceId: id,
+      summary: `Deleted user ${userData?.email || id} (${targetRole})`,
+      details: { email: userData?.email, role: targetRole },
+    });
+
     res.json({ success: true, id, message: "User deleted successfully" });
   } catch (error: any) {
     res.status(500).json({ error: error.message });

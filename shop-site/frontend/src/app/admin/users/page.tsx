@@ -30,12 +30,7 @@ import { API_BASE } from "../../../utils/api";
 const getAuthHeader = (explicitToken?: string | null): Record<string, string> => {
   let activeToken = explicitToken;
   if (!activeToken && typeof window !== "undefined") {
-    activeToken =
-      localStorage.getItem("glowgoodly_token") ||
-      localStorage.getItem("gg_token") ||
-      localStorage.getItem("glowgoodly_auth_token") ||
-      localStorage.getItem("token") ||
-      "";
+    activeToken = localStorage.getItem("gg_admin_token") || "";
   }
   if (activeToken === "null" || activeToken === "undefined") {
     activeToken = "";
@@ -43,6 +38,19 @@ const getAuthHeader = (explicitToken?: string | null): Record<string, string> =>
   const cleanToken = activeToken ? String(activeToken).replace(/^Bearer\s+/i, "").trim() : "";
   return cleanToken ? { Authorization: `Bearer ${cleanToken}` } : {};
 };
+
+const STAFF_ROLES = [
+  "superadmin",
+  "admin",
+  "manager",
+  "productmanager",
+  "ordermanager",
+  "inventorymanager",
+  "contentmanager",
+  "supportstaff",
+  "salesman",
+  "rider",
+];
 
 interface UserItem {
   id: string;
@@ -57,7 +65,10 @@ interface UserItem {
 }
 
 export default function UserManagementPage() {
-  const { user: currentUser, token, logout } = useApp();
+  useApp();
+  const [adminAuthState, setAdminAuthState] = useState<"checking" | "authorized" | "unauthorized">("checking");
+  const [adminActor, setAdminActor] = useState<any | null>(null);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
   const [users, setUsers] = useState<UserItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -96,12 +107,16 @@ export default function UserManagementPage() {
     "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=120&auto=format&fit=crop&q=80"
   ];
 
-  // Fetch all users
-  const fetchUsers = async () => {
+  // Fetch all users (with verified admin token only)
+  const fetchUsers = async (explicitTok?: string | null) => {
     setLoading(true);
     try {
-      const headers: any = { ...getAuthHeader(token) };
+      const headers: any = { ...getAuthHeader(explicitTok || adminToken) };
       const res = await fetch(`${API_BASE}/admin/users`, { headers });
+      if (res.status === 401 || res.status === 403) {
+        setAdminAuthState("unauthorized");
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         setUsers(Array.isArray(data) ? data : []);
@@ -116,18 +131,55 @@ export default function UserManagementPage() {
   };
 
   useEffect(() => {
-    fetchUsers();
-  }, [token]);
+    if (typeof window === "undefined") return;
+    const savedTok = localStorage.getItem("gg_admin_token");
+    const isLoggedOut = sessionStorage.getItem("glowgoodly_admin_logged_out") === "true";
+    if (!savedTok || isLoggedOut) {
+      setAdminAuthState("unauthorized");
+      setLoading(false);
+      return;
+    }
+
+    fetch(`${API_BASE}/auth/me`, { headers: getAuthHeader(savedTok) })
+      .then(async (r) => {
+        if (!r.ok) {
+          setAdminAuthState("unauthorized");
+          setLoading(false);
+          return;
+        }
+        const d = await r.json().catch(() => null);
+        const liveUser = d?.user;
+        const normRole = String(liveUser?.role || "").trim().toLowerCase().replace(/[^a-z]/g, "");
+        const st = String(liveUser?.status || "Active").trim().toLowerCase();
+        const blocked = ["disabled", "inactive", "suspended", "banned", "blocked", "fraud"];
+        const hasUsersManage =
+          normRole === "superadmin" ||
+          (Array.isArray(liveUser?.permissions) && liveUser.permissions.includes("users.manage"));
+        if (!liveUser || !STAFF_ROLES.includes(normRole) || blocked.includes(st) || !hasUsersManage) {
+          setAdminAuthState("unauthorized");
+          setLoading(false);
+          return;
+        }
+        setAdminActor(liveUser);
+        setAdminToken(savedTok);
+        setAdminAuthState("authorized");
+        fetchUsers(savedTok);
+      })
+      .catch(() => {
+        setAdminAuthState("unauthorized");
+        setLoading(false);
+      });
+  }, []);
 
   // Statistics
   const stats = useMemo(() => {
     const total = users.length;
     const admins = users.filter(u =>
-      ["superadmin", "admin", "manager", "salesman"].includes((u.role || "").toLowerCase())
+      STAFF_ROLES.includes((u.role || "").toLowerCase().replace(/[^a-z]/g, ""))
     ).length;
     const customers = users.filter(u => (u.role || "").toLowerCase() === "customer").length;
     const flagged = users.filter(u =>
-      ["fraud", "suspicious", "blocked"].includes((u.status || "").toLowerCase())
+      ["fraud", "suspicious", "blocked", "banned", "disabled"].includes((u.status || "").toLowerCase())
     ).length;
     return { total, admins, customers, flagged };
   }, [users]);
@@ -170,7 +222,7 @@ export default function UserManagementPage() {
   // Open Edit Modal
   const openEditModal = (u: UserItem) => {
     setModalMode("edit");
-    const isAdminType = ["superadmin", "admin", "manager", "salesman"].includes((u.role || "").toLowerCase());
+    const isAdminType = STAFF_ROLES.includes((u.role || "").toLowerCase().replace(/[^a-z]/g, ""));
     setModalAccountType(isAdminType ? "admin" : "customer");
     setFormError("");
     setFormSuccess("");
@@ -228,7 +280,7 @@ export default function UserManagementPage() {
         payload.password = formData.password.trim();
       }
 
-      const headers: any = { "Content-Type": "application/json", ...getAuthHeader(token) };
+      const headers: any = { "Content-Type": "application/json", ...getAuthHeader(adminToken) };
 
       const res = await fetch(url, {
         method,
@@ -254,12 +306,36 @@ export default function UserManagementPage() {
     }
   };
 
+  // Ban / Unban User (All Roles)
+  const handleToggleBan = async (u: UserItem) => {
+    const isBanned = ["banned", "fraud", "blocked", "disabled"].includes((u.status || "").toLowerCase());
+    const nextStatus = isBanned ? "Active" : "Banned";
+    if (!confirm(`${isBanned ? "Unban" : "Ban"} user "${u.name || u.email}" (${u.role})?`)) return;
+
+    try {
+      const headers: any = { "Content-Type": "application/json", ...getAuthHeader(adminToken) };
+      const res = await fetch(`${API_BASE}/admin/users/${u.id}`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ status: nextStatus })
+      });
+      if (res.ok) {
+        fetchUsers();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || "Failed to update user status.");
+      }
+    } catch {
+      alert("Error updating user status.");
+    }
+  };
+
   // Delete User
   const handleDelete = async (u: UserItem) => {
     if (!confirm(`Are you sure you want to permanently delete user "${u.name || u.email}"?`)) return;
 
     try {
-      const headers: any = { ...getAuthHeader(token) };
+      const headers: any = { ...getAuthHeader(adminToken) };
       const res = await fetch(`${API_BASE}/admin/users/${u.id}`, {
         method: "DELETE",
         headers
@@ -291,10 +367,38 @@ export default function UserManagementPage() {
   // Helper for status badge
   const getStatusBadgeStyle = (status: string) => {
     const s = (status || "").toLowerCase();
-    if (s === "fraud" || s === "blocked") return { bg: "#fee2e2", color: "#dc2626", border: "#fca5a5" };
+    if (s === "fraud" || s === "blocked" || s === "banned" || s === "disabled") return { bg: "#fee2e2", color: "#dc2626", border: "#fca5a5" };
     if (s === "suspicious") return { bg: "#fef3c7", color: "#d97706", border: "#fcd34d" };
     return { bg: "#dcfce7", color: "#15803d", border: "#86efac" };
   };
+
+  if (adminAuthState === "checking") {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: "#f8fafc", color: "#475569", fontWeight: 700 }}>
+        Verifying Admin Access...
+      </div>
+    );
+  }
+
+  if (adminAuthState === "unauthorized") {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: "#f3f4f8", padding: "24px" }}>
+        <div style={{ maxWidth: "440px", width: "100%", backgroundColor: "#ffffff", borderRadius: "16px", padding: "32px", boxShadow: "0 16px 40px rgba(15, 23, 42, 0.08)", textAlign: "center", border: "1px solid #e2e8f0" }}>
+          <ShieldAlert size={42} color="#dc2626" style={{ margin: "0 auto 12px" }} />
+          <h1 style={{ margin: "0 0 8px 0", fontSize: "20px", fontWeight: "900", color: "#0f172a" }}>Admin Login Required</h1>
+          <p style={{ margin: "0 0 20px 0", fontSize: "13.5px", color: "#64748b", lineHeight: 1.6 }}>
+            All non-customer staff &amp; admin roles must sign in with email and password before accessing User Management.
+          </p>
+          <Link
+            href="/valobasa"
+            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px", background: "linear-gradient(135deg, #6366f1 0%, #5b21b6 100%)", color: "#fff", textDecoration: "none", padding: "11px 22px", borderRadius: "8px", fontWeight: "800", fontSize: "14px" }}
+          >
+            Go to Admin Login Page <ArrowRight size={16} />
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={{ minHeight: "100vh", backgroundColor: "#f8fafc", color: "#1e293b", fontFamily: "'Inter', sans-serif" }}>
@@ -382,7 +486,7 @@ export default function UserManagementPage() {
           </button>
 
           <button
-            onClick={fetchUsers}
+            onClick={() => fetchUsers()}
             title="Refresh Users"
             style={{
               backgroundColor: "rgba(255,255,255,0.1)",
@@ -613,6 +717,11 @@ export default function UserManagementPage() {
               >
                 <option value="ALL">All Roles</option>
                 <option value="SuperAdmin">SuperAdmin</option>
+                <option value="ProductManager">ProductManager</option>
+                <option value="OrderManager">OrderManager</option>
+                <option value="InventoryManager">InventoryManager</option>
+                <option value="ContentManager">ContentManager</option>
+                <option value="SupportStaff">SupportStaff</option>
                 <option value="Admin">Admin</option>
                 <option value="Manager">Manager</option>
                 <option value="Salesman">Salesman / Staff</option>
@@ -640,6 +749,8 @@ export default function UserManagementPage() {
               >
                 <option value="ALL">All Statuses</option>
                 <option value="Active">Active</option>
+                <option value="Banned">Banned</option>
+                <option value="Disabled">Disabled</option>
                 <option value="Suspicious">Suspicious</option>
                 <option value="Fraud">Fraud</option>
                 <option value="Blocked">Blocked</option>
@@ -959,25 +1070,45 @@ export default function UserManagementPage() {
                             >
                               <Edit size={13} /> Edit
                             </button>
-                            <button
-                              onClick={() => handleDelete(u)}
-                              title="Delete User"
-                              style={{
-                                backgroundColor: "#fee2e2",
-                                border: "none",
-                                padding: "6px 10px",
-                                borderRadius: "6px",
-                                fontSize: "12px",
-                                fontWeight: "700",
-                                cursor: "pointer",
-                                color: "#dc2626",
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "4px"
-                              }}
-                            >
-                              <Trash2 size={13} /> Delete
-                            </button>
+                            {u.id !== adminActor?.id && (
+                              <>
+                                <button
+                                  onClick={() => handleToggleBan(u)}
+                                  title="Ban or Unban User"
+                                  style={{
+                                    backgroundColor: ["banned", "fraud", "blocked", "disabled"].includes((u.status || "").toLowerCase()) ? "#dcfce7" : "#fef2f2",
+                                    border: "1px solid #fecaca",
+                                    padding: "6px 10px",
+                                    borderRadius: "6px",
+                                    fontSize: "12px",
+                                    fontWeight: "800",
+                                    cursor: "pointer",
+                                    color: ["banned", "fraud", "blocked", "disabled"].includes((u.status || "").toLowerCase()) ? "#166534" : "#b91c1c"
+                                  }}
+                                >
+                                  {["banned", "fraud", "blocked", "disabled"].includes((u.status || "").toLowerCase()) ? "Unban" : "Ban"}
+                                </button>
+                                <button
+                                  onClick={() => handleDelete(u)}
+                                  title="Delete User"
+                                  style={{
+                                    backgroundColor: "#fee2e2",
+                                    border: "none",
+                                    padding: "6px 10px",
+                                    borderRadius: "6px",
+                                    fontSize: "12px",
+                                    fontWeight: "700",
+                                    cursor: "pointer",
+                                    color: "#dc2626",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "4px"
+                                  }}
+                                >
+                                  <Trash2 size={13} /> Delete
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1338,8 +1469,13 @@ export default function UserManagementPage() {
                     }}
                   >
                     <option value="Customer">👤 Customer (Regular User)</option>
-                    <option value="Admin">🛡️ Admin</option>
                     <option value="SuperAdmin">⚡ SuperAdmin</option>
+                    <option value="ProductManager">📦 ProductManager</option>
+                    <option value="OrderManager">🛒 OrderManager</option>
+                    <option value="InventoryManager">📊 InventoryManager</option>
+                    <option value="ContentManager">🎨 ContentManager</option>
+                    <option value="SupportStaff">🎧 SupportStaff</option>
+                    <option value="Admin">🛡️ Admin</option>
                     <option value="Manager">💼 Manager</option>
                     <option value="Salesman">🏷️ Salesman / Staff</option>
                     <option value="Rider">🚚 Delivery Rider</option>
@@ -1364,6 +1500,8 @@ export default function UserManagementPage() {
                     }}
                   >
                     <option value="Active">🟢 Active</option>
+                    <option value="Banned">🚫 Banned</option>
+                    <option value="Disabled">⚪ Disabled</option>
                     <option value="Suspicious">🟡 Suspicious</option>
                     <option value="Fraud">🔴 Fraud</option>
                     <option value="Blocked">⛔ Blocked</option>

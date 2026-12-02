@@ -72,6 +72,11 @@ export default function CloudflareTurnstile({
         "expired-callback": () => {
           setVerified(false);
           onExpireRef.current?.();
+          if (widgetIdRef.current && window.turnstile) {
+            try {
+              window.turnstile.reset(widgetIdRef.current);
+            } catch {}
+          }
         },
         "error-callback": () => {
           setVerified(false);
