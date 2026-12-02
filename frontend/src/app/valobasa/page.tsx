@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import Link from "next/link";
 import { useApp } from "../../context/AppContext";
-import { clearAllCache, triggerGlobalDataSync, API_BASE, API_ROOT, fetchWithCache, safeImageUrl, idbGet, idbSet, compressBannerImage, purgeLiteSpeedCache } from "../../utils/api";
+import { clearAllCache, triggerGlobalDataSync, API_BASE, API_ROOT, fetchWithCache, safeImageUrl, idbGet, idbSet, compressBannerImage, purgeLiteSpeedCache, generateSlug } from "../../utils/api";
 import { io } from "socket.io-client";
 
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
@@ -4732,7 +4732,7 @@ export default function ValobasaAdminPanel() {
         </div>
 
         {/* Scrollable Content */}
-        <div className="admin-content-scroll" style={{ padding: "24px", flex: 1, overflowY: "auto" }}>
+        <div className="admin-content-scroll" style={{ padding: activeTab === "live-chat" ? "16px" : "24px", flex: 1, overflowY: "auto" }}>
 
           {/* LANDING PAGE CREATOR & MANAGER */}
           {activeTab === "seasonal-offer-settings" && (
@@ -13701,6 +13701,7 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
   const [statusFilter, setStatusFilter] = useState<"All" | "Open" | "Pending" | "Resolved">("All");
   const [showTawkGuide, setShowTawkGuide] = useState(false);
   const [tawkViewMode, setTawkViewMode] = useState<"embed" | "guide">("embed");
+  const [panelFocusMode, setPanelFocusMode] = useState<"split" | "native" | "tawk">("split");
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
   // Load and persist thread statuses
@@ -13994,25 +13995,52 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
   const currentStatus = selectedChatId ? (threadStatuses[selectedChatId] || "Open") : "Open";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "16px", height: "calc(100vh - 120px)" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "16px", minHeight: "calc(100vh - 100px)", width: "100%" }}>
       {/* Top Header Metrics & Tawk.to Launch Bar */}
-      <div style={{ backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", padding: "16px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", borderTop: "4px solid #e63b7a" }}>
+      <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e2e8f0", padding: "18px 22px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", borderTop: "4px solid #e63b7a" }}>
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <h1 style={{ fontSize: "18px", fontWeight: "800", color: "#0f172a", margin: 0 }}>
+            <h1 style={{ fontSize: "20px", fontWeight: "800", color: "#0f172a", margin: 0 }}>
               🎧 Customer Support Center
             </h1>
             <span style={{ backgroundColor: "#dcfce7", color: "#166534", fontSize: "11px", fontWeight: "800", padding: "2px 8px", borderRadius: "12px" }}>
               ● Live Realtime Sync
             </span>
           </div>
-          <p style={{ color: "#64748b", fontSize: "12px", margin: "4px 0 0 0" }}>
+          <p style={{ color: "#64748b", fontSize: "12.5px", margin: "4px 0 0 0" }}>
             Centralized customer live chats, Tawk.to integration management, and instant response auto-replies.
           </p>
         </div>
 
         {/* Tawk.to Controls & Quick Actions */}
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          {/* Workspace Size / Focus Toggle */}
+          <div style={{ display: "flex", alignItems: "center", gap: "4px", backgroundColor: "#f1f5f9", padding: "4px", borderRadius: "8px", border: "1px solid #cbd5e1" }}>
+            {[
+              { id: "split", label: "◫ Split View" },
+              { id: "native", label: "⬜ Full Support Chat" },
+              { id: "tawk", label: "🟩 Full Tawk Desk" },
+            ].map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => setPanelFocusMode(mode.id as "split" | "native" | "tawk")}
+                style={{
+                  padding: "5px 10px",
+                  borderRadius: "6px",
+                  fontSize: "11px",
+                  fontWeight: "800",
+                  border: "none",
+                  cursor: "pointer",
+                  backgroundColor: panelFocusMode === mode.id ? "#0f172a" : "transparent",
+                  color: panelFocusMode === mode.id ? "#ffffff" : "#475569",
+                  transition: "all 0.15s ease"
+                }}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
           {/* Chat Mode Switcher */}
           <div style={{ display: "flex", alignItems: "center", gap: "6px", backgroundColor: "#f8fafc", padding: "4px 8px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
             <span style={{ fontSize: "11px", fontWeight: "700", color: "#64748b" }}>Storefront Chat:</span>
@@ -14182,30 +14210,31 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
       </div>
 
       {/* TWO-COLUMN SPLIT: LEFT = GLOWGOODLY CHAT | RIGHT = TAWK.TO */}
-      <div style={{ display: "flex", flex: 1, minHeight: 0, gap: "14px", overflow: "hidden" }}>
+      <div style={{ display: "flex", flex: 1, minHeight: "660px", height: "clamp(660px, 78vh, 940px)", gap: "16px", overflow: "hidden" }}>
         
         {/* LEFT COLUMN: GLOWGOODLY NATIVE ADMIN SUPPORT CHAT */}
-        <div style={{ flex: "1 1 58%", minWidth: 0, display: "flex", flexDirection: "column", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", overflow: "hidden" }}>
+        {panelFocusMode !== "tawk" && (
+        <div style={{ flex: panelFocusMode === "native" ? "1 1 100%" : "1 1 57%", minWidth: 0, display: "flex", flexDirection: "column", backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e2e8f0", overflow: "hidden", boxShadow: "0 2px 10px rgba(15, 23, 42, 0.04)" }}>
           {/* Header of Native Chat */}
-          <div style={{ padding: "10px 14px", backgroundColor: "#f8fafc", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+          <div style={{ padding: "12px 16px", backgroundColor: "#f8fafc", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ fontSize: "13px", fontWeight: "800", color: "#0f172a" }}>💬 GlowGoodly Support Chat</span>
-              <span style={{ fontSize: "10.5px", fontWeight: "800", color: "#e63b7a", backgroundColor: "#fdf2f8", padding: "2px 7px", borderRadius: "10px" }}>
+              <span style={{ fontSize: "14.5px", fontWeight: "800", color: "#0f172a" }}>💬 GlowGoodly Support Chat</span>
+              <span style={{ fontSize: "11px", fontWeight: "800", color: "#e63b7a", backgroundColor: "#fdf2f8", padding: "3px 9px", borderRadius: "10px" }}>
                 {filteredThreads.length} active
               </span>
             </div>
             {/* Status Inboxes Filter Pills */}
-            <div style={{ display: "flex", gap: "4px" }}>
+            <div style={{ display: "flex", gap: "5px" }}>
               {(["All", "Open", "Pending", "Resolved"] as const).map(f => (
                 <button
                   key={f}
                   type="button"
                   onClick={() => setStatusFilter(f)}
                   style={{
-                    padding: "3px 8px",
+                    padding: "4px 10px",
                     borderRadius: "12px",
                     border: "none",
-                    fontSize: "11px",
+                    fontSize: "11.5px",
                     fontWeight: "700",
                     cursor: "pointer",
                     backgroundColor: statusFilter === f ? "#e63b7a" : "#e2e8f0",
@@ -14218,28 +14247,28 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
             </div>
           </div>
 
-          {/* Sub-body: Threads on left (230px) + Conversation on right (flex 1) */}
+          {/* Sub-body: Threads on left + Conversation on right */}
           <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
             {/* Thread List */}
-            <div style={{ width: "230px", flexShrink: 0, borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column", backgroundColor: "#ffffff" }}>
-              <div style={{ padding: "8px 10px", borderBottom: "1px solid #e2e8f0" }}>
+            <div style={{ width: panelFocusMode === "native" ? "320px" : "265px", flexShrink: 0, borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column", backgroundColor: "#ffffff" }}>
+              <div style={{ padding: "10px 12px", borderBottom: "1px solid #e2e8f0" }}>
                 <input
                   type="text"
-                  placeholder="🔍 Search chat..."
+                  placeholder="🔍 Search customer or message..."
                   value={searchFilter}
                   onChange={e => setSearchFilter(e.target.value)}
-                  style={{ width: "100%", padding: "6px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11px", outline: "none", boxSizing: "border-box" }}
+                  style={{ width: "100%", padding: "8px 10px", borderRadius: "7px", border: "1px solid #cbd5e1", fontSize: "12px", outline: "none", boxSizing: "border-box" }}
                 />
               </div>
 
               <div style={{ flex: 1, overflowY: "auto" }}>
                 {isLoading && filteredThreads.length === 0 ? (
-                  <div style={{ padding: "30px 10px", textAlign: "center", color: "#94a3b8", fontSize: "12px" }}>Loading conversations...</div>
+                  <div style={{ padding: "30px 10px", textAlign: "center", color: "#94a3b8", fontSize: "12.5px" }}>Loading conversations...</div>
                 ) : filteredThreads.length === 0 ? (
                   <div style={{ padding: "40px 10px", textAlign: "center" }}>
-                    <div style={{ fontSize: "24px", marginBottom: "6px" }}>💬</div>
-                    <div style={{ color: "#475569", fontSize: "12px", fontWeight: "700" }}>No conversations found</div>
-                    <div style={{ color: "#94a3b8", fontSize: "10px", marginTop: "2px" }}>Customer chats appear here</div>
+                    <div style={{ fontSize: "26px", marginBottom: "6px" }}>💬</div>
+                    <div style={{ color: "#475569", fontSize: "13px", fontWeight: "700" }}>No conversations found</div>
+                    <div style={{ color: "#94a3b8", fontSize: "11px", marginTop: "2px" }}>Customer chats appear here</div>
                   </div>
                 ) : (
                   filteredThreads.map((thread) => {
@@ -14253,7 +14282,7 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
                         key={thread.chatId}
                         onClick={() => setSelectedChatId(thread.chatId)}
                         style={{
-                          padding: "10px 10px",
+                          padding: "12px 12px",
                           cursor: "pointer",
                           backgroundColor: isSelected ? "#fff0f5" : "#ffffff",
                           borderLeft: isSelected ? "4px solid #e63b7a" : "4px solid transparent",
@@ -14261,29 +14290,29 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
                           transition: "background-color 0.1s ease",
                         }}
                       >
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                          <div style={{ width: "30px", height: "30px", borderRadius: "50%", backgroundColor: isSelected ? "#e63b7a" : "#1e293b", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "12px", fontWeight: "800", flexShrink: 0 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                          <div style={{ width: "34px", height: "34px", borderRadius: "50%", backgroundColor: isSelected ? "#e63b7a" : "#1e293b", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "13px", fontWeight: "800", flexShrink: 0 }}>
                             {initial}
                           </div>
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                              <span style={{ fontWeight: "800", fontSize: "11.5px", color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                              <span style={{ fontWeight: "800", fontSize: "12.5px", color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                                 {custName}
                               </span>
-                              <span style={{ fontSize: "9.5px", color: "#64748b", fontWeight: "600" }}>
+                              <span style={{ fontSize: "10px", color: "#64748b", fontWeight: "600" }}>
                                 {formatDate(thread.updatedAt)}
                               </span>
                             </div>
-                            <div style={{ fontSize: "10.5px", color: thread.lastSender === "Customer" ? "#334155" : "#059669", fontWeight: "600", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: "1px" }}>
+                            <div style={{ fontSize: "11.5px", color: thread.lastSender === "Customer" ? "#334155" : "#059669", fontWeight: "600", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: "2px" }}>
                               {thread.lastSender === "Admin" ? "You: " : ""}
-                              {thread.lastMessage?.startsWith("data:image") ? "📷 Image" : thread.lastMessage?.substring(0, 28)}
+                              {thread.lastMessage?.startsWith("data:image") ? "📷 Image" : thread.lastMessage?.substring(0, 36)}
                             </div>
-                            <div style={{ display: "flex", gap: "4px", alignItems: "center", marginTop: "3px" }}>
-                              <span style={{ fontSize: "8.5px", fontWeight: "800", padding: "1px 4px", borderRadius: "3px", backgroundColor: status === "Resolved" ? "#dcfce7" : status === "Pending" ? "#fef3c7" : "#dbeafe", color: status === "Resolved" ? "#166534" : status === "Pending" ? "#92400e" : "#1e40af" }}>
+                            <div style={{ display: "flex", gap: "4px", alignItems: "center", marginTop: "4px" }}>
+                              <span style={{ fontSize: "9px", fontWeight: "800", padding: "1px 5px", borderRadius: "3px", backgroundColor: status === "Resolved" ? "#dcfce7" : status === "Pending" ? "#fef3c7" : "#dbeafe", color: status === "Resolved" ? "#166534" : status === "Pending" ? "#92400e" : "#1e40af" }}>
                                 {status}
                               </span>
                               {thread.lastSender === "Customer" && (
-                                <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "8.5px", fontWeight: "800", padding: "1px 4px", borderRadius: "3px" }}>
+                                <span style={{ backgroundColor: "#e63b7a", color: "#fff", fontSize: "9px", fontWeight: "800", padding: "1px 5px", borderRadius: "3px" }}>
                                   NEW
                                 </span>
                               )}
@@ -14300,33 +14329,33 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
             {/* Active Conversation Column */}
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", backgroundColor: "#f8fafc" }}>
               {!selectedChatId ? (
-                <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10px", padding: "30px", color: "#64748b" }}>
-                  <div style={{ fontSize: "36px" }}>💬</div>
-                  <div style={{ fontSize: "14px", fontWeight: "800", color: "#1e293b" }}>Select a conversation</div>
-                  <div style={{ fontSize: "12px", textAlign: "center", maxWidth: "260px" }}>Click any customer on the left to start live messaging.</div>
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px", padding: "36px", color: "#64748b" }}>
+                  <div style={{ fontSize: "42px" }}>💬</div>
+                  <div style={{ fontSize: "16px", fontWeight: "800", color: "#1e293b" }}>Select a conversation</div>
+                  <div style={{ fontSize: "13px", textAlign: "center", maxWidth: "300px" }}>Click any customer on the left to view full chat history and reply live.</div>
                 </div>
               ) : (
                 <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, height: "100%" }}>
                   {/* Conversation Top Header */}
-                  <div style={{ padding: "8px 12px", backgroundColor: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                    <div style={{ width: "30px", height: "30px", borderRadius: "50%", backgroundColor: "#e63b7a", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "12px", fontWeight: "800" }}>
+                  <div style={{ padding: "10px 16px", backgroundColor: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                    <div style={{ width: "36px", height: "36px", borderRadius: "50%", backgroundColor: "#e63b7a", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", fontWeight: "800" }}>
                       {(selectedThread?.customerName ? selectedThread.customerName.trim().charAt(0) : "C").toUpperCase()}
                     </div>
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: "800", fontSize: "12.5px", color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <div style={{ fontWeight: "800", fontSize: "14px", color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {selectedThread?.customerName || selectedThread?.displayName || "Customer"}
                       </div>
-                      <div style={{ fontSize: "10.5px", color: "#059669", fontWeight: "700" }}>
+                      <div style={{ fontSize: "11.5px", color: "#059669", fontWeight: "700" }}>
                         {selectedThread?.customerPhone ? `📞 ${selectedThread.customerPhone}` : "Customer Online"}
                       </div>
                     </div>
 
-                    <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                       {/* Status Dropdown */}
                       <select
                         value={currentStatus}
                         onChange={e => updateThreadStatus(selectedChatId, e.target.value as any)}
-                        style={{ padding: "4px 8px", borderRadius: "5px", border: "1px solid #cbd5e1", fontSize: "11px", fontWeight: "700", backgroundColor: "#fff", cursor: "pointer" }}
+                        style={{ padding: "5px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", fontWeight: "700", backgroundColor: "#fff", cursor: "pointer" }}
                       >
                         <option value="Open">Open</option>
                         <option value="Pending">Pending</option>
@@ -14336,7 +14365,7 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
                       <button
                         type="button"
                         onClick={() => setSelectedChatId(null)}
-                        style={{ background: "#f1f5f9", border: "1px solid #cbd5e1", padding: "4px 8px", borderRadius: "5px", fontSize: "11px", fontWeight: "700", cursor: "pointer", color: "#475569" }}
+                        style={{ background: "#f1f5f9", border: "1px solid #cbd5e1", padding: "5px 10px", borderRadius: "6px", fontSize: "12px", fontWeight: "700", cursor: "pointer", color: "#475569" }}
                       >
                         ✕
                       </button>
@@ -14344,32 +14373,32 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
                   </div>
 
                   {/* Messages Body */}
-                  <div style={{ flex: 1, overflowY: "auto", padding: "12px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                  <div style={{ flex: 1, overflowY: "auto", padding: "16px", display: "flex", flexDirection: "column", gap: "10px" }}>
                     {chatHistory.length === 0 ? (
-                      <div style={{ textAlign: "center", marginTop: "40px", color: "#94a3b8", fontSize: "12px", fontWeight: "600" }}>No messages yet in this conversation</div>
+                      <div style={{ textAlign: "center", marginTop: "40px", color: "#94a3b8", fontSize: "13px", fontWeight: "600" }}>No messages yet in this conversation</div>
                     ) : (
                       chatHistory.map((msg, idx) => {
                         const isAdmin = msg.sender === "Admin";
                         const isImg = msg.message?.startsWith("data:image/");
                         return (
                           <div key={msg.id || idx} style={{ display: "flex", flexDirection: "column", alignItems: isAdmin ? "flex-end" : "flex-start" }}>
-                            <div style={{ fontSize: "9.5px", color: "#64748b", fontWeight: "700", marginBottom: "2px", padding: "0 4px" }}>
+                            <div style={{ fontSize: "10.5px", color: "#64748b", fontWeight: "700", marginBottom: "3px", padding: "0 4px" }}>
                               {isAdmin ? "You (Admin)" : (selectedThread?.customerName || "Customer")} • {formatTime(msg.createdAt)}
                             </div>
                             <div style={{
                               backgroundColor: isAdmin ? "#821f9b" : "#ffffff",
                               color: isAdmin ? "#ffffff" : "#1e293b",
-                              padding: isImg ? "4px" : "8px 12px",
-                              borderRadius: isAdmin ? "12px 2px 12px 12px" : "2px 12px 12px 12px",
-                              maxWidth: "80%",
-                              fontSize: "12.5px",
-                              lineHeight: "1.4",
+                              padding: isImg ? "5px" : "10px 14px",
+                              borderRadius: isAdmin ? "14px 2px 14px 14px" : "2px 14px 14px 14px",
+                              maxWidth: "82%",
+                              fontSize: "13.5px",
+                              lineHeight: "1.5",
                               border: isAdmin ? "none" : "1px solid #e2e8f0",
                               wordBreak: "break-word",
-                              boxShadow: "0 1px 2px rgba(0,0,0,0.04)"
+                              boxShadow: "0 1px 3px rgba(0,0,0,0.05)"
                             }}>
                               {isImg ? (
-                                <img src={msg.message} alt="Attachment" style={{ maxWidth: "180px", maxHeight: "180px", borderRadius: "6px", display: "block", objectFit: "cover" }} />
+                                <img src={msg.message} alt="Attachment" style={{ maxWidth: "240px", maxHeight: "240px", borderRadius: "8px", display: "block", objectFit: "cover" }} />
                               ) : msg.message}
                             </div>
                           </div>
@@ -14380,7 +14409,7 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
                   </div>
 
                   {/* Auto Reply Templates */}
-                  <div style={{ padding: "6px 12px", backgroundColor: "#fdf2f8", borderTop: "1px solid #fbcfe8", display: "flex", gap: "6px", overflowX: "auto", alignItems: "center" }}>
+                  <div style={{ padding: "8px 14px", backgroundColor: "#fdf2f8", borderTop: "1px solid #fbcfe8", display: "flex", gap: "8px", overflowX: "auto", alignItems: "center" }}>
                     {[
                       { label: "🚚 ডেলিভারি চার্জ", text: "আসসালামু আলাইকুম। ঢাকার ভেতরে ডেলিভারি চার্জ ৭০ টাকা (১-২ দিন), ঢাকার বাইরে ১৩০ টাকা (২-৩ দিন)। ক্যাশ অন ডেলিভারি সুবিধা আছে।" },
                       { label: "💯 ১০০% আসল কিনা", text: "জি, GlowGoodly-এর প্রতিটি পণ্য শতভাগ আসল ও অথেন্টিক।" },
@@ -14392,12 +14421,12 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
                         type="button"
                         onClick={() => setReplyText(tpl.text)}
                         style={{
-                          padding: "3px 8px",
-                          borderRadius: "12px",
+                          padding: "4px 10px",
+                          borderRadius: "14px",
                           border: "1px solid #f472b6",
                           backgroundColor: "#ffffff",
                           color: "#9d174d",
-                          fontSize: "10.5px",
+                          fontSize: "11px",
                           fontWeight: "700",
                           cursor: "pointer",
                           whiteSpace: "nowrap"
@@ -14409,20 +14438,20 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
                   </div>
 
                   {/* Reply Input Form */}
-                  <form onSubmit={handleSendReply} style={{ padding: "8px 12px", backgroundColor: "#fff", borderTop: "1px solid #e2e8f0", display: "flex", gap: "8px", alignItems: "center" }}>
+                  <form onSubmit={handleSendReply} style={{ padding: "10px 14px", backgroundColor: "#fff", borderTop: "1px solid #e2e8f0", display: "flex", gap: "10px", alignItems: "center" }}>
                     <input
                       type="text"
                       placeholder="Type reply to customer..."
                       value={replyText}
                       onChange={e => setReplyText(e.target.value)}
-                      style={{ flex: 1, padding: "8px 12px", borderRadius: "6px", border: "1.5px solid #cbd5e1", fontSize: "12px", outline: "none", backgroundColor: "#ffffff", color: "#1e293b" }}
+                      style={{ flex: 1, padding: "10px 14px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "13.5px", outline: "none", backgroundColor: "#ffffff", color: "#1e293b" }}
                     />
                     <button
                       type="submit"
                       disabled={isSending || !replyText.trim()}
-                      style={{ height: "34px", padding: "0 14px", borderRadius: "6px", backgroundColor: replyText.trim() ? "#e63b7a" : "#e2e8f0", color: replyText.trim() ? "#ffffff" : "#94a3b8", border: "none", cursor: replyText.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", gap: "4px", fontWeight: "700", fontSize: "12px" }}
+                      style={{ height: "42px", padding: "0 18px", borderRadius: "8px", backgroundColor: replyText.trim() ? "#e63b7a" : "#e2e8f0", color: replyText.trim() ? "#ffffff" : "#94a3b8", border: "none", cursor: replyText.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", fontWeight: "800", fontSize: "13px" }}
                     >
-                      <Send size={13} /> Send
+                      <Send size={14} /> Send
                     </button>
                   </form>
                 </div>
@@ -14430,9 +14459,11 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
             </div>
           </div>
         </div>
+        )}
 
         {/* RIGHT COLUMN: TAWK.TO LIVE SUPPORT DESK */}
-        <div style={{ flex: "1 1 42%", minWidth: 0, display: "flex", flexDirection: "column", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", overflow: "hidden" }}>
+        {panelFocusMode !== "native" && (
+        <div style={{ flex: panelFocusMode === "tawk" ? "1 1 100%" : "1 1 43%", minWidth: 0, display: "flex", flexDirection: "column", backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e2e8f0", overflow: "hidden", boxShadow: "0 2px 10px rgba(15, 23, 42, 0.04)" }}>
           {/* Header */}
           <div style={{ padding: "10px 14px", backgroundColor: "#f0fdf4", borderBottom: "1px solid #bbf7d0", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -14508,6 +14539,7 @@ function LiveChatPanel({ token, staffList }: { token: string | null; staffList?:
             )}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

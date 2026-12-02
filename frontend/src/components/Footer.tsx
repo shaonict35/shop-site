@@ -98,8 +98,36 @@ export default function Footer() {
             flex-direction: column;
             gap: 8px;
           }
+          .footer-social-container {
+            margin-top: 15px;
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            max-width: 100%;
+          }
+          .footer-social-container h4 {
+            text-align: center;
+            width: 100%;
+          }
+          .footer-social-icons-row {
+            display: flex;
+            gap: 6px;
+            flex-wrap: nowrap;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+          }
           .footer-payments-container {
             margin-top: 20px;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+          }
+          .footer-payments-container h4 {
+            text-align: center;
             width: 100%;
           }
           .footer-payments-cards-row {
@@ -107,31 +135,36 @@ export default function Footer() {
             gap: 4px;
             flex-wrap: nowrap;
             align-items: center;
+            justify-content: center;
             width: 100%;
+            margin: 0 auto;
           }
           @media (min-width: 992px) {
             .footer-payments-container {
               margin-left: 0;
               width: 100%;
+              align-items: center;
             }
             .footer-payments-cards-row {
-              margin-left: -40px;
-              width: calc(100% + 40px);
-              max-width: 250px;
+              margin: 0 auto;
+              width: 100%;
+              max-width: 260px;
+              justify-content: center;
             }
           }
           @media (min-width: 769px) and (max-width: 991px) {
             .footer-payments-container {
               margin-left: 0;
               width: 100%;
+              align-items: center;
             }
             .footer-payments-cards-row {
               display: flex !important;
               flex-direction: row !important;
               flex-wrap: nowrap !important;
-              justify-content: flex-start !important;
+              justify-content: center !important;
               align-items: center !important;
-              margin-left: 0 !important;
+              margin: 0 auto !important;
               width: 100% !important;
               max-width: 320px !important;
               gap: 4px !important;
@@ -174,30 +207,58 @@ export default function Footer() {
               text-align: left !important;
               display: block !important;
             }
+            .footer-social-container {
+              display: flex !important;
+              flex-direction: column !important;
+              align-items: center !important;
+              text-align: center !important;
+              width: 100% !important;
+              max-width: 100% !important;
+            }
+            .footer-social-container h4 {
+              text-align: center !important;
+              width: 100% !important;
+            }
+            .footer-social-icons-row {
+              display: flex !important;
+              justify-content: center !important;
+              align-items: center !important;
+              gap: 4px !important;
+              width: 100% !important;
+              flex-wrap: nowrap !important;
+            }
+            .footer-social-icons-row a {
+              width: 25px !important;
+              height: 25px !important;
+            }
+            .footer-social-icons-row a svg {
+              width: 12px !important;
+              height: 12px !important;
+            }
             .footer-payments-container {
               margin-left: 0 !important;
               width: 100% !important;
               max-width: 100% !important;
-              margin: 0 !important;
-              text-align: left !important;
+              margin: 0 auto !important;
+              text-align: center !important;
               display: flex !important;
               flex-direction: column !important;
-              align-items: flex-start !important;
+              align-items: center !important;
             }
             .footer-payments-container h4 {
-              text-align: left !important;
+              text-align: center !important;
               width: 100% !important;
             }
             .footer-payments-cards-row {
-              margin: 0 !important;
+              margin: 0 auto !important;
               width: 100% !important;
               max-width: 360px !important;
               display: flex !important;
               flex-direction: row !important;
               flex-wrap: nowrap !important;
-              justify-content: space-between !important;
+              justify-content: center !important;
               align-items: center !important;
-              gap: 4px !important;
+              gap: 5px !important;
               overflow-x: visible !important;
             }
             .footer-payments-cards-row > div {
@@ -230,17 +291,39 @@ export default function Footer() {
                 </h3>
               </Link>
               <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontWeight: "700" }}>
-                <Link href="/about" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>Our Story</Link>
-                <Link href="/magazine" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>GlowGoodly Magazine</Link>
-                <Link href="/join-our-team" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>Join Our Team</Link>
-                <Link href="/authenticity" style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase" }}>Authenticity</Link>
+                {[
+                  { label: "Our Story", href: "/about" },
+                  { label: "GlowGoodly Magazine", href: "/magazine" },
+                  { label: "Join Our Team", href: "/join-our-team" },
+                  { label: "Authenticity", href: "/authenticity" },
+                ].map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase", transition: "color 0.2s" }}
+                    onMouseEnter={(e) => (e.currentTarget.style.color = "#e52860")}
+                    onMouseLeave={(e) => (e.currentTarget.style.color = "#ffffff")}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+                <a
+                  href="https://www.facebook.com/groups/675430693128442"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "#ffffff", textDecoration: "none", textTransform: "uppercase", transition: "color 0.2s" }}
+                  onMouseEnter={(e) => (e.currentTarget.style.color = "#e52860")}
+                  onMouseLeave={(e) => (e.currentTarget.style.color = "#ffffff")}
+                >
+                  Read &amp; Share Reviews
+                </a>
               </div>
 
-              <div style={{ marginTop: "15px" }}>
-                <h4 style={{ fontSize: "13px", fontWeight: "900", color: "#ffffff", textTransform: "uppercase", letterSpacing: "2.5px", marginBottom: "12px", whiteSpace: "nowrap" }}>
+              <div className="footer-social-container">
+                <h4 style={{ fontSize: "13px", fontWeight: "900", color: "#ffffff", textTransform: "uppercase", letterSpacing: "2.5px", marginBottom: "12px", whiteSpace: "nowrap", textAlign: "center", width: "100%" }}>
                   Share Your Love
                 </h4>
-                <div style={{ display: "flex", gap: "6px", flexWrap: "nowrap", alignItems: "center" }}>
+                <div className="footer-social-icons-row" style={{ display: "flex", gap: "5px", flexWrap: "nowrap", alignItems: "center", justifyContent: "center" }}>
                   {/* Facebook */}
                   <a href="https://www.facebook.com/glowgoodly" target="_blank" rel="noopener noreferrer" style={{ width: "30px", height: "30px", borderRadius: "50%", border: "1.5px solid #ffffff", color: "#ffffff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", transition: "all 0.2s", flexShrink: 0 }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = "#1877F2"; e.currentTarget.style.borderColor = "#1877F2"; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "transparent"; e.currentTarget.style.borderColor = "#ffffff"; }} title="Facebook">
                     <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"></path></svg>
@@ -338,11 +421,11 @@ export default function Footer() {
 
               <div className="footer-payments-container">
                 <div style={{ width: "100%", height: "1px", backgroundColor: "rgba(255,255,255,0.18)", marginBottom: "14px" }} />
-                <h4 style={{ fontSize: "13px", fontWeight: "800", color: "#ffffff", textTransform: "uppercase", letterSpacing: "1.5px", marginBottom: "12px", fontFamily: "'Outfit', 'Montserrat', sans-serif" }}>
+                <h4 style={{ fontSize: "13px", fontWeight: "800", color: "#ffffff", textTransform: "uppercase", letterSpacing: "1.5px", marginBottom: "12px", textAlign: "center", width: "100%", fontFamily: "'Outfit', 'Montserrat', sans-serif" }}>
                   PAYMENTS ACCEPTED
                 </h4>
-                {/* All 6 cards in ONE SINGLE LINE */}
-                <div className="footer-payments-cards-row" style={{ display: "flex", flexDirection: "row", flexWrap: "nowrap", alignItems: "center", width: "100%", gap: "4px" }}>
+                {/* All 6 cards centered cleanly under PAYMENTS ACCEPTED */}
+                <div className="footer-payments-cards-row" style={{ display: "flex", flexDirection: "row", flexWrap: "nowrap", alignItems: "center", justifyContent: "center", width: "100%", margin: "0 auto", gap: "4px" }}>
                   {/* 1. bKash Card (Official Vector) */}
                   <div
                     title="bKash"
@@ -452,14 +535,15 @@ export default function Footer() {
                     onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 6px 14px rgba(0,0,0,0.28)"; }}
                     onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "0 2px 6px rgba(0,0,0,0.16)"; }}
                   >
-                    <div style={{ backgroundColor: "#007bc1", width: "100%", height: "26px", borderRadius: "3px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "1px" }}>
-                      <span style={{ color: "#ffffff", fontSize: "5.5px", fontWeight: "900", fontFamily: "'Arial Black', sans-serif", letterSpacing: "0.2px", lineHeight: "1" }}>
+                    <svg viewBox="0 0 64 40" style={{ width: "100%", height: "100%" }}>
+                      <rect x="2" y="4" width="60" height="32" rx="4" fill="#007bc1" />
+                      <text x="32" y="18" textAnchor="middle" fontFamily="'Arial Black', Arial, sans-serif" fontWeight="900" fontSize="8.5" fill="#ffffff" letterSpacing="0.2">
                         AMERICAN
-                      </span>
-                      <span style={{ color: "#ffffff", fontSize: "5.5px", fontWeight: "900", fontFamily: "'Arial Black', sans-serif", letterSpacing: "0.2px", lineHeight: "1.2" }}>
+                      </text>
+                      <text x="32" y="29" textAnchor="middle" fontFamily="'Arial Black', Arial, sans-serif" fontWeight="900" fontSize="8.5" fill="#ffffff" letterSpacing="0.2">
                         EXPRESS
-                      </span>
-                    </div>
+                      </text>
+                    </svg>
                   </div>
 
                   {/* 5. নগদ (Nagad) Card */}
