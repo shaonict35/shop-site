@@ -1795,6 +1795,12 @@ export default function ValobasaAdminPanel() {
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const resetAdminTurnstile = () => {
+    setCaptchaToken("");
+    setTurnstileResetKey((k) => k + 1);
+  };
 
   // Orders & Voucher
   const [orders, setOrders] = useState<any[]>([]);
@@ -1997,6 +2003,7 @@ export default function ValobasaAdminPanel() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoggingIn) return;
     setLoginError("");
     if (!email.trim() || !password.trim()) {
       setLoginError("Email and Password are required.");
@@ -2006,39 +2013,25 @@ export default function ValobasaAdminPanel() {
       setLoginError("Security verification required. Please complete Cloudflare Turnstile.");
       return;
     }
+    const submittedToken = captchaToken;
+    setIsLoggingIn(true);
     try {
-      let res = await fetch(`${API_BASE}/auth/login`, {
+      const res = await fetch(`${API_BASE}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: email.trim(),
           password: password.trim(),
-          recaptchaToken: captchaToken,
+          recaptchaToken: submittedToken,
           isAdminLogin: true
         })
       });
-      if (!res.ok && typeof window !== "undefined" && window.location.hostname === "localhost") {
-        try {
-          const fallbackRes = await fetch(`http://localhost:5000/api/auth/login`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              email: email.trim(),
-              password: password.trim(),
-              recaptchaToken: captchaToken,
-              isAdminLogin: true
-            })
-          });
-          if (fallbackRes.ok) {
-            res = fallbackRes;
-          }
-        } catch (e2) { }
-      }
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.token && data.user) {
         const normRole = normalizeUiRole(data.user.role);
         if (normRole === "Customer" || normRole === "User") {
           setLoginError("Access denied. Only Admin / Staff accounts can access this panel.");
+          resetAdminTurnstile();
           return;
         }
         if (typeof window !== "undefined") {
@@ -2049,6 +2042,7 @@ export default function ValobasaAdminPanel() {
           localStorage.setItem("glowgoodly_token", data.token);
           localStorage.setItem("glowgoodly_user", JSON.stringify(data.user));
         }
+        resetAdminTurnstile();
         setAdminUser(data.user);
         setAdminToken(data.token);
         if (Array.isArray(data.user.permissions)) {
@@ -2063,10 +2057,11 @@ export default function ValobasaAdminPanel() {
         fetchHeroBanners();
       } else {
         setLoginError(data.error || "Invalid admin email or password.");
+        resetAdminTurnstile();
       }
     } catch (err: any) {
-      // Local fallback on exception
-      if (typeof window !== "undefined" && window.location.hostname === "localhost") {
+      // Network-only fallback on localhost when API_BASE was unreachable and wasn't already localhost:5000
+      if (typeof window !== "undefined" && window.location.hostname === "localhost" && !API_BASE.includes("localhost:5000")) {
         try {
           const fallbackRes = await fetch(`http://localhost:5000/api/auth/login`, {
             method: "POST",
@@ -2074,11 +2069,11 @@ export default function ValobasaAdminPanel() {
             body: JSON.stringify({
               email: email.trim(),
               password: password.trim(),
-              recaptchaToken: captchaToken,
+              recaptchaToken: submittedToken,
               isAdminLogin: true
             })
           });
-          const fbData = await fallbackRes.json();
+          const fbData = await fallbackRes.json().catch(() => ({}));
           if (fallbackRes.ok && fbData.token && fbData.user) {
             const normRole = normalizeUiRole(fbData.user.role);
             if (normRole !== "Customer" && normRole !== "User") {
@@ -2088,6 +2083,7 @@ export default function ValobasaAdminPanel() {
               localStorage.setItem("gg_admin_user", JSON.stringify(fbData.user));
               localStorage.setItem("glowgoodly_token", fbData.token);
               localStorage.setItem("glowgoodly_user", JSON.stringify(fbData.user));
+              resetAdminTurnstile();
               setAdminUser(fbData.user);
               setAdminToken(fbData.token);
               if (Array.isArray(fbData.user.permissions)) {
@@ -2103,9 +2099,15 @@ export default function ValobasaAdminPanel() {
               return;
             }
           }
+          setLoginError(fbData.error || "Login failed. Please try again.");
+          resetAdminTurnstile();
+          return;
         } catch (e3) { }
       }
       setLoginError(err?.message || "Login failed. Please try again.");
+      resetAdminTurnstile();
+    } finally {
+      setIsLoggingIn(false);
     }
   };
 
@@ -2667,6 +2669,7 @@ export default function ValobasaAdminPanel() {
     setAdminToken(null);
     setUserPermissions(null);
     setIsAdmin(false);
+    resetAdminTurnstile();
   };
 
   // Inventory
@@ -5305,6 +5308,7 @@ export default function ValobasaAdminPanel() {
             <div style={{ display: "flex", justifyContent: "center", margin: "4px 0" }}>
               <CloudflareTurnstile
                 autoTriggerWhenReady={Boolean(email.trim().length >= 4 && password.trim().length >= 4)}
+                resetSignal={turnstileResetKey}
                 onVerify={(token) => { setCaptchaToken(token); setLoginError(""); }}
                 onExpire={() => setCaptchaToken("")}
               />
@@ -5312,22 +5316,22 @@ export default function ValobasaAdminPanel() {
 
             <button
               type="submit"
-              disabled={!captchaToken || !email.trim() || !password.trim()}
+              disabled={isLoggingIn || !captchaToken || !email.trim() || !password.trim()}
               style={{
-                background: (!captchaToken || !email.trim() || !password.trim()) ? "#94a3b8" : "linear-gradient(135deg, #6366f1 0%, #5b21b6 100%)",
+                background: (isLoggingIn || !captchaToken || !email.trim() || !password.trim()) ? "#94a3b8" : "linear-gradient(135deg, #6366f1 0%, #5b21b6 100%)",
                 color: "#fff",
                 border: "none",
                 padding: "13px",
                 borderRadius: "8px",
                 fontWeight: "800",
-                cursor: (!captchaToken || !email.trim() || !password.trim()) ? "not-allowed" : "pointer",
+                cursor: (isLoggingIn || !captchaToken || !email.trim() || !password.trim()) ? "not-allowed" : "pointer",
                 fontSize: "14px",
                 letterSpacing: "0.4px",
                 transition: "all 0.2s ease",
-                boxShadow: (!captchaToken || !email.trim() || !password.trim()) ? "none" : "0 4px 14px rgba(99, 102, 241, 0.3)",
+                boxShadow: (isLoggingIn || !captchaToken || !email.trim() || !password.trim()) ? "none" : "0 4px 14px rgba(99, 102, 241, 0.3)",
               }}
             >
-              {!captchaToken ? "🔒 Complete Verification to Login" : "Log In"}
+              {isLoggingIn ? "Signing in..." : !captchaToken ? "🔒 Complete Verification to Login" : "Log In"}
             </button>
           </form>
         </div>

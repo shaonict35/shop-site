@@ -351,7 +351,9 @@ async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise
       const formData = new URLSearchParams();
       formData.append("secret", turnstileSecret);
       formData.append("response", cleanToken);
-      if (remoteIp) formData.append("remoteip", remoteIp);
+      if (remoteIp && /^[0-9a-fA-F.:]+$/.test(remoteIp)) {
+        formData.append("remoteip", remoteIp);
+      }
 
       const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
         method: "POST",
@@ -362,6 +364,10 @@ async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise
       if (data && data.success) {
         await markTokenUsed(tokenHash);
         return { valid: true };
+      }
+      const errCodes: string[] = Array.isArray(data?.["error-codes"]) ? data["error-codes"] : [];
+      if (errCodes.includes("timeout-or-duplicate")) {
+        return { valid: false, reason: "Security verification expired or already used. Please re-verify." };
       }
       return { valid: false, reason: "Cloudflare Turnstile verification rejected this request." };
     } catch (err) {
@@ -411,8 +417,9 @@ router.post("/login", async (req: any, res: Response) => {
     const rawCaptchaToken = recaptchaToken || captchaToken || turnstileToken;
     const rawIdentifier = (emailOrPhone || phone || email || "").toString().trim();
     const loginIdentifier = rawIdentifier.toLowerCase();
-    const clientIp = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "ip-unknown";
-    const rateLimitKey = `${clientIp}_${loginIdentifier}`;
+    const rawForwardedIp = String(req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+    const clientIp = /^[0-9a-fA-F.:]+$/.test(rawForwardedIp) ? rawForwardedIp : undefined;
+    const rateLimitKey = `${clientIp || "ip-unknown"}_${loginIdentifier}`;
 
     // 1. Check Rate Limit (Anti Brute-Force Pentest Protection)
     if (!checkRateLimit(rateLimitKey)) {
@@ -421,17 +428,17 @@ router.post("/login", async (req: any, res: Response) => {
       });
     }
 
+    if (!loginIdentifier || !password) {
+      return res.status(400).json({ error: "Phone number/email and password are required" });
+    }
+
     // 2. Human Security Check (Turnstile & reCAPTCHA - Mandatory for all logins)
     if (!rawCaptchaToken) {
       return res.status(400).json({ error: "Security check required. Please complete Cloudflare Turnstile." });
     }
-    const captchaResult = await verifyGoogleRecaptcha(rawCaptchaToken, String(clientIp));
+    const captchaResult = await verifyGoogleRecaptcha(rawCaptchaToken, clientIp);
     if (!captchaResult.valid) {
       return res.status(403).json({ error: captchaResult.reason || "Security check failed. Please verify again." });
-    }
-
-    if (!loginIdentifier || !password) {
-      return res.status(400).json({ error: "Phone number/email and password are required" });
     }
 
     // 3. Find user by phone number or email (with robust phone normalization)

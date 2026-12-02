@@ -30,6 +30,11 @@ export default function LoginPage() {
 
   // Cloudflare Turnstile Verification Token
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const resetCustomerTurnstile = () => {
+    setCaptchaToken(null);
+    setTurnstileResetKey((k) => k + 1);
+  };
 
   // UI state
   const [loading, setLoading] = useState(false);
@@ -83,8 +88,10 @@ export default function LoginPage() {
         const loginRole = String(data.user.role || "Customer").trim().toLowerCase();
         if (loginRole !== "customer" && loginRole !== "user") {
           setErrorMsg("অ্যাডমিন / স্টাফ অ্যাকাউন্ট দিয়ে কাস্টমার পোর্টালে লগইন করা যাবে না। অনুগ্রহ করে কাস্টমার অ্যাকাউন্ট ব্যবহার করুন।");
+          resetCustomerTurnstile();
           return;
         }
+        resetCustomerTurnstile();
         login(data.user, data.token);
         setSuccessMsg("লগইন সফল হয়েছে! ড্যাশবোর্ডে প্রবেশ করা হচ্ছে...");
         setTimeout(() => {
@@ -94,11 +101,14 @@ export default function LoginPage() {
         setShowOtpView(true);
         setOtpEmail(data.email || identifier);
         setErrorMsg(data.error || "অনুগ্রহ করে আপনার ইমেইলে পাঠানো ৬-সংখ্যার কোডটি দিয়ে অ্যাকাউন্ট ভেরিফাই করুন।");
+        resetCustomerTurnstile();
       } else {
         setErrorMsg(data.error || "লগইন ব্যর্থ হয়েছে। আপনার ক্রেডেনশিয়াল সঠিক কিনা যাচাই করুন।");
+        resetCustomerTurnstile();
       }
     } catch (e) {
       setErrorMsg("সার্ভারে কানেক্ট করা যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।");
+      resetCustomerTurnstile();
     } finally {
       setLoading(false);
     }
@@ -146,9 +156,11 @@ export default function LoginPage() {
         }, 600);
       } else {
         setErrorMsg(data.error || "রেজিস্ট্রেশন ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।");
+        resetCustomerTurnstile();
       }
     } catch (e) {
       setErrorMsg("রেজিস্ট্রেশন করার সময় একটি সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।");
+      resetCustomerTurnstile();
     } finally {
       setLoading(false);
     }
@@ -544,7 +556,9 @@ export default function LoginPage() {
               <div style={{ display: "flex", justifyContent: "center", margin: "4px 0" }}>
                 <CloudflareTurnstile
                   autoTriggerWhenReady={Boolean((phone || email).trim().length >= 4 && password.length >= 4)}
+                  resetSignal={turnstileResetKey}
                   onVerify={(token) => { setCaptchaToken(token); setErrorMsg(""); }}
+                  onExpire={() => setCaptchaToken(null)}
                 />
               </div>
 
@@ -711,7 +725,9 @@ export default function LoginPage() {
               <div style={{ display: "flex", justifyContent: "center", margin: "4px 0" }}>
                 <CloudflareTurnstile
                   autoTriggerWhenReady={Boolean(name.trim().length > 0 && phone.trim().length >= 6 && password.length >= 6)}
+                  resetSignal={turnstileResetKey}
                   onVerify={(token) => { setCaptchaToken(token); setErrorMsg(""); }}
+                  onExpire={() => setCaptchaToken(null)}
                 />
               </div>
 

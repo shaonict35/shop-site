@@ -8,6 +8,7 @@ interface CloudflareTurnstileProps {
   onExpire?: () => void;
   siteKey?: string;
   autoTriggerWhenReady?: boolean;
+  resetSignal?: number;
 }
 
 declare global {
@@ -25,6 +26,7 @@ export default function CloudflareTurnstile({
   onExpire,
   siteKey,
   autoTriggerWhenReady = false,
+  resetSignal = 0,
 }: CloudflareTurnstileProps) {
   const resolvedSiteKey = (siteKey || process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "").trim();
   const hasRealCloudflareKey = resolvedSiteKey.startsWith("0x4");
@@ -140,6 +142,19 @@ export default function CloudflareTurnstile({
     if (!autoTriggerWhenReady || hasRealCloudflareKey || isProdBuild || verified || loading) return;
     handleManualDevVerify();
   }, [autoTriggerWhenReady, hasRealCloudflareKey, isProdBuild, verified, loading]);
+
+  // Reset Turnstile widget when parent increments resetSignal (e.g. after a failed submit or logout)
+  useEffect(() => {
+    if (!resetSignal) return;
+    setVerified(false);
+    setLoading(false);
+    setWidgetError("");
+    if (widgetIdRef.current && typeof window !== "undefined" && window.turnstile) {
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+      } catch {}
+    }
+  }, [resetSignal]);
 
   // Real Cloudflare Turnstile Widget
   if (hasRealCloudflareKey) {
