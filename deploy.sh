@@ -17,14 +17,15 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
-# Configuration
-DOMAIN="shop.glowgoodly.com"
-DB_HOST="localhost"
-DB_USER="sitecadh_appuser"
-DB_PASSWORD="GlowShopPass2026"
-DB_NAME="sitecadh_glowgoodly_db"
-BACKEND_PORT="5000"
-FRONTEND_PORT="3000"
+# Configuration (Credentials must be supplied via environment variables — never hardcoded)
+DOMAIN="${DOMAIN:-shop.glowgoodly.com}"
+DB_HOST="${DB_HOST:-localhost}"
+DB_USER="${DB_USER:?ERROR: DB_USER environment variable is required}"
+DB_PASSWORD="${DB_PASSWORD:?ERROR: DB_PASSWORD environment variable is required}"
+DB_NAME="${DB_NAME:?ERROR: DB_NAME environment variable is required}"
+JWT_SECRET="${JWT_SECRET:?ERROR: JWT_SECRET environment variable (32+ chars) is required}"
+BACKEND_PORT="${BACKEND_PORT:-5000}"
+FRONTEND_PORT="${FRONTEND_PORT:-3000}"
 HOME_DIR="$HOME/public_html"
 BACKEND_DIR="$HOME/public_html/backend"
 FRONTEND_DIR="$HOME/public_html/frontend"
@@ -81,7 +82,8 @@ DB_NAME=$DB_NAME
 DATABASE_URL="mysql://$DB_USER:$DB_PASSWORD@$DB_HOST:3306/$DB_NAME"
 
 # Security
-JWT_SECRET="glowgoodly_production_jwt_secure_key_2026_!@#$%"
+JWT_SECRET="$JWT_SECRET"
+ALLOW_DEV_AUTH_BYPASS="false"
 
 # Frontend URL for CORS
 FRONTEND_URL="https://$DOMAIN"
@@ -226,9 +228,6 @@ echo "🌐 Access your application:"
 echo "   Frontend: https://$DOMAIN"
 echo "   Backend: https://$DOMAIN/api"
 echo ""
-echo "📱 Admin Credentials:"
-echo "   Email: admin@glowgoodly.com"
-echo "   Password: admin123"
-echo ""
-echo "⚠️  IMPORTANT: Change default admin password immediately!"
+echo "📱 Admin Account:"
+echo "   Set ADMIN_EMAIL and ADMIN_PASSWORD in backend/.env before starting."
 echo "=========================================="

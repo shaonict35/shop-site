@@ -36,7 +36,9 @@ export default function SocketIoPromoBroadcaster({ token }: { token: string | nu
   // Fetch past promo history from backend
   const fetchPromoHistory = async () => {
     try {
-      const res = await fetch(`${API_BASE}/admin/broadcast-promo`);
+      const res = await fetch(`${API_BASE}/admin/broadcast-promo`, {
+        headers: getAuthHeader()
+      });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {

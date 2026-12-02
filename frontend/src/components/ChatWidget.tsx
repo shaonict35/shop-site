@@ -123,6 +123,8 @@ export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
 
     let isSubscribed = true;
     let socket: any = null;
+    let handlePageHide: (() => void) | null = null;
+    let handlePageShow: ((e: PageTransitionEvent) => void) | null = null;
 
     const setupChatSession = async () => {
       let activeToken = chatToken || (typeof window !== "undefined" ? localStorage.getItem("gg_chat_token") || "" : "");
@@ -161,11 +163,13 @@ export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
         }
       } catch (e) { }
 
+      if (!isSubscribed) return;
+
       // 2. Pure real-time Socket.io listeners with token authentication
       try {
         socket = io(API_ROOT, {
           auth: { token: activeToken },
-          transports: ["websocket", "polling"],
+          transports: ["polling", "websocket"],
           reconnection: true,
           reconnectionAttempts: 5,
           reconnectionDelay: 2000,
@@ -224,12 +228,12 @@ export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
         socket.on("receive_message", handleIncomingMessage);
 
         // BFCache graceful lifecycle handling
-        const handlePageHide = () => {
+        handlePageHide = () => {
           try {
-            if (socket) socket.disconnect();
+            if (socket?.connected) socket.disconnect();
           } catch (_) { }
         };
-        const handlePageShow = (e: PageTransitionEvent) => {
+        handlePageShow = (e: PageTransitionEvent) => {
           try {
             if (e.persisted && socket && !socket.connected) {
               socket.connect();
@@ -247,8 +251,21 @@ export default function ChatWidget({ enabled = true }: { enabled?: boolean }) {
 
     return () => {
       isSubscribed = false;
+      if (handlePageHide) window.removeEventListener("pagehide", handlePageHide);
+      if (handlePageShow) window.removeEventListener("pageshow", handlePageShow);
       if (socket) {
-        socket.disconnect();
+        socket.off();
+        if (socket.connected) {
+          try { socket.disconnect(); } catch (_) { }
+        } else {
+          try {
+            if (socket.io?.opts) socket.io.opts.reconnection = false;
+            const s = socket;
+            const safeClose = () => { try { s.disconnect(); } catch (_) { } };
+            socket.once("connect", safeClose);
+            socket.once("connect_error", safeClose);
+          } catch (_) { }
+        }
       }
     };
   }, [chatId, isOpen, isRegistered, chatToken]);

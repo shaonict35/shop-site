@@ -8,9 +8,9 @@ import db from "../firebase";
 import { authenticateJWT, AuthenticatedRequest, revokeToken } from "../middleware/auth";
 import prisma from "../prisma";
 import { sendVerificationOtpEmail } from "../mailer";
+import { getJwtSecret } from "../config/jwt";
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
 
 // POST /api/auth/register
 router.post("/register", async (req: any, res: Response) => {
@@ -114,7 +114,7 @@ router.post("/verify-otp", async (req: any, res: Response) => {
     }
 
     if (user.isVerified) {
-      const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, JWT_SECRET, { expiresIn: "7d" });
+      const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, getJwtSecret(), { expiresIn: "7d" });
       return res.json({
         message: "Your account is already verified. Logging in...",
         token,
@@ -149,7 +149,7 @@ router.post("/verify-otp", async (req: any, res: Response) => {
       }
     });
 
-    const token = jwt.sign({ id: updated.id, email: updated.email, role: updated.role }, JWT_SECRET, { expiresIn: "7d" });
+    const token = jwt.sign({ id: updated.id, email: updated.email, role: updated.role }, getJwtSecret(), { expiresIn: "7d" });
 
     res.json({
       message: "Account verified successfully! Welcome to GlowGoodly.",
@@ -281,7 +281,7 @@ async function verifyGoogleRecaptcha(token?: string, remoteIp?: string): Promise
 
   // 2. Google reCAPTCHA verification
   const recaptchaSecret = process.env.RECAPTCHA_SECRET_KEY;
-  if (recaptchaSecret && recaptchaSecret !== "6LfFxbMtAAAAAEYjy9I2zALRD-VTo6mOsjEWl-vd") {
+  if (recaptchaSecret && recaptchaSecret.trim().length > 10 && !recaptchaSecret.includes("placeholder")) {
     try {
       const params = new URLSearchParams();
       params.append("secret", recaptchaSecret);
@@ -411,7 +411,7 @@ router.post("/login", async (req: any, res: Response) => {
       });
     }
 
-    const token = jwt.sign({ id: userDoc.id, email: user.email, role: user.role }, JWT_SECRET, {
+    const token = jwt.sign({ id: userDoc.id, email: user.email, role: user.role }, getJwtSecret(), {
       expiresIn: "7d",
     });
 
@@ -551,7 +551,7 @@ router.post("/refresh-token", authenticateJWT as any, (req: AuthenticatedRequest
     // Issue refreshed token
     const newToken = jwt.sign(
       { id: req.user.id, email: req.user.email, role: req.user.role },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: "7d" }
     );
 

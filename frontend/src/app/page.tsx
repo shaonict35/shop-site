@@ -20,6 +20,8 @@ interface Product {
   brand: { name: string };
   category: { name: string };
   campaignName?: string | null;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
   images: { url: string; isPrimary: boolean }[];
   variants: { id: string; name: string; price: number; discountPrice: number | null; stock: number; shadeColor: string | null; size?: string | null }[];
 }
@@ -673,76 +675,95 @@ export default function Home() {
     };
     fetchMetadata(true);
 
+    let isUnmounted = false;
     let socket: any = null;
     let handlePageHide: any = null;
     let handlePageShow: any = null;
     let handleVisibilityChange: any = null;
-    try {
-      socket = io(API_ROOT, {
-        transports: ["polling", "websocket"],
-        timeout: 6000,
-        reconnection: true,
-        reconnectionAttempts: 5,
-        reconnectionDelay: 2000,
-        reconnectionDelayMax: 10000,
-      });
-      socket.on("connect_error", () => {
-        // Silently handle offline or startup reconnects
-      });
-      socket.on("homepage_sections:updated", () => {
-        fetchMetadata(true);
-      });
-      socket.on("banners:updated", () => {
-        fetchMetadata(true);
-      });
-      socket.on("content_updated", () => {
-        fetchMetadata(true);
-      });
 
-      // BFCache graceful lifecycle handling
-      handlePageHide = () => {
-        try {
-          if (socket?.connected) socket.disconnect();
-        } catch (_) { }
-      };
-      handlePageShow = (e: PageTransitionEvent) => {
-        try {
-          if (e.persisted && socket && !socket.connected) {
-            socket.connect();
-          }
-        } catch (_) { }
-      };
-      handleVisibilityChange = () => {
-        try {
-          if (document.visibilityState === "visible" && socket && !socket.connected) {
-            socket.connect();
-          }
-        } catch (_) { }
-      };
-      window.addEventListener("pagehide", handlePageHide);
-      window.addEventListener("pageshow", handlePageShow);
-      document.addEventListener("visibilitychange", handleVisibilityChange);
-    } catch (e) { }
+    const safeDisconnectSocket = (targetSocket: any) => {
+      if (!targetSocket) return;
+      targetSocket.off();
+      if (targetSocket.connected) {
+        try { targetSocket.disconnect(); } catch (_) { }
+        return;
+      }
+      // Avoid closing WebSocket mid-handshake ("WebSocket is closed before the connection is established")
+      try {
+        if (targetSocket.io?.opts) {
+          targetSocket.io.opts.reconnection = false;
+        }
+        const closeOnceReady = () => {
+          try { targetSocket.disconnect(); } catch (_) { }
+        };
+        targetSocket.once("connect", closeOnceReady);
+        targetSocket.once("connect_error", closeOnceReady);
+      } catch (_) { }
+    };
+
+    // Defer socket connection slightly so React StrictMode double-mount cancels cleanly before opening a WebSocket
+    const socketConnectTimer = setTimeout(() => {
+      if (isUnmounted) return;
+      try {
+        socket = io(API_ROOT, {
+          transports: ["polling", "websocket"],
+          timeout: 6000,
+          reconnection: true,
+          reconnectionAttempts: 5,
+          reconnectionDelay: 2000,
+          reconnectionDelayMax: 10000,
+        });
+        socket.on("connect_error", () => {
+          // Silently handle offline or startup reconnects
+        });
+        socket.on("homepage_sections:updated", () => {
+          fetchMetadata(true);
+        });
+        socket.on("banners:updated", () => {
+          fetchMetadata(true);
+        });
+        socket.on("content_updated", () => {
+          fetchMetadata(true);
+        });
+
+        // BFCache graceful lifecycle handling
+        handlePageHide = () => {
+          try {
+            if (socket?.connected) socket.disconnect();
+          } catch (_) { }
+        };
+        handlePageShow = (e: PageTransitionEvent) => {
+          try {
+            if (e.persisted && socket && !socket.connected) {
+              socket.connect();
+            }
+          } catch (_) { }
+        };
+        handleVisibilityChange = () => {
+          try {
+            if (document.visibilityState === "visible" && socket && !socket.connected) {
+              socket.connect();
+            }
+          } catch (_) { }
+        };
+        window.addEventListener("pagehide", handlePageHide);
+        window.addEventListener("pageshow", handlePageShow);
+        document.addEventListener("visibilitychange", handleVisibilityChange);
+      } catch (e) { }
+    }, 250);
 
     const unsub = subscribeToDataSync(() => fetchMetadata(true));
 
     return () => {
+      isUnmounted = true;
+      clearTimeout(socketConnectTimer);
       window.removeEventListener("gg_home_banners_updated", applyFrontendBanners);
       window.removeEventListener("storage", applyFrontendBanners);
       if (handlePageHide) window.removeEventListener("pagehide", handlePageHide);
       if (handlePageShow) window.removeEventListener("pageshow", handlePageShow);
       if (handleVisibilityChange) document.removeEventListener("visibilitychange", handleVisibilityChange);
       unsub();
-      if (socket) {
-        socket.off();
-        if (socket.connected) {
-          socket.disconnect();
-        } else {
-          setTimeout(() => {
-            try { socket.disconnect(); } catch (_) {}
-          }, 150);
-        }
-      }
+      safeDisconnectSocket(socket);
     };
   }, []);
 

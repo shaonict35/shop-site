@@ -8,9 +8,9 @@ import prisma from "../prisma";
 import { authenticateJWT, requireRole, isTokenRevoked } from "../middleware/auth";
 import { deleteUploadedFile } from "../utils/file-cleanup";
 import { uploadCategoryImage, uploadBrandingImage, uploadProductImage } from "../config/multer";
+import { getJwtSecret } from "../config/jwt";
 
 const router = Router();
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
 
 // Security Helper: Check if requesting client is an authenticated staff member (SuperAdmin, Manager, Admin)
 export function isStaffUser(req: Request): boolean {
@@ -26,7 +26,7 @@ export function isStaffUser(req: Request): boolean {
     const token = authHeader.split(" ")[1];
     if (!token || token === "null" || token === "undefined") return false;
     if (typeof isTokenRevoked === "function" && isTokenRevoked(token)) return false;
-    const decoded: any = jwt.verify(token, JWT_SECRET);
+    const decoded: any = jwt.verify(token, getJwtSecret());
     if (!decoded || !decoded.role) return false;
     const staffRoles = ["SuperAdmin", "Manager", "Admin"];
     return staffRoles.includes(decoded.role);

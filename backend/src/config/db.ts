@@ -253,21 +253,27 @@ export async function initMySQLTables(): Promise<void> {
     console.log("✅ [MySQL] All 8 E-commerce & Inventory tables verified / initialized successfully.");
 
     // Ensure Default SuperAdmin user exists in MySQL users table
+    const isProd = process.env.NODE_ENV === "production";
     const adminEmail = (process.env.ADMIN_EMAIL || "admin@glowgoodly.com").trim().toLowerCase();
-    const adminPassword = process.env.ADMIN_PASSWORD || "admin123";
-    try {
-      const [rows] = await pool.query("SELECT id FROM users WHERE email = ? LIMIT 1", [adminEmail]);
-      if (Array.isArray(rows) && rows.length === 0) {
-        const passwordHash = await bcrypt.hash(adminPassword, 10);
-        const adminId = "admin-super-" + Date.now();
-        await pool.query(
-          "INSERT INTO users (id, name, email, password_hash, role, status) VALUES (?, ?, ?, ?, 'SuperAdmin', 'Active')",
-          [adminId, "GlowGoodly SuperAdmin", adminEmail, passwordHash]
-        );
-        console.log(`🌱 [MySQL] Default SuperAdmin account verified/created: [${adminEmail}]`);
+    const rawAdminPass = (process.env.ADMIN_PASSWORD || "").trim();
+    if (isProd && (!rawAdminPass || rawAdminPass === "admin123" || rawAdminPass.includes("placeholder"))) {
+      console.warn("⚠️  [MySQL Security] Production ADMIN_PASSWORD is missing or insecure; skipping default SuperAdmin seed.");
+    } else {
+      const adminPassword = rawAdminPass || "admin123";
+      try {
+        const [rows] = await pool.query("SELECT id FROM users WHERE email = ? LIMIT 1", [adminEmail]);
+        if (Array.isArray(rows) && rows.length === 0) {
+          const passwordHash = await bcrypt.hash(adminPassword, 10);
+          const adminId = "admin-super-" + Date.now();
+          await pool.query(
+            "INSERT INTO users (id, name, email, password_hash, role, status) VALUES (?, ?, ?, ?, 'SuperAdmin', 'Active')",
+            [adminId, "GlowGoodly SuperAdmin", adminEmail, passwordHash]
+          );
+          console.log(`🌱 [MySQL] Default SuperAdmin account verified/created: [${adminEmail}]`);
+        }
+      } catch (seedErr: any) {
+        console.warn("ℹ️  [MySQL] SuperAdmin verification note:", seedErr.message);
       }
-    } catch (seedErr: any) {
-      console.warn("ℹ️  [MySQL] SuperAdmin verification note:", seedErr.message);
     }
   } catch (err: any) {
     console.error("❌ [MySQL] Error initializing tables:", err.message);

@@ -2115,9 +2115,42 @@ textarea {
   flex-wrap: wrap;
 }
 
-/* Footer Payments Accepted - title stays in original place, icons slightly shifted left */
+/* Footer Share Your Love - centered directly over social icons */
+.footer-social-container {
+  margin-top: 15px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 100%;
+}
+
+.footer-social-container h4 {
+  text-align: center;
+  width: 100%;
+}
+
+.footer-social-icons-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+/* Footer Payments Accepted - centered directly under PAYMENTS ACCEPTED title */
 .footer-payments-container {
   margin-top: 20px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.footer-payments-container h4 {
+  text-align: center;
   width: 100%;
 }
 
@@ -2126,19 +2159,23 @@ textarea {
   gap: 4px;
   flex-wrap: nowrap;
   align-items: center;
+  justify-content: center;
   width: 100%;
+  margin: 0 auto;
 }
 
 @media (min-width: 992px) {
   .footer-payments-container {
     margin-left: 0;
     width: 100%;
+    align-items: center;
   }
 
   .footer-payments-cards-row {
-    margin-left: -40px;
-    width: calc(100% + 40px);
-    max-width: 250px;
+    margin: 0 auto;
+    width: 100%;
+    max-width: 260px;
+    justify-content: center;
   }
 }
 
@@ -2146,12 +2183,14 @@ textarea {
   .footer-payments-container {
     margin-left: 0;
     width: 100%;
+    align-items: center;
   }
 
   .footer-payments-cards-row {
-    margin-left: -30px;
-    width: calc(100% + 30px);
-    max-width: 235px;
+    margin: 0 auto;
+    width: 100%;
+    max-width: 320px;
+    justify-content: center;
   }
 }
 
@@ -2194,28 +2233,28 @@ textarea {
     margin-left: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
-    margin: 0 !important;
-    text-align: left !important;
+    margin: 0 auto !important;
+    text-align: center !important;
     display: flex !important;
     flex-direction: column !important;
-    align-items: flex-start !important;
+    align-items: center !important;
   }
 
   .footer-payments-container h4 {
-    text-align: left !important;
+    text-align: center !important;
     width: 100% !important;
   }
 
   .footer-payments-cards-row {
-    margin: 0 !important;
+    margin: 0 auto !important;
     width: 100% !important;
     max-width: 360px !important;
     display: flex !important;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
-    justify-content: space-between !important;
+    justify-content: center !important;
     align-items: center !important;
-    gap: 4px !important;
+    gap: 5px !important;
     overflow-x: visible !important;
   }
 
@@ -3099,12 +3138,13 @@ textarea {
     margin-top: 4px !important;
   }
 
-  /* Shop by Concern 2x2 Grid & Tight Margins for Mobile (Image 1) */
+  /* Shop by Concern 2x2 Full-Width Grid for Mobile */
   .concerns-grid {
     grid-template-columns: repeat(2, 1fr) !important;
-    gap: 12px !important;
-    max-width: 340px !important;
-    margin: 0 auto !important;
+    gap: 10px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
     align-items: start !important;
   }
 
@@ -3471,30 +3511,59 @@ body {
     text-align: left !important;
     display: block !important;
   }
+  .footer-columns .footer-social-container {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  .footer-columns .footer-social-container h4 {
+    text-align: center !important;
+    width: 100% !important;
+  }
+  .footer-columns .footer-social-icons-row {
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 4px !important;
+    width: 100% !important;
+    flex-wrap: nowrap !important;
+  }
+  .footer-columns .footer-social-icons-row a {
+    width: 25px !important;
+    height: 25px !important;
+  }
+  .footer-columns .footer-social-icons-row a svg {
+    width: 12px !important;
+    height: 12px !important;
+  }
+
   .footer-columns .footer-payments-container {
     margin-left: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
-    margin: 0 !important;
-    text-align: left !important;
+    margin: 0 auto !important;
+    text-align: center !important;
     display: flex !important;
     flex-direction: column !important;
-    align-items: flex-start !important;
+    align-items: center !important;
   }
   .footer-columns .footer-payments-container h4 {
-    text-align: left !important;
+    text-align: center !important;
     width: 100% !important;
   }
   .footer-columns .footer-payments-cards-row {
-    margin: 0 !important;
+    margin: 0 auto !important;
     width: 100% !important;
     max-width: 360px !important;
     display: flex !important;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
-    justify-content: space-between !important;
+    justify-content: center !important;
     align-items: center !important;
-    gap: 4px !important;
+    gap: 5px !important;
     overflow-x: visible !important;
   }
   .footer-columns .footer-payments-cards-row > div {
@@ -3863,6 +3932,10 @@ select {
 }
 
 @media (max-width: 768px) {
+  .courier-journey-widget {
+    display: none !important;
+  }
+
   .policy-sidebar {
     position: static !important;
     flex: 1 1 100% !important;

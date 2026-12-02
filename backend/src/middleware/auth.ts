@@ -1,13 +1,9 @@
-import dotenv from "dotenv";
-dotenv.config();
-
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
+import { getJwtSecret } from "../config/jwt";
 
 // ─── TASK 4: PERSISTENT TOKEN REVOCATION / BLACKLIST REGISTRY ─────────────
 // Stores one-way SHA-256 hashes with expiry to survive restarts & multi-process workers
@@ -129,23 +125,15 @@ export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: 
         return res.status(401).json({ error: "Session revoked: Token has been invalidated. Please log in again." });
       }
 
-      // Verify token with configured JWT_SECRET or fallback
-      const candidateSecrets = [
-        process.env.JWT_SECRET,
-        JWT_SECRET,
-        "glowgoodly_secret_jwt_key_123456"
-      ].filter(Boolean) as string[];
-
+      // Verify token with configured strict JWT_SECRET (no hardcoded fallback)
+      const activeSecret = getJwtSecret();
       let verifiedUser: any = null;
-      for (const secret of candidateSecrets) {
-        try {
-          const decoded = jwt.verify(token, secret) as any;
-          if (decoded && (decoded.id || decoded.email)) {
-            verifiedUser = decoded;
-            break;
-          }
-        } catch (_) {}
-      }
+      try {
+        const decoded = jwt.verify(token, activeSecret) as any;
+        if (decoded && (decoded.id || decoded.email)) {
+          verifiedUser = decoded;
+        }
+      } catch (_) { }
 
       if (verifiedUser) {
         req.user = {

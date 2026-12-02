@@ -45,8 +45,10 @@ export default function CourierJourneyWidget() {
 
   return (
     <div
+      className="courier-journey-widget"
       style={{
         width: "100%",
+        boxSizing: "border-box",
         marginBottom: "28px",
         borderRadius: "20px",
         background: "linear-gradient(135deg, #090e1a 0%, #171638 50%, #290d24 100%)",
@@ -119,6 +121,9 @@ export default function CourierJourneyWidget() {
           animation: wheelSpin 0.7s linear infinite;
         }
         @media (max-width: 768px) {
+          .courier-journey-widget {
+            display: none !important;
+          }
           .milestone-grid {
             grid-template-columns: repeat(3, 1fr) !important;
           }

@@ -20,8 +20,9 @@ import { cleanAllDummyData } from "../clean-dummy-products";
 import { verifyChatAuthorization, generateChatSessionToken } from "../routes/chat";
 import { revokeToken, isTokenRevoked, reloadRevokedTokensFromDisk, hashToken } from "../middleware/auth";
 import { recordInventorySale } from "../routes/inventory";
+import { getJwtSecret } from "../config/jwt";
 
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
+const JWT_SECRET = getJwtSecret();
 
 let passedCount = 0;
 let failedCount = 0;

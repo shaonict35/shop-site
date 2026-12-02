@@ -2,15 +2,15 @@ import { Router, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import db, { invalidatePrismaCache } from "../firebase";
 import { PrismaClient } from "@prisma/client";
-import { authenticateJWT, requireRole, AuthenticatedRequest } from "../middleware/auth";
+import { authenticateJWT, requireRole, AuthenticatedRequest, isTokenRevoked } from "../middleware/auth";
 import { sendOrderReceiptEmail } from "../mailer";
 import { sendCapiEvent } from "../services/capi";
 import { recordInventorySale } from "./inventory";
 import { clearProductsCache } from "./products";
+import { getJwtSecret } from "../config/jwt";
 
 const router = Router();
 const prisma = new PrismaClient();
-const JWT_SECRET = process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456";
 
 // POST /api/orders (Checkout - public or authenticated)
 router.post("/", async (req: AuthenticatedRequest, res: Response) => {
@@ -44,13 +44,15 @@ router.post("/", async (req: AuthenticatedRequest, res: Response) => {
     }
     if (authHeader && authHeader.startsWith("Bearer ")) {
       const token = authHeader.split(" ")[1];
-      try {
-        const decoded: any = jwt.verify(token, JWT_SECRET);
-        if (decoded && ["superadmin", "admin", "manager", "salesman"].includes((decoded.role || "").toLowerCase())) {
-          isAuthorizedStaff = true;
-          req.user = decoded;
-        }
-      } catch (_) { }
+      if (token && !isTokenRevoked(token)) {
+        try {
+          const decoded: any = jwt.verify(token, getJwtSecret());
+          if (decoded && ["superadmin", "admin", "manager", "salesman"].includes((decoded.role || "").toLowerCase())) {
+            isAuthorizedStaff = true;
+            req.user = decoded;
+          }
+        } catch (_) { }
+      }
     }
 
     // Security Rule: Only authorized staff (SuperAdmin, Admin, Manager, Salesman) may place manual orders or custom price overrides.

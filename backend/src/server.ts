@@ -8,8 +8,14 @@ import helmet from "helmet";
 import hpp from "hpp";
 import path from "path";
 import fs from "fs";
+import jwt from "jsonwebtoken";
 import { createServer } from "http";
 import { Server as SocketIOServer } from "socket.io";
+import { getJwtSecret, validateJwtConfig } from "./config/jwt";
+import { authenticateJWT, requireRole, isTokenRevoked } from "./middleware/auth";
+
+// Fail fast in production if JWT_SECRET is missing or insecure
+validateJwtConfig();
 
 import authRouter from "./routes/auth";
 import productsRouter from "./routes/products";
@@ -142,9 +148,9 @@ app.set("io", io);
 io.on("connection", (socket) => {
   // 1. Authenticate staff socket if Bearer token is provided in handshake
   const rawAuthToken = socket.handshake.auth?.token || socket.handshake.headers?.authorization?.replace("Bearer ", "");
-  if (rawAuthToken) {
+  if (rawAuthToken && !isTokenRevoked(rawAuthToken)) {
     try {
-      const decoded: any = jwt.verify(rawAuthToken, process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456");
+      const decoded: any = jwt.verify(rawAuthToken, getJwtSecret());
       const role = (decoded.role || "").toLowerCase();
       if (["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
         socket.data.user = decoded;
@@ -170,9 +176,9 @@ io.on("connection", (socket) => {
     }
 
     // Verify token ownership against targetChatId
-    if (!isAuthorized && token) {
+    if (!isAuthorized && token && !isTokenRevoked(token)) {
       try {
-        const decoded: any = jwt.verify(token, process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456");
+        const decoded: any = jwt.verify(token, getJwtSecret());
         const role = (decoded.role || "").toLowerCase();
         const cleanDecoded = (decoded.chatId || "").replace(/^chat_/, "");
         const cleanTarget = targetChatId.replace(/^chat_/, "");
@@ -200,9 +206,9 @@ io.on("connection", (socket) => {
 
   // 3. Post-connection staff authentication event
   socket.on("auth_staff", (authToken) => {
-    if (!authToken || typeof authToken !== "string") return;
+    if (!authToken || typeof authToken !== "string" || isTokenRevoked(authToken)) return;
     try {
-      const decoded: any = jwt.verify(authToken, process.env.JWT_SECRET || "glowgoodly_secret_jwt_key_123456");
+      const decoded: any = jwt.verify(authToken, getJwtSecret());
       const role = (decoded.role || "").toLowerCase();
       if (["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
         socket.data.user = decoded;
@@ -435,6 +441,11 @@ io.on("connection", (socket) => {
   }
 
   socket.on("admin:send-promo", async (promoData) => {
+    const role = (socket.data?.user?.role || "").toLowerCase();
+    if (!["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
+      socket.emit("promo_error", { error: "Unauthorized: Staff authentication required." });
+      return;
+    }
     const promoPayload = {
       ...promoData,
       id: promoData.id || ("promo_" + Date.now()),
@@ -454,6 +465,10 @@ io.on("connection", (socket) => {
   });
 
   socket.on("admin:clear-promo", () => {
+    const role = (socket.data?.user?.role || "").toLowerCase();
+    if (!["superadmin", "admin", "manager", "staff", "salesman"].includes(role)) {
+      return;
+    }
     lastPromoBroadcast = null;
     io.emit("promo:clear", {});
   });
@@ -466,7 +481,7 @@ io.on("connection", (socket) => {
 });
 
 // Admin REST Endpoint to broadcast Socket.io promo message
-app.post("/api/admin/broadcast-promo", async (req: express.Request, res: express.Response) => {
+app.post("/api/admin/broadcast-promo", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     const { id, title, message, code, discount, link, image } = req.body;
     if (!message && !title) {
@@ -509,7 +524,7 @@ app.post("/api/admin/broadcast-promo", async (req: express.Request, res: express
 });
 
 // GET /api/admin/broadcast-promo — Get history of promos
-app.get("/api/admin/broadcast-promo", async (req: express.Request, res: express.Response) => {
+app.get("/api/admin/broadcast-promo", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager", "Staff", "Salesman"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     const listMap = new Map<string, any>();
 
@@ -545,7 +560,7 @@ app.get("/api/admin/broadcast-promo", async (req: express.Request, res: express.
 });
 
 // DELETE /api/admin/broadcast-promo/:id — Delete a specific promo
-app.delete("/api/admin/broadcast-promo/:id", async (req: express.Request, res: express.Response) => {
+app.delete("/api/admin/broadcast-promo/:id", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     const { id } = req.params;
 
@@ -583,7 +598,7 @@ app.delete("/api/admin/broadcast-promo/:id", async (req: express.Request, res: e
 });
 
 // POST /api/admin/broadcast-promo/clear — Stop/clear live broadcast from visitor screens
-app.post("/api/admin/broadcast-promo/clear", async (req: express.Request, res: express.Response) => {
+app.post("/api/admin/broadcast-promo/clear", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     lastPromoBroadcast = null;
     io.emit("promo:clear", {});
@@ -594,7 +609,7 @@ app.post("/api/admin/broadcast-promo/clear", async (req: express.Request, res: e
 });
 
 // DELETE /api/admin/broadcast-promo — Delete all promos
-app.delete("/api/admin/broadcast-promo", async (req: express.Request, res: express.Response) => {
+app.delete("/api/admin/broadcast-promo", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     lastPromoBroadcast = null;
     inMemoryPromos = [];
@@ -645,7 +660,7 @@ app.post("/api/contact", async (req: express.Request, res: express.Response) => 
   }
 });
 
-app.get("/api/admin/contact-messages", async (req: express.Request, res: express.Response) => {
+app.get("/api/admin/contact-messages", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager", "Staff", "Salesman"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     const snapshot = await db.collection("contact_messages").get();
     const messages: any[] = [];
@@ -659,7 +674,7 @@ app.get("/api/admin/contact-messages", async (req: express.Request, res: express
   }
 });
 
-app.post("/api/admin/contact-messages/:id/reply", async (req: express.Request, res: express.Response) => {
+app.post("/api/admin/contact-messages/:id/reply", authenticateJWT as any, requireRole(["SuperAdmin", "Admin", "Manager", "Staff", "Salesman"]) as any, async (req: express.Request, res: express.Response) => {
   try {
     const { id } = req.params;
     const { replyText, senderName } = req.body;
