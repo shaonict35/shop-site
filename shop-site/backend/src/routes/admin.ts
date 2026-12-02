@@ -1249,27 +1249,45 @@ router.delete("/blogs/:id", authenticateJWT as any, requirePermission("banners.m
   }
 });
 
-// GET /api/admin/brands
+// GET /api/admin/brands — Merge Firestore, Prisma Brand table & MASTER_BRANDS_DATA so no brand is ever missing
 router.get("/brands", async (req: any, res: any) => {
   try {
     const snapshot = await db.collection("brands").get();
-    const brands: any[] = [];
+    const result: any[] = [];
+    const seen = new Set<string>();
+    const addUnique = (b: any) => {
+      if (!b || !b.name) return;
+      const keyName = String(b.name).trim().toLowerCase();
+      const keyId = String(b.id || "").trim().toLowerCase();
+      if (seen.has(`n:${keyName}`) || (keyId && seen.has(`id:${keyId}`))) return;
+      seen.add(`n:${keyName}`);
+      if (keyId) seen.add(`id:${keyId}`);
+      result.push(b);
+    };
+
     snapshot.forEach(doc => {
       const data = doc.data() as any;
       const rawLogo = data?.logoUrl;
       const cleanLogo = rawLogo && typeof rawLogo === "string" && !rawLogo.includes("clearbit.com") ? rawLogo : null;
-      brands.push({ id: doc.id, ...data, logoUrl: cleanLogo });
+      addUnique({ id: doc.id, ...data, logoUrl: cleanLogo });
     });
-    let result = brands;
-    if (result.length === 0) {
-      result = MASTER_BRANDS_DATA;
-    } else {
-      MASTER_BRANDS_DATA.forEach(mb => {
-        if (!result.some(b => b.id === mb.id || b.slug === mb.slug || b.name.toLowerCase() === mb.name.toLowerCase())) {
-          result.push(mb);
-        }
+
+    try {
+      const prismaBrands = await prisma.brand.findMany({ orderBy: { name: "asc" } });
+      prismaBrands.forEach((b: any) => {
+        const cleanLogo = b.logoUrl && !String(b.logoUrl).includes("clearbit.com") ? b.logoUrl : null;
+        addUnique({
+          id: b.id,
+          name: b.name,
+          slug: b.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-"),
+          logoUrl: cleanLogo,
+          isTopBrand: Boolean(b.isTopBrand),
+        });
       });
-    }
+    } catch (_) {}
+
+    MASTER_BRANDS_DATA.forEach(mb => addUnique(mb));
+    result.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
     res.json(result);
   } catch (error: any) {
     res.status(500).json({ error: error.message });

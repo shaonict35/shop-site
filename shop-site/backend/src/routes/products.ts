@@ -782,13 +782,24 @@ router.get("/brands", async (req: Request, res: Response) => {
       }
     } catch (_) {}
 
-    let brandsList: any[] = [];
+    const brandsList: any[] = [];
+    const seenKeys = new Set<string>();
+    const addUniqueBrand = (b: any) => {
+      if (!b || !b.name) return;
+      const nKey = `n:${String(b.name).trim().toLowerCase()}`;
+      const idKey = b.id ? `id:${String(b.id).trim().toLowerCase()}` : "";
+      if (seenKeys.has(nKey) || (idKey && seenKeys.has(idKey))) return;
+      seenKeys.add(nKey);
+      if (idKey) seenKeys.add(idKey);
+      brandsList.push(b);
+    };
+
     snapshot.forEach(doc => {
       const bData = doc.data() as any;
       const rawLogo = bData?.logoUrl;
       const cleanLogo = rawLogo && typeof rawLogo === "string" && !rawLogo.includes("clearbit.com") ? rawLogo : null;
-      brandsList.push({ 
-        id: doc.id, 
+      addUniqueBrand({
+        id: doc.id,
         ...bData,
         logoUrl: cleanLogo,
         slug: bData?.slug || generateSlug(bData?.name || doc.id),
@@ -796,11 +807,11 @@ router.get("/brands", async (req: Request, res: Response) => {
       });
     });
 
-    // Fallback to SQLite Prisma brands if Firestore mock is empty
-    if (brandsList.length === 0) {
-      try {
-        const prismaBrands = await prisma.brand.findMany({ orderBy: { name: "asc" } });
-        brandsList = prismaBrands.map(b => ({
+    // Always merge Prisma Brand rows too (so SQLite/MySQL-added brands never go missing)
+    try {
+      const prismaBrands = await prisma.brand.findMany({ orderBy: { name: "asc" } });
+      prismaBrands.forEach(b => {
+        addUniqueBrand({
           id: b.id,
           name: b.name,
           slug: generateSlug(b.name),
@@ -808,19 +819,15 @@ router.get("/brands", async (req: Request, res: Response) => {
           originCountry: "International",
           isTopBrand: b.isTopBrand,
           productCount: productCountMap[b.id] ?? 0
-        }));
-      } catch (_) {}
-    }
-
-    if (brandsList.length === 0) {
-      brandsList = MASTER_BRANDS_DATA.map((mb: any) => ({ ...mb, productCount: productCountMap[mb.id] ?? 0 }));
-    } else {
-      MASTER_BRANDS_DATA.forEach((mb: any) => {
-        if (!brandsList.some(b => b.id === mb.id || b.slug === mb.slug || b.name.toLowerCase() === mb.name.toLowerCase())) {
-          brandsList.push({ ...mb, productCount: productCountMap[mb.id] ?? 0 });
-        }
+        });
       });
-    }
+    } catch (_) {}
+
+    MASTER_BRANDS_DATA.forEach((mb: any) => {
+      addUniqueBrand({ ...mb, productCount: productCountMap[mb.id] ?? 0 });
+    });
+
+    brandsList.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
 
     if (!isBypass) {
       brandsCache.data = brandsList;

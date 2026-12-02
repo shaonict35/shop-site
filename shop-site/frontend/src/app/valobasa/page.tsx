@@ -157,17 +157,18 @@ export default function ValobasaAdminPanel() {
         fetchAdminCombos();
         if (adminProducts.length === 0) fetchAdminProducts();
         if (adminCategories.length === 0) fetchAdminCategories();
+        fetchAdminBrands(true);
       }
       if (target === "products" || target === "inventory") {
         if (adminProducts.length === 0) fetchAdminProducts();
         if (adminCategories.length === 0) fetchAdminCategories();
-        if (adminBrands.length === 0) fetchAdminBrands();
+        fetchAdminBrands(true);
       }
       if (target === "inventory") {
         fetchInventoryLogs();
       }
-      if (target === "brands" && adminBrands.length === 0) {
-        fetchAdminBrands();
+      if (target === "brands") {
+        fetchAdminBrands(true);
       }
       if ((target === "category-list" || target === "sub-category-list" || target === "add-category" || target === "add-sub-category" || target === "products") && adminCategories.length === 0) {
         fetchAdminCategories();
@@ -1739,6 +1740,8 @@ export default function ValobasaAdminPanel() {
   // Product & Variant Picker State for Combo Form
   const [comboPickerProductId, setComboPickerProductId] = useState("");
   const [comboPickerVariantId, setComboPickerVariantId] = useState("");
+  const [comboPickerCustomShade, setComboPickerCustomShade] = useState("");
+  const [comboPickerLiveVariants, setComboPickerLiveVariants] = useState<any[]>([]);
   const [comboPickerQuantity, setComboPickerQuantity] = useState(1);
   const [comboPickerIsFreeGift, setComboPickerIsFreeGift] = useState(false);
   const [comboProductSearch, setComboProductSearch] = useState("");
@@ -2341,19 +2344,36 @@ export default function ValobasaAdminPanel() {
     }
   };
 
+  const mergeBrandsList = (incoming: any[], existing: any[] = []): any[] => {
+    const combined = [...DEFAULT_STORE_BRANDS, ...(Array.isArray(existing) ? existing : []), ...(Array.isArray(incoming) ? incoming : [])];
+    const result: any[] = [];
+    const seen = new Set<string>();
+    for (const b of combined) {
+      if (!b || !b.name) continue;
+      const nKey = String(b.name).trim().toLowerCase();
+      if (seen.has(nKey)) continue;
+      seen.add(nKey);
+      result.push(b);
+    }
+    return result.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+  };
+
   const fetchAdminBrands = async (bypass: boolean = false) => {
     setIsBrandsLoading(true);
     try {
-      const url = `${API_BASE}/brands` + (bypass ? `?t=${Date.now()}` : "");
-      let bData = await fetchWithCache(url, bypass);
-      if (!bData || !Array.isArray(bData) || bData.length === 0) {
-        const directRes = await fetch(`${API_BASE}/brands`).catch(() => null);
-        if (directRes && directRes.ok) {
-          bData = await directRes.json().catch(() => null);
-        }
-      }
-      if (bData && Array.isArray(bData) && bData.length > 0) {
-        setAdminBrands(bData);
+      const qs = bypass ? `?bypass=true&t=${Date.now()}` : `?t=${Date.now()}`;
+      const [adminRes, pubRes] = await Promise.all([
+        fetch(`${API_BASE}/admin/brands${qs}`, { headers: getAuthHeader(), cache: "no-store" }).catch(() => null),
+        fetch(`${API_BASE}/brands${qs}`, { cache: "no-store" }).catch(() => null),
+      ]);
+      const aList = adminRes && adminRes.ok ? await adminRes.json().catch(() => []) : [];
+      const pList = pubRes && pubRes.ok ? await pubRes.json().catch(() => []) : [];
+      const merged = [
+        ...(Array.isArray(aList) ? aList : []),
+        ...(Array.isArray(pList) ? pList : []),
+      ];
+      if (merged.length > 0) {
+        setAdminBrands((prev) => mergeBrandsList(merged, prev));
       }
     } catch (e) {
       console.warn("Could not fetch admin brands:", e);
@@ -2363,7 +2383,7 @@ export default function ValobasaAdminPanel() {
   };
 
   const fetchData = async (bypass: boolean = false) => {
-    const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : "");
+    const activeToken = token || (typeof window !== "undefined" ? (localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token")) : "");
     const authHeaders = activeToken ? { Authorization: `Bearer ${activeToken}` } : {};
     try {
       const [settingsRes, statsRes, ordersRes, catRes, brandRes, prodRes, bannerRes, blogRes, custRes, staffRes, notifRes, menuRes, pageRes, msgRes, couponRes, allUsersRes, careersRes, careersAppsRes] = await Promise.all([
@@ -2478,7 +2498,7 @@ export default function ValobasaAdminPanel() {
         fetchAdminCategories(bypass);
       }
       if (bData && Array.isArray(bData) && bData.length > 0) {
-        setAdminBrands(bData);
+        setAdminBrands((prev) => mergeBrandsList(bData, prev));
       } else {
         fetchAdminBrands(bypass);
       }
@@ -4387,16 +4407,42 @@ export default function ValobasaAdminPanel() {
     const product = adminProducts.find(p => p.id === comboPickerProductId);
     if (!product) return;
 
-    let variantName = "Standard";
-    let shadeName: string | null = null;
-    let price = Number(product.discountPrice || product.price || 0);
+    const allVariants = comboPickerLiveVariants.length > 0
+      ? comboPickerLiveVariants
+      : (Array.isArray(product.variants) ? product.variants : []);
+    const activeVariants = allVariants.filter((v: any) => v.status !== "Disabled");
 
-    if (comboPickerVariantId && Array.isArray(product.variants)) {
-      const variant = product.variants.find((v: any) => v.id === comboPickerVariantId);
+    let variantName = "Standard";
+    let shadeName: string | null = comboPickerCustomShade.trim() || null;
+    let price = Number(product.discountPrice || product.price || 0);
+    let shadeImageUrl = product.imageUrl || product.images?.[0]?.url || "/placeholder-product.svg";
+
+    if (comboPickerVariantId && activeVariants.length > 0) {
+      const variant = activeVariants.find((v: any) => v.id === comboPickerVariantId);
       if (variant) {
-        variantName = variant.name || variant.shade || "Standard";
-        shadeName = variant.shade || variant.shadeColor || variant.name || null;
+        const cleanVariantName = (variant.name || variant.shade || "").trim();
+        variantName = cleanVariantName || "Standard";
+        shadeName = comboPickerCustomShade.trim() || cleanVariantName || null;
         price = Number(variant.discountPrice || variant.price || price);
+        shadeImageUrl =
+          (Array.isArray(variant.images) && variant.images[0]) ||
+          variant.imageUrl ||
+          shadeImageUrl;
+      }
+    } else if (activeVariants.length > 1 && !comboPickerCustomShade.trim()) {
+      alert("This product has multiple shades. Please select the single shade you want in this combo.");
+      return;
+    } else if (activeVariants.length === 1 && !comboPickerCustomShade.trim()) {
+      const onlyV = activeVariants[0];
+      const cleanOnly = (onlyV.name || onlyV.shade || "").trim();
+      if (cleanOnly) {
+        variantName = cleanOnly;
+        shadeName = cleanOnly;
+        price = Number(onlyV.discountPrice || onlyV.price || price);
+        shadeImageUrl =
+          (Array.isArray(onlyV.images) && onlyV.images[0]) ||
+          onlyV.imageUrl ||
+          shadeImageUrl;
       }
     }
 
@@ -4407,13 +4453,13 @@ export default function ValobasaAdminPanel() {
     const newItem = {
       productId: product.id,
       productName: product.name,
-      variantId: comboPickerVariantId || null,
-      variantName,
+      variantId: comboPickerVariantId || (activeVariants.length === 1 ? activeVariants[0]?.id : null) || null,
+      variantName: shadeName || variantName,
       shadeName,
       price,
       quantity: Number(comboPickerQuantity) || 1,
       isFreeGift: comboPickerIsFreeGift,
-      imageUrl: product.imageUrl || product.images?.[0]?.url || "/placeholder-product.svg"
+      imageUrl: shadeImageUrl,
     };
 
     const updatedItems = [...comboForm.items, newItem];
@@ -4427,6 +4473,8 @@ export default function ValobasaAdminPanel() {
 
     setComboPickerProductId("");
     setComboPickerVariantId("");
+    setComboPickerCustomShade("");
+    setComboPickerLiveVariants([]);
     setComboPickerQuantity(1);
     setComboPickerIsFreeGift(false);
   };
@@ -4526,13 +4574,13 @@ export default function ValobasaAdminPanel() {
       items: (c.items || []).map((it: any) => ({
         productId: it.productId,
         productName: it.product?.name || "Product",
-        variantId: it.variantId || null,
-        variantName: it.shadeName || "Standard",
-        shadeName: it.shadeName || null,
-        price: it.isFreeGift ? 0 : (it.product?.price || 0),
+        variantId: it.variantId || it.variant?.id || null,
+        variantName: it.variant?.name || it.shadeName || "Standard",
+        shadeName: it.shadeName || it.variant?.name || null,
+        price: it.isFreeGift ? 0 : (it.variant?.price || it.product?.price || 0),
         quantity: it.quantity || 1,
         isFreeGift: Boolean(it.isFreeGift),
-        imageUrl: it.product?.images?.[0]?.url || it.product?.imageUrl || "/placeholder-product.svg"
+        imageUrl: it.variant?.imageUrl || it.product?.imageUrl || it.product?.images?.[0]?.url || "/placeholder-product.svg"
       }))
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -12483,9 +12531,27 @@ export default function ValobasaAdminPanel() {
                         </label>
                         <select
                           value={comboPickerProductId}
-                          onChange={(e) => {
-                            setComboPickerProductId(e.target.value);
+                          onChange={async (e) => {
+                            const pid = e.target.value;
+                            setComboPickerProductId(pid);
                             setComboPickerVariantId("");
+                            setComboPickerCustomShade("");
+                            setComboPickerLiveVariants([]);
+                            if (pid) {
+                              const foundLocal = adminProducts.find((p) => p.id === pid);
+                              const localVars = Array.isArray(foundLocal?.variants) ? foundLocal.variants : [];
+                              if (localVars.length > 0) setComboPickerLiveVariants(localVars);
+                              try {
+                                const res = await fetch(`${API_BASE}/products/${encodeURIComponent(pid)}?t=${Date.now()}`, { cache: "no-store" });
+                                if (res.ok) {
+                                  const d = await res.json();
+                                  const fetchedVars = d?.product?.variants || d?.variants || [];
+                                  if (Array.isArray(fetchedVars) && fetchedVars.length > 0) {
+                                    setComboPickerLiveVariants(fetchedVars);
+                                  }
+                                }
+                              } catch (_) {}
+                            }
                           }}
                           style={{ width: "100%", padding: "9px 12px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", backgroundColor: "#fff" }}
                         >
@@ -12500,28 +12566,90 @@ export default function ValobasaAdminPanel() {
                         </select>
                       </div>
 
-                      {/* Variant / Shade Selector */}
+                      {/* Single Shade / Variant Selector */}
                       <div>
-                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>
-                          Variant / Shade (Optional)
+                        <label style={{ display: "block", fontSize: "12px", fontWeight: "700", color: "#be185d", marginBottom: "4px" }}>
+                          🎨 Select Single Shade / Variant
                         </label>
                         {(() => {
                           const selProd = adminProducts.find(p => p.id === comboPickerProductId);
-                          const variants = (selProd && Array.isArray(selProd.variants)) ? selProd.variants : [];
+                          const baseVars = comboPickerLiveVariants.length > 0
+                            ? comboPickerLiveVariants
+                            : ((selProd && Array.isArray(selProd.variants)) ? selProd.variants : []);
+                          const activeVars = baseVars.filter((v: any) => v.status !== "Disabled");
                           return (
-                            <select
-                              value={comboPickerVariantId}
-                              onChange={(e) => setComboPickerVariantId(e.target.value)}
-                              disabled={variants.length === 0}
-                              style={{ width: "100%", padding: "9px 12px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13px", backgroundColor: variants.length === 0 ? "#f1f5f9" : "#fff" }}
-                            >
-                              <option value="">{variants.length > 0 ? "-- Choose Shade / Variant --" : "Standard (No variants)"}</option>
-                              {variants.map((v: any) => (
-                                <option key={v.id} value={v.id}>
-                                  {v.name || v.shade || "Option"} {v.shadeColor ? `(${v.shadeColor})` : ""} - ৳{v.discountPrice || v.price} (Stock: {v.stock ?? 50})
-                                </option>
-                              ))}
-                            </select>
+                            <>
+                              <select
+                                value={comboPickerVariantId}
+                                onChange={(e) => {
+                                  const vid = e.target.value;
+                                  setComboPickerVariantId(vid);
+                                  const matchedV = activeVars.find((vx: any) => vx.id === vid);
+                                  if (matchedV) {
+                                    setComboPickerCustomShade(matchedV.name || matchedV.shade || "");
+                                  } else {
+                                    setComboPickerCustomShade("");
+                                  }
+                                }}
+                                disabled={activeVars.length === 0}
+                                style={{ width: "100%", padding: "9px 12px", border: "1.5px solid #f472b6", borderRadius: "6px", fontSize: "13px", backgroundColor: activeVars.length === 0 ? "#f8fafc" : "#fff" }}
+                              >
+                                <option value="">{activeVars.length > 0 ? `-- Choose 1 Single Shade (${activeVars.length} options) --` : "Standard / Specify custom shade below"}</option>
+                                {activeVars.map((v: any) => (
+                                  <option key={v.id} value={v.id}>
+                                    {v.name || v.shade || "Option"} - ৳{v.discountPrice || v.price} (Stock: {v.stock ?? 50})
+                                  </option>
+                                ))}
+                              </select>
+                              {comboPickerProductId && activeVars.length > 0 && (
+                                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
+                                  {activeVars.map((v: any) => {
+                                    const isChosen = comboPickerVariantId === v.id;
+                                    const vImg = (Array.isArray(v.images) && v.images[0]) || v.imageUrl || "";
+                                    return (
+                                      <button
+                                        key={v.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setComboPickerVariantId(v.id);
+                                          setComboPickerCustomShade(v.name || v.shade || "");
+                                        }}
+                                        style={{
+                                          display: "inline-flex",
+                                          alignItems: "center",
+                                          gap: "5px",
+                                          padding: "4px 9px",
+                                          borderRadius: "999px",
+                                          border: isChosen ? "2px solid #e63b7a" : "1px solid #cbd5e1",
+                                          backgroundColor: isChosen ? "#fdf2f8" : "#ffffff",
+                                          color: isChosen ? "#be185d" : "#334155",
+                                          fontSize: "11px",
+                                          fontWeight: isChosen ? "800" : "700",
+                                          cursor: "pointer",
+                                        }}
+                                      >
+                                        {v.shadeColor && (
+                                          <span style={{ width: "10px", height: "10px", borderRadius: "50%", backgroundColor: v.shadeColor, border: "1px solid #cbd5e1", flexShrink: 0 }} />
+                                        )}
+                                        {vImg && (
+                                          <img src={vImg} alt={v.name} style={{ width: "16px", height: "16px", borderRadius: "3px", objectFit: "cover" }} />
+                                        )}
+                                        <span>{v.name || v.shade}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              {comboPickerProductId && (
+                                <input
+                                  type="text"
+                                  value={comboPickerCustomShade}
+                                  onChange={(e) => setComboPickerCustomShade(e.target.value)}
+                                  placeholder="Optional: single shade name override (e.g. 02 Rose Pink)"
+                                  style={{ width: "100%", marginTop: "6px", padding: "6px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "11.5px", backgroundColor: "#fff" }}
+                                />
+                              )}
+                            </>
                           );
                         })()}
                       </div>

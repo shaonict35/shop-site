@@ -19,20 +19,30 @@ async function enrichComboItems(combos: any[]) {
       if (d.id) prodMap.set(d.id, d);
     });
 
-    // Also get Prisma products for comprehensive mapping
+    // Merge Prisma product variants & images cleanly into prodMap for single-shade enrichment
     try {
       const prismaProds = await prisma.product.findMany({
         include: { variants: true, images: true }
       });
       prismaProds.forEach((p: any) => {
-        if (!prodMap.has(p.id)) {
+        const existingP = prodMap.get(p.id);
+        const mappedVariants = Array.isArray(p.variants) ? p.variants : [];
+        const mappedImages = Array.isArray(p.images) ? p.images : [];
+        if (!existingP) {
           prodMap.set(p.id, {
             id: p.id,
             name: p.name,
-            price: p.variants?.[0]?.price || 0,
-            discountPrice: p.variants?.[0]?.discountPrice || null,
-            imageUrl: p.images?.find((img: any) => img.isPrimary)?.url || p.images?.[0]?.url || "/placeholder-product.svg",
-            images: p.images || []
+            price: mappedVariants?.[0]?.price || 0,
+            discountPrice: mappedVariants?.[0]?.discountPrice || null,
+            imageUrl: mappedImages.find((img: any) => img.isPrimary)?.url || mappedImages?.[0]?.url || "/placeholder-product.svg",
+            images: mappedImages,
+            variants: mappedVariants,
+          });
+        } else {
+          prodMap.set(p.id, {
+            ...existingP,
+            variants: (Array.isArray(existingP.variants) && existingP.variants.length > 0) ? existingP.variants : mappedVariants,
+            images: (Array.isArray(existingP.images) && existingP.images.length > 0) ? existingP.images : mappedImages,
           });
         }
       });
@@ -68,14 +78,32 @@ async function enrichComboItems(combos: any[]) {
       subcategory: resolveCategory(c.subcategoryId),
       items: (c.items || []).map((it: any) => {
         const p = prodMap.get(it.productId);
+        const matchedVariant = p && Array.isArray(p.variants)
+          ? p.variants.find((v: any) => (it.variantId && v.id === it.variantId) || (it.shadeName && v.name === it.shadeName))
+          : null;
+        const resolvedShadeImg = (Array.isArray(matchedVariant?.images) && matchedVariant.images[0])
+          || matchedVariant?.imageUrl
+          || p?.imageUrl
+          || p?.images?.[0]?.url
+          || "/placeholder-product.svg";
+        const resolvedShadeName = it.shadeName || matchedVariant?.name || null;
         return {
           ...it,
+          shadeName: resolvedShadeName,
+          variant: matchedVariant ? {
+            id: matchedVariant.id,
+            name: matchedVariant.name,
+            shadeColor: matchedVariant.shadeColor || null,
+            price: matchedVariant.discountPrice || matchedVariant.price || 0,
+            imageUrl: resolvedShadeImg,
+          } : null,
           product: p ? {
             id: p.id || it.productId,
             name: p.name || "Product",
-            price: p.discountPrice || p.price || 0,
-            imageUrl: p.imageUrl || p.images?.[0]?.url || "/placeholder-product.svg",
-            images: p.images || []
+            price: matchedVariant?.discountPrice || matchedVariant?.price || p.discountPrice || p.price || 0,
+            imageUrl: resolvedShadeImg,
+            images: p.images || [],
+            variants: p.variants || []
           } : { id: it.productId, name: "Product", price: 0, imageUrl: "/placeholder-product.svg", images: [] }
         };
       })
@@ -192,7 +220,7 @@ router.get("/:idOrSlug", async (req: Request, res: Response) => {
 });
 
 // ─── 4. ADMIN: CREATE COMBO ───────────────────────────────────────────────────
-router.post("/", authenticateJWT as any, requireRole(["SUPER_ADMIN", "ADMIN", "SuperAdmin", "Admin", "Manager"]) as any, uploadComboImage.any(), async (req: AuthenticatedRequest, res: Response) => {
+router.post("/", authenticateJWT as any, requireRole(["SUPER_ADMIN", "ADMIN", "SuperAdmin", "Admin", "Manager", "ProductManager", "ContentManager"]) as any, uploadComboImage.any(), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const {
       title,
@@ -277,7 +305,7 @@ router.post("/", authenticateJWT as any, requireRole(["SUPER_ADMIN", "ADMIN", "S
 });
 
 // ─── 5. ADMIN: UPDATE COMBO ───────────────────────────────────────────────────
-router.put("/:id", authenticateJWT as any, requireRole(["SUPER_ADMIN", "ADMIN", "SuperAdmin", "Admin", "Manager"]) as any, uploadComboImage.any(), async (req: AuthenticatedRequest, res: Response) => {
+router.put("/:id", authenticateJWT as any, requireRole(["SUPER_ADMIN", "ADMIN", "SuperAdmin", "Admin", "Manager", "ProductManager", "ContentManager"]) as any, uploadComboImage.any(), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { id } = req.params;
     const {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { API_BASE, safeImageUrl } from "../utils/api";
 
 export interface ProductEditorGalleryItem {
@@ -218,6 +218,81 @@ export default function ProductEditorForm({
   const [newCategoryName, setNewCategoryName] = useState<string>("");
   const [addingCategory, setAddingCategory] = useState<boolean>(false);
   const [extraCategories, setExtraCategories] = useState<any[]>([]);
+  const [liveFetchedBrands, setLiveFetchedBrands] = useState<any[]>([]);
+  const [extraBrands, setExtraBrands] = useState<any[]>([]);
+  const [brandSearch, setBrandSearch] = useState<string>("");
+  const [showAddBrandBox, setShowAddBrandBox] = useState<boolean>(false);
+  const [newBrandName, setNewBrandName] = useState<string>("");
+  const [addingBrand, setAddingBrand] = useState<boolean>(false);
+
+  // Always fetch complete merged brand list directly so zero brands go missing when adding/editing products
+  useEffect(() => {
+    let active = true;
+    const loadAllBrands = async () => {
+      try {
+        const resAdmin = await fetch(`${API_BASE}/admin/brands?t=${Date.now()}`, {
+          headers: getAuthHeader(),
+          cache: "no-store",
+        }).catch(() => null);
+        const resPub = await fetch(`${API_BASE}/brands?bypass=true&t=${Date.now()}`, {
+          cache: "no-store",
+        }).catch(() => null);
+        const listA = resAdmin && resAdmin.ok ? await resAdmin.json().catch(() => []) : [];
+        const listB = resPub && resPub.ok ? await resPub.json().catch(() => []) : [];
+        if (!active) return;
+        const combined = [
+          ...(Array.isArray(listA) ? listA : []),
+          ...(Array.isArray(listB) ? listB : []),
+        ];
+        if (combined.length > 0) setLiveFetchedBrands(combined);
+      } catch (_) {}
+    };
+    loadAllBrands();
+    return () => { active = false; };
+  }, []);
+
+  const availableBrands = useMemo(() => {
+    const base = [
+      ...(Array.isArray(brands) ? brands : []),
+      ...liveFetchedBrands,
+      ...extraBrands,
+    ];
+    const result: any[] = [];
+    const seenNames = new Set<string>();
+    for (const b of base) {
+      if (!b || !b.name) continue;
+      const key = String(b.name).trim().toLowerCase();
+      if (seenNames.has(key)) continue;
+      seenNames.add(key);
+      result.push(b);
+    }
+    return result.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+  }, [brands, liveFetchedBrands, extraBrands]);
+
+  const handleQuickAddBrand = async () => {
+    const clean = newBrandName.trim();
+    if (!clean || addingBrand) return;
+    setAddingBrand(true);
+    try {
+      const res = await fetch(`${API_BASE}/admin/brands`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeader() },
+        body: JSON.stringify({ name: clean }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const created = data?.brand || data;
+      const newId = String(created?.id || slugify(clean));
+      const entry = { id: newId, name: created?.name || clean, slug: created?.slug || slugify(clean) };
+      setExtraBrands((prev) => (prev.some((x) => x.id === newId || x.name.toLowerCase() === entry.name.toLowerCase()) ? prev : [...prev, entry]));
+      setForm((prev) => ({ ...prev, brandId: newId }));
+      setNewBrandName("");
+      setShowAddBrandBox(false);
+    } catch (err: any) {
+      setValidationError(err?.message || "Failed to add brand");
+    } finally {
+      setAddingBrand(false);
+    }
+  };
 
   const availableCategories = useMemo(() => {
     const base = [...(Array.isArray(categories) ? categories : []), ...extraCategories];
@@ -585,17 +660,56 @@ export default function ProductEditorForm({
             </div>
 
             <div>
-              <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155", display: "block", marginBottom: "4px" }}>Brand *</label>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                <label style={{ fontSize: "12px", fontWeight: "800", color: "#334155" }}>
+                  Brand * <span style={{ fontSize: "11px", color: "#0284c7", fontWeight: "700" }}>({availableBrands.length} total)</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowAddBrandBox((v) => !v)}
+                  style={{ fontSize: "10.5px", color: "#e63b7a", background: "none", border: "none", fontWeight: "800", cursor: "pointer" }}
+                >
+                  {showAddBrandBox ? "Close" : "+ New Brand"}
+                </button>
+              </div>
+              <input
+                type="text"
+                value={brandSearch}
+                onChange={(e) => setBrandSearch(e.target.value)}
+                placeholder="🔍 Search brand name..."
+                style={{ width: "100%", padding: "6px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", marginBottom: "6px", backgroundColor: "#fff" }}
+              />
               <select
                 value={form.brandId}
                 onChange={(e) => setForm({ ...form, brandId: e.target.value })}
                 style={{ width: "100%", padding: "9px 12px", borderRadius: "7px", border: "1.5px solid #cbd5e1", fontSize: "13px", backgroundColor: "#fff" }}
               >
-                <option value="">-- Select Brand --</option>
-                {brands.map((b: any) => (
-                  <option key={b.id || b.name} value={b.id || b.name}>{b.name}</option>
-                ))}
+                <option value="">-- Select Brand ({availableBrands.length} brands loaded) --</option>
+                {availableBrands
+                  .filter((b: any) => !brandSearch.trim() || String(b.name || "").toLowerCase().includes(brandSearch.trim().toLowerCase()))
+                  .map((b: any) => (
+                    <option key={b.id || b.name} value={b.id || b.name}>{b.name}</option>
+                  ))}
               </select>
+              {showAddBrandBox && (
+                <div style={{ display: "flex", gap: "6px", marginTop: "6px" }}>
+                  <input
+                    type="text"
+                    value={newBrandName}
+                    onChange={(e) => setNewBrandName(e.target.value)}
+                    placeholder="Enter new brand name..."
+                    style={{ flex: 1, padding: "6px 9px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px" }}
+                  />
+                  <button
+                    type="button"
+                    disabled={addingBrand || !newBrandName.trim()}
+                    onClick={handleQuickAddBrand}
+                    style={{ padding: "6px 12px", borderRadius: "6px", border: "none", backgroundColor: "#0f172a", color: "#fff", fontSize: "11.5px", fontWeight: "800", cursor: "pointer" }}
+                  >
+                    {addingBrand ? "..." : "+ Add"}
+                  </button>
+                </div>
+              )}
             </div>
 
             <div>
