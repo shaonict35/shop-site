@@ -45,15 +45,36 @@ interface CategoryMenuProps {
   className?: string;
   columns: CategoryColumn[];
   arches: string[];
+  isOpen: boolean;
+  onOpen: (title: string) => void;
+  onScheduleClose: () => void;
+  onCloseImmediate: () => void;
 }
 
-function CategoryMenuItem({ title, href, className, columns, arches }: CategoryMenuProps) {
+function CategoryMenuItem({
+  title,
+  href,
+  className,
+  columns,
+  arches,
+  isOpen,
+  onOpen,
+  onScheduleClose,
+  onCloseImmediate,
+}: CategoryMenuProps) {
   return (
-    <div className="nav-item-with-menu">
-      <Link href={href} className={className}>
+    <div
+      className={`nav-item-with-menu${isOpen ? " menu-open" : ""}`}
+      onMouseEnter={() => onOpen(title)}
+      onMouseLeave={onScheduleClose}
+    >
+      <Link href={href} className={className} onClick={onCloseImmediate}>
         {title}
       </Link>
-      <div className="category-megamenu-panel">
+      <div
+        className="category-megamenu-panel"
+        onMouseEnter={() => onOpen(title)}
+      >
         <div className="megamenu-content-container">
           <div className="megamenu-columns-row">
             {columns.map((col, idx) => (
@@ -70,6 +91,7 @@ function CategoryMenuItem({ title, href, className, columns, arches }: CategoryM
                               ? `${href}&sub=${encodeURIComponent(item)}`
                               : `${href}?sub=${encodeURIComponent(item)}`
                         }
+                        onClick={onCloseImmediate}
                       >
                         {item}
                       </Link>
@@ -77,7 +99,7 @@ function CategoryMenuItem({ title, href, className, columns, arches }: CategoryM
                   ))}
                 </ul>
                 {col.highlightLink && (
-                  <Link href={col.highlightLink.href} className="megamenu-footer-link">
+                  <Link href={col.highlightLink.href} className="megamenu-footer-link" onClick={onCloseImmediate}>
                     {col.highlightLink.label}
                   </Link>
                 )}
@@ -486,6 +508,39 @@ export default function Header() {
   const searchRef = React.useRef<HTMLDivElement>(null);
   const brandListScrollRef = React.useRef<HTMLDivElement>(null);
   const [dynamicHeaderMenus, setDynamicHeaderMenus] = useState<any[]>([]);
+  const [activeCategoryMenu, setActiveCategoryMenu] = useState<string | null>(null);
+  const categoryMenuCloseTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openCategoryMenu = (title: string) => {
+    if (categoryMenuCloseTimer.current) {
+      clearTimeout(categoryMenuCloseTimer.current);
+      categoryMenuCloseTimer.current = null;
+    }
+    setActiveCategoryMenu(title);
+  };
+
+  const scheduleCloseCategoryMenu = () => {
+    if (categoryMenuCloseTimer.current) {
+      clearTimeout(categoryMenuCloseTimer.current);
+    }
+    categoryMenuCloseTimer.current = setTimeout(() => {
+      setActiveCategoryMenu(null);
+    }, 180);
+  };
+
+  const closeCategoryMenuImmediate = () => {
+    if (categoryMenuCloseTimer.current) {
+      clearTimeout(categoryMenuCloseTimer.current);
+      categoryMenuCloseTimer.current = null;
+    }
+    setActiveCategoryMenu(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (categoryMenuCloseTimer.current) clearTimeout(categoryMenuCloseTimer.current);
+    };
+  }, []);
 
   // Close suggestions on outside click
   useEffect(() => {
@@ -852,8 +907,13 @@ export default function Header() {
               }}>
                 GLOWGOODLY
               </Link>
-              <div className="nav-item-with-menu" style={{ position: "static", paddingBottom: "25px", marginBottom: "-25px" }}>
-                <Link href="/brands" className="brands-link" style={{ letterSpacing: "0.3px", whiteSpace: "nowrap" }}>
+              <div
+                className={`nav-item-with-menu${activeCategoryMenu === "BRANDS" ? " menu-open" : ""}`}
+                onMouseEnter={() => openCategoryMenu("BRANDS")}
+                onMouseLeave={scheduleCloseCategoryMenu}
+                style={{ position: "static", paddingBottom: "25px", marginBottom: "-25px" }}
+              >
+                <Link href="/brands" className="brands-link" onClick={closeCategoryMenuImmediate} style={{ letterSpacing: "0.3px", whiteSpace: "nowrap" }}>
                   BRANDS
                 </Link>
 
@@ -1197,6 +1257,10 @@ export default function Header() {
                   { title: "TOP BRANDS", items: ["L'Oreal", "MAC", "The Body Shop"], isBrandList: true, highlightLink: { label: "MAKEUP KITS", href: "/shop?category=combo&sub=Makeup%20Combos" } }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Makeup"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
 
               {/* 2. Skin */}
@@ -1210,6 +1274,10 @@ export default function Header() {
                   { title: "CONCERNS", items: ["Acne Treatment", "Anti Aging", "Dry Skin", "Brightening", "Pore Care"] }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Skin"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
 
               {/* 3. Hair */}
@@ -1223,6 +1291,10 @@ export default function Header() {
                   { title: "CONCERNS", items: ["Hair Fall", "Dandruff", "Dry & Frizzy Hair", "Damaged Hair Recovery"] }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Hair"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
 
               {/* 4. Personal care */}
@@ -1235,6 +1307,10 @@ export default function Header() {
                   { title: "HYGIENE", items: ["Deodorants", "Body Spray", "Oral Care", "Feminine Hygiene", "Hand Sanitizer"] }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Personal care"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
 
               {/* 5. Mom & Baby */}
@@ -1247,6 +1323,10 @@ export default function Header() {
                   { title: "MOM CARE", items: ["Stretch Mark Cream", "Maternity Pads", "Nursing Care", "Mom Supplements"] }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Mom & Baby"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
 
               {/* 6. Fragrance */}
@@ -1259,6 +1339,10 @@ export default function Header() {
                   { title: "FRAGRANCE NOTE", items: ["Floral notes", "Woody notes", "Citrus notes", "Spicy notes"] }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Fragrance"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
 
               {/* 7. Undergarments */}
@@ -1272,6 +1356,10 @@ export default function Header() {
                   { title: "SHAPEWEAR", items: ["Tummy Shaper", "Thigh Shaper", "Body Shaper Briefs"] }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Undergarments"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
 
               {/* 8. Combo */}
@@ -1285,6 +1373,10 @@ export default function Header() {
                   { title: "HAIR COMBOS", items: ["Hair Fall Defense Trio", "Dandruff Solution Combo", "Smooth & Shine Kit"] }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Combo"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
 
               {/* 9. Jewellery */}
@@ -1298,6 +1390,10 @@ export default function Header() {
                   { title: "BRACELETS", items: ["Bangles", "Charm Bracelets", "Adjustable Rings", "Finger Rings"] }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Jewellery"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
 
               {/* 10. Clearance Sale */}
@@ -1311,6 +1407,10 @@ export default function Header() {
                   { title: "HAIRCARE DEALS", items: ["Hair Oils Flat 20% Off", "Hair Masques Deals", "Shampoo Combs Packs"] }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Clearance Sale"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
 
               {/* 11. Men */}
@@ -1324,6 +1424,10 @@ export default function Header() {
                   { title: "HYGIENE", items: ["Mens Deodorants", "Mens Body Spray", "Mens Cologne", "Mens Body Wash"] }
                 ]} 
                 arches={[]}
+                isOpen={activeCategoryMenu === "Men"}
+                onOpen={openCategoryMenu}
+                onScheduleClose={scheduleCloseCategoryMenu}
+                onCloseImmediate={closeCategoryMenuImmediate}
               />
             </nav>
           </div>

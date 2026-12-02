@@ -1307,30 +1307,43 @@ textarea {
 
 .category-megamenu-panel {
   position: absolute;
-  top: 100%;
+  top: calc(100% - 2px);
   left: 50%;
   width: min(1040px, calc(100vw - 40px));
-  background: rgba(245, 246, 248, 0.96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  color: #374151;
+  background: #dde3ec;
+  background-color: #dde3ec;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: #1e293b;
   z-index: 100000;
-  border: 1px solid rgba(226, 232, 240, 0.9);
-  border-top: 1px solid #e5e7eb;
-  border-radius: 0 0 6px 6px;
-  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.14);
+  border: 1px solid #cbd5e1;
+  border-top: 2px solid #e52860;
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.24);
   padding: 20px 28px 24px 28px;
   display: flex;
   justify-content: center;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translate(-50%, 8px);
-  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s ease;
+  transform: translate(-50%, 0);
+  transition: opacity 0.16s ease, visibility 0.16s ease;
   text-align: left;
 }
 
-.nav-item-with-menu:hover .category-megamenu-panel {
+/* Invisible hover bridge so moving cursor from category link/pill down onto panel never drops hover */
+.category-megamenu-panel::before {
+  content: "";
+  position: absolute;
+  top: -18px;
+  left: 0;
+  right: 0;
+  height: 20px;
+  background: transparent;
+}
+
+.nav-item-with-menu:hover .category-megamenu-panel,
+.nav-item-with-menu.menu-open .category-megamenu-panel {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
@@ -1339,10 +1352,11 @@ textarea {
 
 .brands-megamenu-panel {
   left: 50% !important;
-  transform: translate(-50%, 8px) !important;
+  transform: translate(-50%, 0) !important;
 }
 
-.nav-item-with-menu:hover .brands-megamenu-panel {
+.nav-item-with-menu:hover .brands-megamenu-panel,
+.nav-item-with-menu.menu-open .brands-megamenu-panel {
   transform: translate(-50%, 0) !important;
 }
 
@@ -1372,7 +1386,7 @@ textarea {
   padding: 6px 16px;
   border-radius: 0;
   border: none;
-  border-right: 1px solid rgba(15, 23, 42, 0.07);
+  border-right: 1px solid rgba(15, 23, 42, 0.14);
   background-color: transparent;
 }
 
@@ -1387,7 +1401,7 @@ textarea {
 .megamenu-column-title {
   font-size: 11.5px;
   font-weight: 800;
-  color: #111827;
+  color: #0f172a;
   letter-spacing: 0.35px;
   text-transform: uppercase;
   margin-bottom: 3px;
@@ -1405,8 +1419,8 @@ textarea {
 
 .megamenu-column-list li {
   font-size: 12px;
-  font-weight: 500;
-  color: #4b5563;
+  font-weight: 600;
+  color: #1e293b;
   cursor: pointer;
   transition: color 0.15s ease;
   line-height: 1.45;
@@ -1418,8 +1432,8 @@ textarea {
   text-decoration: none;
   display: block;
   width: 100%;
-  padding: 2px 4px;
-  margin-left: -4px;
+  padding: 3px 6px;
+  margin-left: -6px;
   border-radius: 4px;
   font-weight: inherit;
   transition: color 0.15s ease, background-color 0.15s ease;
@@ -1428,7 +1442,7 @@ textarea {
 .megamenu-column-list li:hover,
 .megamenu-column-list li a:hover {
   color: #e52860;
-  background-color: rgba(255, 255, 255, 0.72);
+  background-color: #ffffff;
 }
 
 .megamenu-footer-link {
