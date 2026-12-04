@@ -4012,17 +4012,27 @@ export default function ValobasaAdminPanel() {
   const handleSaveCategory = async (e: React.FormEvent, isSub = false) => {
     e.preventDefault();
     const form = isSub ? subCategoryForm : categoryForm;
-    if (!form.name) return;
+    const cleanName = String(form.name || "").trim();
+    if (!cleanName) {
+      alert("Category name is required.");
+      return;
+    }
     try {
+      const payload = {
+        ...form,
+        name: cleanName,
+        parentId: form.parentId ? String(form.parentId).trim() : "",
+      };
       const res = await fetch(`${API_BASE}/categories`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...getAuthHeader() },
-        body: JSON.stringify(form)
+        body: JSON.stringify(payload)
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         clearAllCache();
         triggerGlobalDataSync();
-        alert(isSub ? "Sub Category saved!" : "Category saved!");
+        alert(isSub ? "Sub Category saved!" : "Category saved and synced to Shop Page!");
         if (isSub) {
           setSubCategoryForm({ id: "", name: "", parentId: "", imageUrl: "" });
           navigateTo("sub-category-list");
@@ -4030,11 +4040,12 @@ export default function ValobasaAdminPanel() {
           setCategoryForm({ id: "", name: "", parentId: "", imageUrl: "" });
           navigateTo("category-list");
         }
-        fetchData();
-        fetchAdminCategories();
+        await Promise.all([fetchData(true), fetchAdminCategories(true)]);
+      } else {
+        alert(data.error || "Failed to save category.");
       }
-    } catch (e) {
-      alert("Error saving category");
+    } catch (err: any) {
+      alert(err?.message || "Error saving category");
     }
   };
 
@@ -11834,6 +11845,99 @@ export default function ValobasaAdminPanel() {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {activeTab === "add-category" && (
+            <div style={{ backgroundColor: "#ffffff", borderRadius: "10px", border: "1px solid #e5e7eb", padding: "24px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
+                <div>
+                  <h2 style={{ fontSize: "18px", fontWeight: "800", margin: 0, color: "#0f172a" }}>➕ Add A Category</h2>
+                  <p style={{ fontSize: "12.5px", color: "#64748b", margin: "4px 0 0 0" }}>
+                    Create a new main category (or choose a parent) — main categories appear automatically on the Shop Page.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigateTo("category-list")}
+                  style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "8px 14px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", cursor: "pointer" }}
+                >
+                  View Category List
+                </button>
+              </div>
+              <form onSubmit={(e) => handleSaveCategory(e, false)} style={{ display: "flex", flexDirection: "column", gap: "16px", maxWidth: "480px" }}>
+                <div>
+                  <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Category Name *</label>
+                  <input
+                    required
+                    value={categoryForm.name}
+                    onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
+                    style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "13.5px" }}
+                    placeholder="e.g. Korean Skincare"
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Parent Category (Optional — leave blank for Main Category)</label>
+                  <select
+                    value={categoryForm.parentId}
+                    onChange={(e) => setCategoryForm({ ...categoryForm, parentId: e.target.value })}
+                    style={{ width: "100%", padding: "10px", border: "1px solid #cbd5e1", borderRadius: "6px", backgroundColor: "#ffffff", fontSize: "13.5px" }}
+                  >
+                    <option value="">None (Top-Level Main Category on Shop Page)</option>
+                    {adminCategories.filter((c) => !c.parentId).map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: "12px", fontWeight: "700", display: "block", marginBottom: "4px", color: "#334155" }}>Category Image (Optional — Upload from PC or Paste URL)</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        const reader = new FileReader();
+                        reader.onloadend = () => {
+                          setCategoryForm((prev) => ({ ...prev, imageUrl: reader.result as string }));
+                        };
+                        reader.readAsDataURL(file);
+                      }
+                    }}
+                    style={{ fontSize: "12px", marginBottom: "8px", display: "block" }}
+                  />
+                  <input
+                    type="text"
+                    value={categoryForm.imageUrl}
+                    onChange={(e) => setCategoryForm({ ...categoryForm, imageUrl: e.target.value })}
+                    style={{ width: "100%", padding: "9px 10px", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "12.5px" }}
+                    placeholder="https://... or leave blank"
+                  />
+                  {categoryForm.imageUrl && (
+                    <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "10px" }}>
+                      <img
+                        src={categoryForm.imageUrl}
+                        alt="Category preview"
+                        onLoad={(e) => recordImgDim("add-cat-img", e.currentTarget)}
+                        style={{ width: "56px", height: "56px", objectFit: "cover", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+                      />
+                      {renderDimBadge("add-cat-img", "400 × 400 px")}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: "10px" }}>
+                  <button type="submit" style={{ flex: 1, backgroundColor: "#e63b7a", color: "#fff", border: "none", padding: "12px", borderRadius: "6px", fontWeight: "800", cursor: "pointer" }}>
+                    ADD CATEGORY
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo("category-list")}
+                    style={{ backgroundColor: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", padding: "12px 18px", borderRadius: "6px", fontWeight: "700", cursor: "pointer" }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             </div>
           )}
 

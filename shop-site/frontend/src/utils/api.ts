@@ -180,7 +180,7 @@ export async function fetchWithCache(url: string, bypassCache: boolean = false) 
   const now = Date.now();
   const cached = cache[dedupeKey] || cache[url];
 
-  const isDynamicContent = dedupeKey.includes("/products") || dedupeKey.includes("/banners") || dedupeKey.includes("/hero-banners");
+  const isDynamicContent = dedupeKey.includes("/products") || dedupeKey.includes("/banners") || dedupeKey.includes("/hero-banners") || dedupeKey.includes("/categories");
   // Short 10-second memory cache for dynamic content unless bypassCache is explicitly requested
   const dynamicTtl = 10 * 1000;
   const isFresh = cached && (bypassCache ? false : isDynamicContent ? (now - (cached.timestamp || 0) < dynamicTtl) : (cached.expiry > now));

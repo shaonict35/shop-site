@@ -255,9 +255,9 @@ function ShopPageContent() {
   const [categories, setCategories] = useState<{ name: string; slug: string; subs: string[] }[]>(ALL_CATEGORIES);
 
   useEffect(() => {
-    const loadLiveCategories = async (bypass = false) => {
+    const loadLiveCategories = async (bypass = true) => {
       try {
-        const res = await fetchWithCache(`${API_BASE}/categories`, bypass);
+        const res = await fetchWithCache(`${API_BASE}/categories` + (bypass ? `?t=${Date.now()}` : ""), bypass);
         const list = Array.isArray(res) ? res : (res?.categories || res?.data || []);
         if (Array.isArray(list) && list.length > 0) {
           // Authoritative Database Hierarchy: Use database categories as source of truth without resurrecting deleted categories
@@ -276,9 +276,14 @@ function ShopPageContent() {
       } catch (_) { }
     };
 
-    loadLiveCategories();
+    loadLiveCategories(true);
     const unsub = subscribeToDataSync(() => loadLiveCategories(true));
-    return () => { unsub(); };
+    const onFocus = () => loadLiveCategories(true);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      unsub();
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   const [activeCategories, setActiveCategories] = useState<string[]>([]);
@@ -394,7 +399,7 @@ function ShopPageContent() {
     } else if (!brandQuery) {
       setSelectedBrands([]);
     }
-  }, [subQuery, catQuery, brandQuery, campaignQuery, brands]);
+  }, [subQuery, catQuery, brandQuery, campaignQuery, tabQuery, categories, brands]);
 
   useEffect(() => {
     const fetchInitialData = async (bypass: boolean = true) => {

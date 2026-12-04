@@ -585,15 +585,31 @@ router.post("/admin/categories/upload-image", authenticateJWT as any, requirePer
 router.post("/categories", authenticateJWT as any, requirePermission("categories.manage") as any, async (req: any, res: any) => {
   try {
     const { id, name, parentId, imageUrl } = req.body || {};
-    if (!name) {
+    const cleanName = String(name || "").trim();
+    if (!cleanName) {
       return res.status(400).json({ error: "Category name is required" });
     }
-    const docId = id || db.collection("categories").doc().id;
+
+    const cleanSlug = generateSlug(cleanName);
+    const normalizedParentId = parentId && String(parentId).trim() ? String(parentId).trim() : null;
+
+    if (!id) {
+      const existingByName = await prisma.category.findFirst({ where: { name: cleanName } }).catch(() => null);
+      if (existingByName) {
+        return res.status(400).json({ error: `Category "${cleanName}" already exists.` });
+      }
+      const allCats = await prisma.category.findMany().catch(() => []);
+      const ciDup = allCats.find((c: any) => String(c.name || "").trim().toLowerCase() === cleanName.toLowerCase());
+      if (ciDup) {
+        return res.status(400).json({ error: `Category "${cleanName}" already exists.` });
+      }
+    }
+
+    const docId = (id && String(id).trim()) || db.collection("categories").doc().id;
     const docRef = db.collection("categories").doc(docId);
     const existingSnap = await docRef.get();
     const existing = existingSnap.exists ? existingSnap.data() : {};
 
-    const cleanSlug = generateSlug(name);
     // Convert base64 to file on disk if needed
     let finalImageUrl = imageUrl ? saveBase64Image(imageUrl, "categories", "cat") : (existing.imageUrl || "");
     if (existing.imageUrl && finalImageUrl && existing.imageUrl !== finalImageUrl) {
@@ -602,25 +618,24 @@ router.post("/categories", authenticateJWT as any, requirePermission("categories
 
     const data = {
       id: docId,
-      name,
+      name: cleanName,
       slug: cleanSlug,
-      parentId: parentId || null,
+      parentId: normalizedParentId,
       imageUrl: finalImageUrl,
       updatedAt: new Date().toISOString()
     };
     await docRef.set(data, { merge: true });
 
     // Sync permanently with Prisma
-    try {
-      await prisma.category.upsert({
-        where: { id: docId },
-        create: { id: docId, name, imageUrl: finalImageUrl || null, parentId: data.parentId },
-        update: { name, imageUrl: finalImageUrl || null, parentId: data.parentId }
-      }).catch(async () => {
-        await prisma.category.update({ where: { name }, data: { imageUrl: finalImageUrl || null, parentId: data.parentId } }).catch(() => null);
-      });
-    } catch (_) {}
+    await prisma.category.upsert({
+      where: { id: docId },
+      create: { id: docId, name: cleanName, imageUrl: finalImageUrl || null, parentId: data.parentId },
+      update: { name: cleanName, imageUrl: finalImageUrl || null, parentId: data.parentId }
+    }).catch(async () => {
+      await prisma.category.update({ where: { name: cleanName }, data: { imageUrl: finalImageUrl || null, parentId: data.parentId } }).catch(() => null);
+    });
 
+    invalidatePrismaCache("categories");
     categoriesCache.data = null;
     try {
       const io = (req.app as any)?.get("io");
@@ -673,6 +688,7 @@ router.put("/categories/:id", authenticateJWT as any, requirePermission("categor
       });
     } catch (_) {}
 
+    invalidatePrismaCache("categories");
     categoriesCache.data = null;
     try {
       const io = (req.app as any)?.get("io");
@@ -700,6 +716,7 @@ router.delete("/categories/:id", authenticateJWT as any, requirePermission("cate
     try {
       await prisma.category.delete({ where: { id } }).catch(() => null);
     } catch (_) {}
+    invalidatePrismaCache("categories");
     categoriesCache.data = null;
     try {
       const io = (req.app as any)?.get("io");
