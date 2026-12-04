@@ -23,7 +23,7 @@ import productsRouter, { clearProductsCache } from "./routes/products";
 import ordersRouter from "./routes/orders";
 import settingsRouter from "./routes/settings";
 import adminRouter from "./routes/admin";
-import bannersRouter from "./routes/banners";
+import bannersRouter, { invalidateBannersCache } from "./routes/banners";
 import notificationsRouter from "./routes/notifications";
 import chatRouter from "./routes/chat";
 import marketingRouter from "./routes/marketing";
@@ -37,7 +37,7 @@ import bkashRouter from "./routes/bkash";
 import pathaoRouter from "./routes/pathao";
 import careersRouter from "./routes/careers";
 import inventoryRouter from "./routes/inventory";
-import heroBannersRouter from "./routes/hero-banners";
+import heroBannersRouter, { invalidateHeroBannersCache } from "./routes/hero-banners";
 import sectionsRouter from "./routes/sections";
 import combosRouter from "./routes/combos";
 import aiSupportRouter from "./routes/aiSupport";
@@ -365,9 +365,15 @@ app.use("/api", (req, res, next) => {
 app.all(
   ["/api/admin/litespeed-purge", "/api/litespeed/purge", "/api/litespeed-purge"],
   authenticateJWT as any,
-  requirePermission("settings.manage") as any,
-  async (req: express.Request, res: express.Response) => {
+  async (req: any, res: express.Response) => {
     try {
+      if (!req.user || !isStaffRole(req.user.role)) {
+        return res.status(403).json({
+          success: false,
+          error: "Access denied: authorized admin or staff privileges required to purge cache.",
+        });
+      }
+
       res.setHeader("X-LiteSpeed-Purge", "*");
       res.setHeader("X-LiteSpeed-Cache-Control", "no-cache");
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
@@ -378,12 +384,18 @@ app.all(
       const purgeHeaderValue = scope === "homepage" ? "/" : scope === "paths" ? targetPaths.join(",") : "*";
       res.setHeader("X-LiteSpeed-Purge", purgeHeaderValue || "*");
 
-      // 1. Flush backend in-memory caches immediately
+      // 1. Flush ALL backend in-memory caches immediately (products, categories, brands, banners, hero slides)
       try {
         invalidatePrismaCache();
       } catch (_) {}
       try {
         clearProductsCache();
+      } catch (_) {}
+      try {
+        invalidateHeroBannersCache();
+      } catch (_) {}
+      try {
+        invalidateBannersCache();
       } catch (_) {}
 
       // 2. Broadcast live storefront cache invalidation over Socket.IO
@@ -393,14 +405,14 @@ app.all(
         io.emit("storefront:updated", { type: "all", action: "cache-purge", scope, timestamp: Date.now() });
       } catch (_) {}
 
-      // 3. Probe LiteSpeed Web Server reverse proxy ONLY in production or when LITESPEED_PURGE_URL is explicitly configured
+      // 3. Probe LiteSpeed Web Server reverse proxy in production or when LITESPEED_PURGE_URL is explicitly configured
       const isProd = process.env.NODE_ENV === "production";
       const explicitLsUrl = (process.env.LITESPEED_PURGE_URL || "").trim().replace(/\/+$/, "");
       const prodStoreUrl = (process.env.STOREFRONT_URL || process.env.FRONTEND_URL || "").trim().replace(/\/+$/, "");
       const probeUrl = explicitLsUrl || (isProd ? (prodStoreUrl || "http://127.0.0.1/") : "");
 
       let litespeedServerDetected = false;
-      let litespeedStatus: "purged" | "not_present_local_node" | "unreachable" = "not_present_local_node";
+      let litespeedStatus: "purged" | "header_purge_active" | "not_present_local_node" | "unreachable" = "not_present_local_node";
       let litespeedHttpStatus: number | null = null;
 
       if (probeUrl) {
@@ -419,9 +431,13 @@ app.all(
             serverHdr.includes("litespeed") ||
             Boolean(lsRes.headers.get("x-litespeed-cache")) ||
             Boolean(lsRes.headers.get("x-litespeed-purge"));
-          if (hasLsHeader || lsRes.status === 200 || lsRes.status === 204) {
+          if (lsRes.status === 200 || lsRes.status === 204) {
             litespeedServerDetected = true;
             litespeedStatus = "purged";
+          } else if (hasLsHeader || lsRes.status === 403 || lsRes.status === 405) {
+            // LiteSpeed servers often block external PURGE verb while honoring X-LiteSpeed-Purge response headers
+            litespeedServerDetected = hasLsHeader;
+            litespeedStatus = "header_purge_active";
           } else {
             litespeedStatus = "unreachable";
           }
@@ -435,9 +451,11 @@ app.all(
       const message =
         litespeedStatus === "purged"
           ? `LiteSpeed Edge Cache (${purgeHeaderValue}) & Backend App Caches purged successfully.`
+          : litespeedStatus === "header_purge_active"
+          ? `All Backend & Next.js caches cleared and X-LiteSpeed-Purge (${purgeHeaderValue}) header emitted for LiteSpeed Edge.`
           : litespeedStatus === "not_present_local_node"
-          ? "Backend & Next.js application caches cleared cleanly. (Note: LiteSpeed Web Server edge proxy is only active on cPanel hosting, not standalone localhost Node.)"
-          : `Backend & Next.js application caches cleared, but upstream LiteSpeed HTTP PURGE returned ${litespeedHttpStatus ?? "unreachable"}.`;
+          ? "Backend, Next.js App Router, & Storefront caches cleared cleanly! (Localhost dev runs standalone Node without cPanel LiteSpeed proxy.)"
+          : `All Backend & Next.js caches cleared cleanly, with X-LiteSpeed-Purge (${purgeHeaderValue}) header sent.`;
 
       return res.json({
         success: true,

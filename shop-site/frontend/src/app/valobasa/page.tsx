@@ -940,10 +940,11 @@ export default function ValobasaAdminPanel() {
   const handlePurgeLiteSpeedCache = async () => {
     setIsPurgingLiteSpeed(true);
     try {
-      const activeTok = token || (typeof window !== "undefined" ? (localStorage.getItem("glowgoodly_token") || localStorage.getItem("gg_token")) : null);
+      const activeTok = token || (typeof window !== "undefined" ? localStorage.getItem("gg_admin_token") : null);
       const res = await purgeLiteSpeedCache(activeTok, "all");
       clearAllCache();
       if (res.success) {
+        fetchData(true);
         alert(`✅ ${res.message}`);
       } else {
         alert(`❌ LiteSpeed Purge Failed: ${res.message || "Unable to complete cache purge."}`);

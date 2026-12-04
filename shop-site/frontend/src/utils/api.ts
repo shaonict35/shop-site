@@ -340,11 +340,7 @@ export async function purgeLiteSpeedCache(
 ): Promise<{ success: boolean; message: string; litespeedStatus?: string; httpStatus?: number }> {
   let token = explicitToken || "";
   if (!token && typeof window !== "undefined") {
-    token =
-      localStorage.getItem("gg_admin_token") ||
-      localStorage.getItem("glowgoodly_token") ||
-      localStorage.getItem("glowgoodly_auth_token") ||
-      "";
+    token = localStorage.getItem("gg_admin_token") || "";
   }
   if (!token || token === "null" || token === "undefined") {
     return { success: false, message: "Admin sign-in required before purging cache (no auth token).", httpStatus: 401 };
@@ -432,7 +428,7 @@ export function triggerGlobalDataSync() {
   // Auto Cache Clean: only send authenticated purge request when an admin session is active
   if (typeof window !== "undefined") {
     const isAdminSess = sessionStorage.getItem("glowgoodly_admin_session") === "active";
-    const hasTok = Boolean(localStorage.getItem("gg_admin_token") || localStorage.getItem("glowgoodly_token"));
+    const hasTok = Boolean(localStorage.getItem("gg_admin_token"));
     if (isAdminSess && hasTok) {
       purgeLiteSpeedCache().catch(() => {});
     }
